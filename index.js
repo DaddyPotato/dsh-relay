@@ -25,6 +25,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { createClient, defaultApiBase, parseRepoRef, ProviderRouter, qualifyRepo } from './lib/provider.js'
 import { Followups } from './lib/followups.js'
+import { UsageStore } from './lib/usage.js'
 import { personalAgent } from './lib/personal-agent.js'
 import { Watcher } from './lib/watcher.js'
 import { ChatService, MAX_COMMENT_CHARS, parseReplyMarker } from './lib/chat-service.js'
@@ -91,6 +92,8 @@ export const Config = Schema.object({
   /** Directory for human-readable Markdown mirrors of memory slots. Empty = ~/.dsh/relay/memory. */
   memoryFilesDir: Schema.string().default(''),
   followupFile: Schema.string().default(''),
+  /** Local feature-usage counter file. Empty = ~/.dsh/relay/usage.json (same dir as memory). */
+  usageFile: Schema.string().default(''),
   followupProjects: Schema.array(Schema.object({ name: Schema.string().required(), repos: Schema.array(Schema.string()).required() })).default([]),
 })
 
@@ -182,6 +185,23 @@ const commentOutProps = {
  * @param {string} home the user's home directory
  * @param {(p: string) => boolean} exists fs existence check
  */
+/**
+ * Human (and Agent) readable label for a GitHub notification reason. The raw
+ * code is an API enum — "GitHub mention in o/r#3" reads as if someone were
+ * @-named "mention". Unknown reasons degrade to a neutral phrase instead of
+ * leaking the enum.
+ */
+const REASON_LABELS = {
+  mention: '你被 @ 了',
+  team_mention: '你的团队被 @ 了',
+  review_requested: '请你评审',
+  assigned: '指派给了你',
+  manual: '用户点名让你看',
+}
+export function reasonLabel(reason) {
+  return REASON_LABELS[String(reason ?? '')] || '有新动态'
+}
+
 export function pickMemoryPath(name, home, exists) {
   const next = join(home, '.dsh', 'relay', name)
   if (exists(next)) return next
@@ -228,6 +248,7 @@ export function apply(ctx, config) {
       return out
     },
   })
+  const usage = new UsageStore({ file: config.usageFile || join(dirname(memoryStore.file), 'usage.json') })
   const personal = personalAgent({ config, followups, warn })
   ctx.on('agent/pre-step', personal.preStep)
 
@@ -389,7 +410,7 @@ export function apply(ctx, config) {
   /** Deliver one event into a Session by id; returns { messageId } or { error }. */
   const deliverTo = (sessionId, ev) => {
     const result = registry.deliver(sessionId, {
-      headline: `GitHub ${String(ev.reason).replace(/_/g, ' ')} in ${ev.repo}#${ev.number}: `,
+      headline: `${reasonLabel(ev.reason)}（GitHub ${ev.repo}#${ev.number}）：`,
       text: eventText(ev),
     })
     if ('error' in result) return result
@@ -398,7 +419,7 @@ export function apply(ctx, config) {
       url: ev.url || '', at: Date.now(),
     })
     log('relay: delivered to Session', sessionId, `${ev.repo}#${ev.number}`)
-    return result
+    return { ...result, sessionId }
   }
 
   /** Deliver an event to the Session that owns the panel; fall back to the default Session. */
@@ -834,6 +855,7 @@ export function apply(ctx, config) {
       getRepos: () => [...(config.repos ?? [])],
       inbox,
       followups: personal,
+      usage,
       activity,
       memoryGet: memoryHttpGet,
       memoryWrite: memoryHttpWrite,
