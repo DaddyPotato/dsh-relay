@@ -371,6 +371,10 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      "没有匹配的仓库": "No matching repositories",
+      "全部": "All",
+      "搜索账号仓库": "Search account repositories",
+      "搜索仓库…": "Search repositories…",
       "另有 {n} 个本地仓库未找到可访问的在线仓库": "{n} other local repositories have no accessible online match",
       "当前工作区没有发现带 GitHub / Gitee remote 的本地 Git 仓库": "No local Git repositories with a GitHub / Gitee remote found in the current workspace.",
       "本地发现了 Git 仓库，但没有可访问的在线仓库": "Local Git repositories found, but none matches an accessible online repository",
@@ -528,8 +532,13 @@ window.__ModuleLoader__.load({
       return { showTitleBar: false, identity: connected && viewer ? String(viewer) : '' }
     }
 
-    function chooseRepo({ chatRepo, repos, projectRepo, manual, hasSession }) {
+    function chooseRepo({ chatRepo, repos, projectRepo, manual, hasSession, team }) {
       if (manual) return { repo: manual, source: 'manual' }
+      // The team (a chat repo that is not any project's remote) is a place of
+      // its own, above projects. Picking it is deliberate: it outranks the
+      // project for as long as the user stays there, and "back" still means
+      // the project anchor because the anchor is computed independently.
+      if (team && chatRepo) return { repo: chatRepo, source: 'team' }
       // Each project (git remote) gets its own repo — and therefore its own
       // channels. chatRepo is only the fallback for Sessions without a remote.
       if (projectRepo) return { repo: projectRepo, source: 'project' }
@@ -577,6 +586,12 @@ window.__ModuleLoader__.load({
       }
       if (repoSource === 'default') {
         return { ...none, tone: 'anchor', label: '默认' }
+      }
+      if (repoSource === 'team') {
+        // The team is a legitimate place, so it never reads as a deviation;
+        // from a project Session it still offers the one-step way back.
+        const back = project && project !== current
+        return { ...none, tone: 'anchor', label: '团队', showBack: back, backTo: back ? project : '', backLabel: back ? '← 回到当前项目' : '' }
       }
       // manual: a deviation, with the way back when an anchor exists
       const canGoBack = Boolean(anchor) && anchor.repo !== current
@@ -2133,6 +2148,25 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-local-repo-add { flex: 0 0 auto; color: var(--rl-accent); font-weight: 700; }
 .rl-local-repo-status { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-rule-strong); }
 .rl-local-repo-status.is-online { background: #33b98a; }
+.rl-project-add-wrap { position: relative; }
+.rl-account-picker { display: flex; flex-direction: column; gap: 6px; margin: 6px 6px 2px; padding: 8px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-gb-surface, var(--rl-surface)); box-shadow: 0 6px 18px rgba(28, 43, 74, 0.10); }
+.rl-account-picker-head { display: flex; align-items: center; gap: 4px; }
+.rl-account-picker-head .rl-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: 11px; }
+.rl-account-picker-close { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: 15px; line-height: 1; width: 24px; height: 24px; border-radius: 7px; cursor: pointer; flex: 0 0 auto; }
+.rl-account-picker-close:hover { background: var(--rl-surface-2); color: var(--rl-ink); }
+.rl-account-picker-tabs { display: flex; flex-wrap: wrap; gap: 3px; }
+.rl-account-picker-tab { appearance: none; border: 0; border-radius: 999px; padding: 3px 8px; background: transparent; color: var(--rl-muted); font: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer; }
+.rl-account-picker-tab:hover { color: var(--rl-ink); background: var(--rl-hover); }
+.rl-account-picker-tab.is-active { color: var(--rl-accent); background: var(--rl-tint); }
+.rl-account-repo-list { display: flex; flex-direction: column; gap: 2px; max-height: 232px; overflow-y: auto; }
+.rl-account-repo { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 7px; border: 0; border-radius: 8px; background: transparent; color: var(--rl-ink); font: inherit; font-size: 11px; font-weight: 600; text-align: left; cursor: pointer; }
+.rl-account-repo:hover { background: var(--rl-tint); color: var(--rl-accent); }
+.rl-account-repo:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-account-repo-provider { flex: 0 0 auto; min-width: 0; padding: 2px 4px; border-radius: 5px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 8.5px; font-weight: 700; letter-spacing: 0.01em; }
+.rl-account-repo-provider.is-gitee { color: #b4532a; }
+.rl-account-repo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-account-repo-private { flex: 0 0 auto; color: var(--rl-muted); font-size: 9px; font-weight: 500; opacity: 0.8; }
+.rl-account-picker-empty { padding: 8px 4px; color: var(--rl-muted); font-size: 11px; text-align: center; }
 .rl-project-suggest { color: var(--rl-accent); }
 .rl-project-suggest:hover { background: var(--rl-tint); }
 .rl-project-suggest-plus { width: 10px; text-align: center; color: var(--rl-accent); font-weight: 700; font-size: 13px; line-height: 1; }
@@ -4063,6 +4097,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [localRepos, setLocalRepos] = useState(null)
       const [localScanBusy, setLocalScanBusy] = useState(false)
       const [localScanError, setLocalScanError] = useState('')
+      const [accountRepos, setAccountRepos] = useState(null)
+      const [accountReposBusy, setAccountReposBusy] = useState(false)
+      const [accountPickerOpen, setAccountPickerOpen] = useState(false)
+      const [accountQuery, setAccountQuery] = useState('')
+      const [accountProvider, setAccountProvider] = useState('all')
       // This Session's git remote as resolved by the Host ('' until known or none).
       const [projectRepo, setProjectRepo] = useState('')
 
@@ -4676,6 +4715,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         return baseCounts[base.toLowerCase()] > 1 ? bare : base
       }
       const localSuggestions = onlineLocalRepos.filter((item) => item && item.repo && !workspaceList.includes(item.repo))
+      const accountImportable = (accountRepos || []).filter((r) => r && r.ref && !r.configured)
+      const accountProviders = [...new Set(accountImportable.map((r) => r.provider || 'github'))]
+      const accountQueryText = accountQuery.trim().toLowerCase()
+      const accountVisible = accountImportable.filter((r) => {
+        if (accountProvider !== 'all' && (r.provider || 'github') !== accountProvider) return false
+        if (!accountQueryText) return true
+        return String(r.name || r.ref || '').toLowerCase().includes(accountQueryText)
+      })
       const switchRepo = (nr) => {
         if (!nr) return
         track('repo.switch')
@@ -4695,12 +4742,22 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           .catch((e) => { setLocalRepos([]); setLocalScanError(String((e && e.message) || e)) })
           .finally(() => setLocalScanBusy(false))
       }
+      const loadAccountRepos = () => {
+        setAccountReposBusy(true)
+        api('/setup/repos?limit=100').then((d) => {
+          const list = (d && Array.isArray(d.repos)) ? d.repos : []
+          setAccountRepos(list)
+          setAccountQuery(''); setAccountProvider('all')
+          setAccountPickerOpen(list.some((r) => r && r.ref && !r.configured))
+        }).catch(() => { setAccountRepos([]); setAccountPickerOpen(false) })
+          .finally(() => setAccountReposBusy(false))
+      }
       const addLocalRepo = (repoRef) => {
         if (!repoRef) return
         api('/setup/repo', { method: 'POST', body: { repo: repoRef } }).then((d) => {
           const list = (d && Array.isArray(d.repos)) ? d.repos : []
           setStatus((st) => ({ ...st, repos: list }))
-          setOtherRepo(false); setLocalRepos(null); setRepoDraft('')
+          setOtherRepo(false); setLocalRepos(null); setAccountPickerOpen(false); setRepoDraft('')
           switchRepo(repoRef)
         }).catch((e) => setLocalScanError(String((e && e.message) || e)))
       }
@@ -4764,10 +4821,43 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   h('span', { className: 'rl-project-caret rl-project-suggest-plus', 'aria-hidden': 'true' }, '+'),
                   h('span', { className: 'rl-project-name' }, projectLabel(item.repo)),
                 )),
-                h('button', {
-                  type: 'button', className: 'rl-project-add-btn', disabled: localScanBusy,
-                  onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); scanLocalProjects() },
-                }, localScanBusy ? '扫描中…' : '＋ 添加项目'),
+                h('div', { className: 'rl-project-add-wrap' },
+                  h('button', {
+                    type: 'button', className: 'rl-project-add-btn', disabled: localScanBusy || accountReposBusy,
+                    onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); scanLocalProjects(); loadAccountRepos() },
+                  }, (localScanBusy || accountReposBusy) ? '扫描中…' : '＋ 添加项目'),
+                  accountPickerOpen && accountImportable.length
+                    ? h('div', { className: 'rl-account-picker' },
+                        h('div', { className: 'rl-account-picker-head' },
+                          h('input', {
+                            className: 'rl-input', placeholder: '搜索仓库…', 'aria-label': '搜索账号仓库', autoFocus: true,
+                            value: accountQuery, onChange: (e) => setAccountQuery(e.target.value),
+                            onKeyDown: (e) => { if (e.key === 'Escape') setAccountPickerOpen(false) },
+                          }),
+                          h('button', { type: 'button', className: 'rl-account-picker-close', 'aria-label': '关闭', onClick: () => setAccountPickerOpen(false) }, '×'),
+                        ),
+                        accountProviders.length > 1
+                          ? h('div', { className: 'rl-account-picker-tabs' }, [['all', '全部'], ['github', 'GitHub'], ['gitee', 'Gitee']].map(([id, label]) => h('button', {
+                              key: id, type: 'button', className: 'rl-account-picker-tab' + (accountProvider === id ? ' is-active' : ''),
+                              'aria-pressed': accountProvider === id ? 'true' : 'false',
+                              onClick: () => setAccountProvider(id),
+                            }, label)))
+                          : null,
+                        h('div', { className: 'rl-account-repo-list', role: 'list' },
+                          accountVisible.length
+                            ? accountVisible.map((r) => h('button', {
+                                key: r.ref, type: 'button', className: 'rl-account-repo', title: r.description || r.name,
+                                onClick: () => addLocalRepo(r.ref),
+                              },
+                                h('span', { className: 'rl-account-repo-provider is-' + (r.provider || 'github') }, (r.provider || 'github') === 'gitee' ? 'Gitee' : 'GitHub'),
+                                h('span', { className: 'rl-account-repo-name' }, r.name || r.ref),
+                                r.private ? h('span', { className: 'rl-account-repo-private' }, 'Private') : null,
+                              ))
+                            : h('div', { className: 'rl-account-picker-empty' }, '没有匹配的仓库'),
+                        ),
+                      )
+                    : null,
+                ),
               ),
             ),
           ),
