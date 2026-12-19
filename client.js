@@ -3233,11 +3233,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
       return h('div', { className: 'rl-root rl-shell' },
         h('header', { className: 'rl-shell-bar' },
-          h('div', { className: 'rl-brand' },
+          h('div', { className: 'rl-brand', title: 'Relay', 'aria-label': 'Relay' },
             h('span', { className: 'rl-brand-mark' }, h(RelayMark, { size: 30 })),
-            h('span', { className: 'rl-brand-text' },
-              h('span', { className: 'rl-brand-name' }, '接力'),
-            ),
           ),
           view !== 'chat' ? h('button', {
             type: 'button', className: 'rl-shell-tab rl-shell-back', onClick: () => go('chat'),
@@ -4387,7 +4384,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       userCardFacts,
       messageMarks,
       // Panels, exported so tests can mount a view without the shell.
-      RelayShell, ChatPanel, BranchesPanel, MembersPanel, MemoryPanel, AgentActivityPanel, InboxPanel,
+      RelayShell, ChatPanel, BranchesPanel, MembersPanel, MemoryPanel, AgentActivityPanel, InboxPanel, SettingsPanel,
       RELAY_VIEWS,
       userCardAnchor,
       USER_CARD_H,
