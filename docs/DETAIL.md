@@ -18,6 +18,7 @@
    选「GitHub 聊天」），右侧栏会打开一个 **GitHub 聊天** 标签页——**不占用主对话区**，
    对话和输入框始终在旁边。打开后：选仓库 → 左栏是 issue / PR 列表 → 点一条看评论串 →
    底部输入框写评论，⌘/Ctrl + Enter 或点「发送」，会以你的 GitHub 账号发一条真实的评论。
+   **开新话题**：点左栏顶部的「＋ 新建 Issue」，填标题和正文（可选），创建成功后会自动选中这条新 issue。
 4. 有人 @ 你、请求你评审（review requested）或把你指派（assigned）时，
    通知会进入插件的收件箱（默认不直接塞给模型）：
 
@@ -72,6 +73,7 @@
 - `GET /api/github-chat/threads?repo=owner/name&state=all`
 - `GET /api/github-chat/thread?repo=…&number=12`
 - `POST /api/github-chat/comment` `{repo, number, body}`
+- `POST /api/github-chat/issue` `{repo, title, body}` → 新建 issue，返回 `{repo, issue}`
 - `GET /api/github-chat/inbox`
 - `POST /api/github-chat/wake` `{repo, number}`
 

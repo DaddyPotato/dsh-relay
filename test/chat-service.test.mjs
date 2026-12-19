@@ -19,6 +19,7 @@ function makeStub() {
     async getThread(repo, n) { calls.push(['getThread', repo, n]); return thread },
     async listComments(repo, n) { calls.push(['listComments', repo, n]); return [{ id: 1, author: 'a', body: 'hi', createdAt: 'c', url: 'u' }] },
     async postComment(repo, n, body) { calls.push(['postComment', repo, n, body]); return { id: 9, author: 'me', body, createdAt: 'c', url: 'u' } },
+    async createIssue(repo, title, body) { calls.push(['createIssue', repo, title, body]); return { ...thread, number: 13, title, body, url: 'u13' } },
   }
   return { github, calls }
 }
@@ -77,6 +78,18 @@ await t('postComment validates the body and returns {repo, number, comment}', as
   const r = await svc.postComment({ number: 12, body: 'hello' })
   assert.equal(r.comment.id, 9)
   assert.deepEqual(calls[0], ['postComment', 'acme/pair-mesh', 12, 'hello'])
+})
+
+await t('createIssue validates the title and returns a thread summary', async () => {
+  const { github, calls } = makeStub()
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  await assert.rejects(() => svc.createIssue({ title: '   ' }), /title must/)
+  await assert.rejects(() => svc.createIssue({ title: 'x'.repeat(257) }), /title is too long/)
+  const r = await svc.createIssue({ title: '  新 issue  ', body: '正文' })
+  assert.equal(r.repo, 'acme/pair-mesh')
+  assert.equal(r.issue.number, 13)
+  assert.equal(r.issue.title, '新 issue')
+  assert.deepEqual(calls[calls.length - 1], ['createIssue', 'acme/pair-mesh', '  新 issue  '.trim(), '正文'])
 })
 
 await t('viewer passes through', async () => {

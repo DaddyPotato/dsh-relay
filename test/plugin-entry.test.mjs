@@ -35,7 +35,7 @@ const commentsFor12 = [{
 }]
 
 async function startMockGitHub() {
-  const state = { posts: [], notifications: [{
+  const state = { posts: [], issues: [], notifications: [{
     id: 'n-1', reason: 'mention', updated_at: '2026-12-19T10:00:00Z',
     subject: { title: '后端通讯协议', url: 'https://api.github.com/repos/acme/pair-mesh/issues/12', type: 'Issue' },
     repository: { full_name: 'acme/pair-mesh' },
@@ -52,6 +52,20 @@ async function startMockGitHub() {
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12') return send(200, threadIssue)
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, commentsFor12)
+    if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues') {
+      let raw = ''
+      req.on('data', (c) => { raw += c })
+      req.on('end', () => {
+        const parsed = JSON.parse(raw || '{}')
+        state.issues.push(parsed)
+        send(201, {
+          number: 13, title: parsed.title, state: 'open', user: { login: 'tester' }, comments: 0,
+          created_at: '2026-12-19T12:00:00Z', updated_at: '2026-12-19T12:00:00Z',
+          html_url: 'https://github.com/acme/pair-mesh/issues/13', body: parsed.body || '',
+        })
+      })
+      return
+    }
     if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues/12/comments') {
       let raw = ''
       req.on('data', (c) => { raw += c })
@@ -274,6 +288,24 @@ await t('agent/created registers a Session; /gh-inbox and /gh-accept deliver to 
   assert.equal(steered.length, 1)
   assert.match(steered[0].content[0].text, /GitHub mention in acme\/pair-mesh#12/)
   assert.match(steered[0].content[1].text, /后端通讯协议/)
+})
+
+await t('POST /issue creates a new issue through the same ChatService', async () => {
+  const r = await getJson('/issue', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', title: '新 issue 标题', body: '新 issue 正文' }),
+  })
+  assert.equal(r.status, 200)
+  assert.equal(r.body.issue.number, 13)
+  assert.equal(r.body.issue.title, '新 issue 标题')
+  assert.equal(r.body.issue.state, 'open')
+  assert.deepEqual(mock.state.issues, [{ title: '新 issue 标题', body: '新 issue 正文' }])
+
+  const bad = await getJson('/issue', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', title: '   ' }),
+  })
+  assert.equal(bad.status, 400)
 })
 
 await t('POST /wake delivers the thread to the default Session', async () => {
