@@ -1550,6 +1550,165 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       if (error) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty ghc-error' }, error))
       if (!detail) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty' }, '选择一个频道'))
       const t = detail.thread
+      const mentionMatch = /(?:^|\s)@([A-Za-z0-9_.-]*)$/.exec(draft || '')
+      const people = Array.from(new Set([viewerLogin, t.author, ...detail.comments.map((c) => c.author)])).filter(Boolean)
+      const mentionCandidates = mentionMatch
+        ? people.filter((a) => a.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 8)
+        : []
+      const addMention = (login) => {
+        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + login + ' '))
+        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+      }
+      /** "@ 提及" from a user card or an inline mention: strip any half-typed @, append, focus. */
+      const mentionSomeone = (login) => {
+        setCardId(null)
+        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '') + '@' + login + ' ')
+        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+      }
+      /** Render a @login inside a Markdown body as the same interactive AuthorButton as the message head. */
+      const mentionNode = (login, where) => h(AuthorButton, {
+        id: 'm:' + where + ':' + login,
+        login,
+        facts: userCardFacts(login, detail.comments, members, providerBase),
+        cardId, setCardId,
+        onMention: mentionSomeone,
+      })
+      const addAgentMention = () => {
+        if (!viewerLogin) return
+        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + viewerLogin + ' 🤖 '))
+        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+      }
+
+      // Group flat comments into Slack-like threads using replyTo (hidden marker).
+      const byId = new Map(detail.comments.map((c) => [c.id, c]))
+      const rootIdOf = new Map()
+      const roots = []
+      const childrenOf = new Map()
+      for (const c of detail.comments) {
+        let cur = c
+        let guard = 0
+        while (cur && cur.replyTo && byId.has(cur.replyTo) && guard++ < 30) cur = byId.get(cur.replyTo)
+        rootIdOf.set(c.id, cur.id)
+        if (cur.id === c.id) roots.push(c)
+        else {
+         if (!childrenOf.has(cur.id)) childrenOf.set(cur.id, [])
+         childrenOf.get(cur.id).push(c)
+       }
+     }
+      const dividers = dayDividers(roots)
+
+      const renderMessage = (c, idx, depth = 0) => {
+        // Group against the previous ROOT, looked up by roots index. Reading
+        // detail.comments[idx-1] here silently misattributed `prev` whenever a
+        // reply sat in the flat list, since roots and comments then diverge.
+        const prev = depth === 0 && idx > 0 ? roots[idx - 1] : null
+        const t1 = prev ? Date.parse(prev.createdAt) : NaN
+        const t2 = Date.parse(c.createdAt)
+        const grouped = Boolean(depth === 0 && prev && prev.author === c.author && Number.isFinite(t1) && Number.isFinite(t2) && (t2 - t1) < 5 * 60 * 1000)
+        const tone = avatarTone(c.author)
+        const isMine = Boolean(viewerLogin && c.author === viewerLogin)
+        const editing = editingId === c.id
+        const items = reactions[c.id] || []
+        return h('div', { key: c.id, className: 'ghc-msg' + (grouped ? ' is-grouped' : '') },
+          grouped
+            ? h('span', { className: 'ghc-msg-avatar ghc-msg-avatar-empty', 'aria-hidden': 'true' })
+            : h('span', { className: 'ghc-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
+          h('div', { className: 'ghc-msg-body' },
+            grouped ? null : h('div', { className: 'ghc-msg-head' },
+              h(AuthorButton, {
+                id: 'h:' + c.id,
+                login: c.author,
+                facts: userCardFacts(c.author, detail.comments, members, providerBase),
+                cardId, setCardId,
+                onMention: mentionSomeone,
+              }),
+              c.agent ? h('span', { className: 'ghc-agent-badge' }, 'AGENT') : null,
+              /\[bot\]$/.test(c.author) ? h('span', { className: 'ghc-bot-badge' }, 'BOT') : null,
+              c.createdAt ? h('time', { className: 'ghc-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
+            ),
+            editing
+              ? h('div', { className: 'ghc-msg-edit' },
+                  h('textarea', { className: 'ghc-textarea ghc-edit-textarea', value: editDraft, onChange: (e) => setEditDraft(e.target.value), 'aria-label': '编辑评论' }),
+                  h('div', { className: 'ghc-msg-edit-actions' },
+                    h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini', onClick: () => { setEditingId(null); setEditDraft('') } }, '取消'),
+                    h('button', { type: 'button', className: 'ghc-send ghc-send-text', disabled: busyId === 'edit:' + c.id || !editDraft.trim(), onClick: () => saveEdit(c) }, busyId === 'edit:' + c.id ? '保存中…' : '保存'),
+                  ),
+                )
+              : h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(c.body, 'm' + c.id + '-', { mention: mentionNode })),
+            // Hover bar stays at ONE level: add-reaction, reply, and a "more"
+            // menu. Quick emojis and the long tail of actions live one click
+            // deeper so the bar never covers half a line in a 360px column.
+            h('div', { className: 'ghc-msg-actions', role: 'toolbar', 'aria-label': '消息操作' },
+              reactionsEnabled ? h('button', {
+                type: 'button', className: 'ghc-msg-act ghc-msg-act-icon', title: '表情回应', 'aria-label': '添加表情回应',
+                'aria-expanded': pickerId === c.id ? 'true' : 'false', disabled: busyId === 'react:' + c.id,
+                'data-ghc-popover-toggle': '',
+                onClick: () => { setMenuId(null); setPickerId((cur) => (cur === c.id ? null : c.id)) },
+              }, h(SmilePlusIcon)) : null,
+              h('button', { type: 'button', className: 'ghc-msg-act ghc-msg-act-reply', onClick: () => {
+                const rid = rootIdOf.get(c.id) || c.id
+                setReplyTarget({ id: rid, author: c.author, body: String(c.body || '') })
+                if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+              } }, h(ReplyIcon), h('span', null, '回复')),
+              h('span', { className: 'ghc-msg-actions-sep', 'aria-hidden': 'true' }),
+              h('div', { className: 'ghc-menu-wrap' },
+                h('button', {
+                  type: 'button', className: 'ghc-msg-act ghc-msg-act-icon', title: '更多', 'aria-label': '更多操作',
+                  'aria-haspopup': 'menu', 'aria-expanded': menuId === c.id ? 'true' : 'false',
+                  'data-ghc-popover-toggle': '',
+                  onClick: () => { setPickerId(null); setMenuId((cur) => (cur === c.id ? null : c.id)) },
+                }, h(MoreIcon)),
+                menuId === c.id ? h('div', { className: 'ghc-menu ghc-msg-menu', role: 'menu', 'aria-label': '更多操作' },
+                  h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); quoteComment(c) } }, h(QuoteIcon), '引用'),
+                  h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); copyLink(c) } }, h(LinkIcon), '复制链接'),
+                  isMine ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
+                  isMine ? h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); startEdit(c) } }, h(EditIcon), '编辑') : null,
+                  isMine ? h('button', { type: 'button', className: 'ghc-menu-item ghc-menu-item-danger', role: 'menuitem', disabled: busyId === 'del:' + c.id, onClick: () => { setMenuId(null); removeComment(c) } }, h(TrashIcon), '删除') : null,
+                ) : null,
+              ),
+            ),
+            // Reactions row: only the pills that exist. Adding one is the
+            // smile toggle in the hover bar (same picker); no standing "＋"
+            // pill at rest — it duplicated that button and always occupied a row.
+            reactionsEnabled && (items.length || pickerId === c.id) ? h('div', { className: 'ghc-reactions' },
+              items.map((r) => h('button', {
+                key: r.content, type: 'button', className: 'ghc-reaction', title: '切换 ' + (REACTION_EMOJI[r.content] || r.content),
+                disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, r.content),
+              },
+                h('span', { className: 'ghc-reaction-emoji', 'aria-hidden': 'true' }, REACTION_EMOJI[r.content] || r.content),
+                h('span', { className: 'ghc-reaction-count' }, r.count),
+                h('span', { className: 'ghc-sr' }, (REACTION_EMOJI[r.content] || r.content) + ' ' + r.count),
+              )),
+              pickerId === c.id ? h('div', { className: 'ghc-reaction-picker', role: 'group', 'aria-label': '选择表情' },
+                Object.keys(REACTION_EMOJI).map((content) => h('button', {
+                  key: content, type: 'button', className: 'ghc-reaction-option', title: '用 ' + REACTION_EMOJI[content] + ' 回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
+                  onClick: () => { setPickerId(null); doReact(c.id, content) },
+                }, REACTION_EMOJI[content])),
+                h('button', { type: 'button', className: 'ghc-reaction-option ghc-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, '×'),
+              ) : null,
+            ) : null,
+            depth === 0 && (childrenOf.get(c.id) || []).length ? h('div', { className: 'ghc-thread-replies' },
+              h('button', { type: 'button', className: 'ghc-thread-toggle', 'aria-expanded': collapsedThreads[c.id] ? 'false' : 'true', onClick: () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] })) },
+                h(ThreadIcon, { size: 14, className: 'ghc-thread-icon' }),
+                h('span', { className: 'ghc-thread-label' }, (childrenOf.get(c.id) || []).length + ' 条回复'),
+                (() => {
+                  const kids = childrenOf.get(c.id) || []
+                  const last = kids[kids.length - 1]
+                  if (!last) return null
+                  const tone = avatarTone(last.author)
+                  return h('span', { className: 'ghc-thread-last', title: '最后回复 @' + last.author + ' · ' + when(last.createdAt) },
+                    h('span', { className: 'ghc-msg-avatar ghc-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
+                    h('span', { className: 'ghc-thread-when' }, relativeWhen(last.createdAt)),
+                  )
+                })(),
+                h('span', { className: 'ghc-thread-caret', 'aria-hidden': 'true' }, collapsedThreads[c.id] ? '▸' : '▾'),
+              ),
+              collapsedThreads[c.id] ? null : (childrenOf.get(c.id) || []).map((r, ri) => renderMessage(r, ri, 1)),
+            ) : null,
+          ),
+        )
+      }
+
 
       return h('div', { className: 'ghc-main' },
         h('div', { className: 'ghc-thread-head' + (channelActions ? ' is-channel' : '') },
@@ -3157,6 +3316,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       toggleArchived,
       togglePinned,
       replyBannerLabel,
+      replyBody,
       openLinkTitle,
       threadActions,
       userCardFacts,
