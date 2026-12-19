@@ -202,8 +202,10 @@ await t('MemoryPanel renders slots, edits one, saves, and restores a revision', 
   let s = flat(tree)
   assert(/回复风格/.test(s), 'personal section rendered')
   assert(/简洁/.test(s), 'current slot content shown')
+  clickText(tree, /^编辑$/)
+  tree = await settle(Panel, { sessionId: 's' })
   const textarea = findAll(tree, (n) => n.type === 'textarea')[0]
-  assert(textarea, 'slot textarea rendered')
+  assert(textarea, 'slot textarea rendered after clicking 编辑')
   // Change the text → 保存 becomes enabled → click it → POST /memory/write
   textarea.props.onChange({ target: { value: '新的风格' } })
   tree = await settle(Panel, { sessionId: 's' })  // re-render so the 保存 closure sees the new draft
@@ -211,7 +213,10 @@ await t('MemoryPanel renders slots, edits one, saves, and restores a revision', 
   const wrote = calls.find((c) => c.u.includes('/memory/write'))
   assert(wrote, 'save posted a write')
   assert(wrote.body.content === '新的风格', 'write carried the edited text')
-  // Revisions render inside a <details>; the restore button is reachable in the tree.
+  // Saving collapses the editor; re-render, reopen it to see revisions inside <details>.
+  tree = await settle(Panel, { sessionId: 's' })
+  clickText(tree, /^编辑$/)
+  tree = await settle(Panel, { sessionId: 's' })
   const restored = findAll(tree, (n) => n.type === 'button' && /恢复/.test((n.children ?? []).join('')))[0]
   assert(restored, 'a revision with a restore button is rendered')
   restored.props.onClick()

@@ -119,7 +119,7 @@ window.__ModuleLoader__.load({
       "斜体": "Italic",
       "行内代码": "Inline code",
       "发送中…": "Sending…",
-      "让 Agent 处理：立即唤醒当前 Session 的 Agent，跳过收件箱审核": "Let Agent handle: wake this Session’s Agent now and skip inbox review",
+      "让 Agent 处理：立即唤醒当前 Session 的 Agent，跳过跟进审核": "Let Agent handle: wake this Session’s Agent now and skip follow-up review",
       "让 Agent 处理": "Let Agent handle",
       "发送（⌘/Ctrl + Enter）": "Send (⌘/Ctrl + Enter)",
       "发送": "Send",
@@ -371,6 +371,10 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      "空": "Empty",
+      "添加": "Add",
+      "唤醒注入上限 {n} 字，超出部分会截断": "Injected on wake: up to {n} chars; excess is truncated",
+      "所有项目通用": "Applies to all projects",
       "更多操作": "More actions",
       " 打开 ": " open ",
       " · 项目仓库 ": " · project repo ",
@@ -1585,7 +1589,14 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 .rl-msg-avatar { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
 /* Agent-drafted: the avatar is still the user's; a small spark sits in its corner. */
 .rl-msg-avatar { position: relative; }
-.rl-avatar-spark { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--rl-accent); color: #fff; font-size: 8px; line-height: 1; box-shadow: 0 0 0 2px var(--rl-bg); }
+/* ---- The Agent's avatar: the owner's letter + pastel, plus one accent
+   dot ringed in bg — the relay baton. One mark everywhere the Agent is. ---- */
+.rl-agent-avatar { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border-radius: 50%; font-size: 8px; font-weight: 700; line-height: 1; }
+.rl-agent-dot { position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--rl-accent); box-shadow: 0 0 0 2px var(--rl-bg); }
+.rl-agent-dot-corner { right: -3px; bottom: -3px; width: 10px; height: 10px; }
+/* An agent mention in a body: avatar chip sits inside the accent pill. */
+.rl-md .rl-mention-wrap button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 4px; padding: 0 5px 0 3px; border-radius: 999px; }
+button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px; }
 /* Grouped Agent follow-up: a slim head with only the mark and the time. */
 .rl-msg-head-grouped { min-height: 0; padding: 0 0 2px; gap: 6px; }
 .rl-msg-body { flex: 1; min-width: 0; }
@@ -1734,8 +1745,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-mentions { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 2px 4px; }
 .rl-mention-item { appearance: none; border: 0; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 600; padding: 3px 8px; cursor: pointer; }
 .rl-mention-item:hover { background: var(--rl-tint-strong); }
-.rl-mention-agent { display: inline-flex; align-items: center; gap: 3px; }
-.rl-mention-agent svg { display: block; }
+.rl-mention-agent { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 3px; }
 .rl-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--rl-accent); background: var(--rl-tint); border-radius: 999px; padding: 3px 10px; }
 /* Touch devices have no hover: the bar rests open in flow beneath the body,
    so it never covers text and can wrap at narrow widths. */
@@ -2153,6 +2163,29 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
   .rl-settings-body { padding: 4px 12px 60px; gap: 10px; }
   .rl-settings-card { padding: 12px; border-radius: 14px; }
 }
+
+/* ---- memory page refresh ---- */
+.rl-memory { padding: 14px 18px 30px; gap: 16px; }
+.rl-memory-scope { gap: 8px; }
+.rl-memory-scope-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rl-memory-scope-title { margin: 0; font-size: 12px; font-weight: 700; color: var(--rl-ink); letter-spacing: 0.01em; white-space: nowrap; }
+.rl-memory-scope-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--rl-muted); }
+.rl-memory-slots { display: flex; flex-direction: column; gap: 8px; }
+.rl-memory-slots .rl-memory-slot { padding: 10px 12px; border-radius: 12px; gap: 6px; background: var(--rl-surface); }
+.rl-memory-slot.is-editing { border-color: var(--rl-accent); box-shadow: 0 0 0 3px var(--rl-tint); }
+.rl-memory-slot-head { align-items: center; gap: 8px; flex-wrap: nowrap; }
+.rl-memory-slot-label { font-size: 12px; }
+.rl-memory-slot-meta { flex: 1 1 auto; min-width: 0; margin-left: 0; text-align: right; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-memory-edit-btn { flex: 0 0 auto; min-height: 24px; padding: 3px 8px; border-radius: 999px; font-size: 11px; }
+.rl-memory-preview { font-size: 12px; line-height: 1.55; color: var(--rl-muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rl-memory-preview.is-empty { color: var(--rl-rule-strong); }
+.rl-memory-editor { display: flex; flex-direction: column; gap: 8px; }
+.rl-memory-editor .rl-memory-textarea { min-height: 110px; background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; line-height: 1.55; }
+.rl-memory-slot-foot { gap: 8px; }
+.rl-memory-budget { font-size: 10.5px; color: var(--rl-muted); line-height: 1.4; }
+@container ghc (max-width: 420px) {
+  .rl-memory { padding: 12px 12px 26px; }
+}
 `
 
     const S = {
@@ -2263,7 +2296,23 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       return { top: flip ? rect.top - 6 - USER_CARD_H : below, left, flip }
     }
 
-    function AuthorButton({ id, login, facts, onMention, cardId, setCardId }) {
+    /**
+     * The Agent's avatar: the owner's own letter and pastel (it is their
+     * digital double, not another species) plus one small accent dot with a
+     * bg-coloured ring at the lower right — the relay baton passed to it.
+     * The same mark is used wherever the Agent appears: the @ picker, an
+     * agent mention in a body, and messages the Agent drafted.
+     */
+    function AgentAvatar({ login, size }) {
+      const tone = avatarTone(login)
+      const s = size || 14
+      return h('span', { className: 'rl-agent-avatar', 'aria-hidden': 'true', style: { width: s, height: s, background: tone[0], color: tone[1] } },
+        String(login || '?').slice(0, 1).toUpperCase(),
+        h('span', { className: 'rl-agent-dot' }),
+      )
+    }
+
+    function AuthorButton({ id, login, facts, onMention, cardId, setCardId, agent }) {
       // Each button owns its card slot. Two buttons for the same person (the
       // message head and an @mention in the body, or two grouped messages)
       // must not share one open state, or every card pops at once.
@@ -2288,13 +2337,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       return h('span', { className: 'rl-author-wrap', onMouseEnter: show, onMouseLeave: hide },
         h('button', {
           ref: btnRef,
-          type: 'button', className: 'rl-author', 'aria-expanded': open ? 'true' : 'false',
+          type: 'button', className: 'rl-author' + (agent ? ' is-agent' : ''), 'aria-expanded': open ? 'true' : 'false',
           'data-rl-popover-toggle': '',
           // Keyboard focus opens the card; a mouse click also focuses, and
           // must not re-open what the click just toggled.
           onFocus: (e) => { try { if (e.target.matches(':focus-visible')) show() } catch { show() } },
           onClick: () => { if (open) setCardId(null); else { place(); setCardId(key) } },
-        }, '@' + login),
+          title: agent ? '@' + login + ' 的 Agent' : undefined,
+        }, agent ? h(AgentAvatar, { login, size: 14 }) : null, '@' + login),
         open && facts && anchor ? h(UserCard, { facts, onMention, anchor }) : null,
       )
     }
@@ -2484,9 +2534,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
       }
       /** Render a @login inside a Markdown body as the same interactive AuthorButton as the message head. */
-      const mentionNode = (login, where) => h(AuthorButton, {
+      const mentionNode = (login, where, agent) => h(AuthorButton, {
         id: 'm:' + where + ':' + login,
         login,
+        agent,
         facts: userCardFacts(login, detail.comments, members, providerBase),
         cardId, setCardId,
         onMention: mentionSomeone,
@@ -2494,7 +2545,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const addAgentMention = () => {
         if (!viewerLogin) return
         track('mention.agent')
-        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + viewerLogin + ' 🤖 '))
+        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, agentMentionBody(viewerLogin)))
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
       }
 
@@ -2534,7 +2585,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ? h('span', { className: 'rl-msg-avatar rl-msg-avatar-empty', 'aria-hidden': 'true' })
             : h('span', { className: 'rl-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } },
                 String(c.author || '?').slice(0, 1).toUpperCase(),
-                marks.agent ? h('span', { className: 'rl-avatar-spark', title: 'Agent 起草' }, '✦') : null,
+                marks.agent ? h('span', { className: 'rl-agent-dot rl-agent-dot-corner', title: 'Agent 起草' }) : null,
               ),
           h('div', { className: 'rl-msg-body' },
             // A grouped follow-up hides the whole head; keep the Agent mark visible on the row.
@@ -2769,9 +2820,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               }, '@' + login)),
               viewerLogin ? h('button', {
                 key: '__agent__', type: 'button', className: 'rl-mention-item rl-mention-agent', onClick: addAgentMention,
-                title: '让 Agent 接手：发出后写成 @' + viewerLogin + ' 🤖',
-                'aria-label': '让 Agent 接手',
-              }, h(SparkIcon, { size: 11 }), 'Agent') : null,
+                title: '让 ' + viewerLogin + ' 的 Agent 接手',
+                'aria-label': '让 ' + viewerLogin + ' 的 Agent 接手',
+              }, h(AgentAvatar, { login: viewerLogin, size: 14 }), '@' + viewerLogin + ' 的 Agent') : null,
             ) : null,
             h('div', { className: 'rl-composer-toolbar' },
               h('div', { className: 'rl-composer-tools' },
@@ -3209,6 +3260,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [meRepo, setMeRepo] = useState('')
       const [contexts, setContexts] = useState([])
       const [drafts, setDrafts] = useState({})
+      const [budgets, setBudgets] = useState({})
+      const [editingKey, setEditingKey] = useState('')
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
       const [busyKey, setBusyKey] = useState('')
@@ -3225,14 +3278,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       useEffect(() => {
         let cancelled = false
-        setError('')
-        setLoading(true)
+        setError(''); setEditingKey(''); setLoading(true)
         const url = '/memory' + (repo ? '?repo=' + encodeURIComponent(repo) : '')
         api(url).then((d) => {
           if (cancelled) return
           const list = (d && Array.isArray(d.contexts)) ? d.contexts : []
           setContexts(list)
           setMaxChars((d && d.limits && d.limits.maxSlotChars) || 4000)
+          setBudgets((d && d.limits && d.limits.budgets) || {})
           const next = {}
           for (const ctx of list) for (const slot of ctx.slots || []) next[ctx.scope + ':' + slot.slot] = slot.content || ''
           setDrafts(next)
@@ -3255,8 +3308,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         const key = scope + ':' + slot
         if (busyKey) return
         setBusyKey(key); setError('')
-        api('/memory/write', { method: 'POST', body: { ...writeBody(scope, slot), content: drafts[key] ?? '' } })
-          .then((d) => { track('memory.write'); return applyResult(scope, d) })
+        return api('/memory/write', { method: 'POST', body: { ...writeBody(scope, slot), content: drafts[key] ?? '' } })
+          .then((d) => { track('memory.write'); applyResult(scope, d); setEditingKey('') })
           .catch((e) => setError(String((e && e.message) || e)))
           .finally(() => setBusyKey(''))
       }
@@ -3269,7 +3322,17 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           .catch((e) => setError(String((e && e.message) || e)))
           .finally(() => setBusyKey(''))
       }
+      const cancelEdit = (key, content) => {
+        setDrafts((prev) => ({ ...prev, [key]: content || '' }))
+        setEditingKey('')
+        setError('')
+      }
       const strip = repoStatus(facts)
+      const ordered = [...contexts].sort((a, b) => {
+        const rank = (sc) => sc === 'workspace' ? 0 : sc === 'personal' ? 1 : 2
+        return rank(a.scope) - rank(b.scope)
+      })
+      const repoDisplay = String(repo || '').replace(/^(?:github|gitee):/i, '')
 
       return h('div', { className: 'rl-root' },
         h('div', { className: 'rl-header' },
@@ -3278,55 +3341,78 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           h('span', { className: 'rl-grow' }),
           repo && strip.tone !== 'none'
             ? h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
-            : (repo ? h('span', { className: 'rl-meta rl-repo', title: repo }, repo) : null),
+            : (repo ? h('span', { className: 'rl-meta rl-repo', title: repo }, repoDisplay) : null),
         ),
         error ? h('div', { className: 'rl-notice' }, error) : null,
         h('div', { className: 'rl-memory' },
           loading && !contexts.length ? h('div', { className: 'rl-empty' }, '正在读取…') : null,
           !loading && !contexts.length ? h('div', { className: 'rl-empty' }, '还没有可编辑的记忆。') : null,
-          contexts.map((ctx) => h('section', { key: ctx.scope, className: 'rl-memory-scope' },
-            h('h3', { className: 'rl-section-title' }, ctx.label),
-            (ctx.slots || []).map((slot) => {
-              const key = ctx.scope + ':' + slot.slot
-              const draft = drafts[key] ?? ''
-              const changed = draft !== (slot.content || '')
-              const revs = Array.isArray(slot.revisions) ? slot.revisions : []
-              const shown = revs.slice(-5).reverse()
-              return h('div', { key: slot.slot, className: 'rl-memory-slot' },
-                h('div', { className: 'rl-memory-slot-head' },
-                  h('span', { className: 'rl-memory-slot-label' }, slot.label),
-                  h('span', { className: 'rl-memory-slot-meta' },
-                    slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
-                ),
-                h('textarea', {
-                  className: 'rl-memory-textarea', value: draft, 'aria-label': slot.label,
-                  onChange: (e) => setDrafts((prev) => ({ ...prev, [key]: e.target.value })),
-                }),
-                h('div', { className: 'rl-memory-slot-foot' },
-                  h('span', { className: 'rl-meta' }, draft.length + '/' + maxChars),
-                  h('span', { className: 'rl-grow' }),
-                  h('button', {
-                    type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost',
-                    disabled: busyKey === key || !changed || draft.length > maxChars,
-                    onClick: () => saveSlot(ctx.scope, slot.slot),
-                  }, busyKey === key ? '保存中…' : '保存'),
-                ),
-                revs.length ? h('details', { className: 'rl-memory-history' },
-                  h('summary', null, '历史 · ' + revs.length),
-                  h('div', { className: 'rl-memory-history-list' },
-                    shown.map((rev, ri) => h('div', { key: ri, className: 'rl-memory-rev' },
-                      h('span', { className: 'rl-meta' }, (rev.by === 'agent' ? 'Agent' : '你') + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
-                      h('span', { className: 'rl-memory-rev-text' }, rev.content || '（空）'),
-                      h('button', {
-                        type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busyKey === key,
-                        onClick: () => restoreSlot(ctx.scope, slot.slot, revs.length - 1 - ri),
-                      }, '恢复'),
-                    )),
+          ordered.map((ctx) => {
+            const budget = Number((budgets && budgets[ctx.scope]) || 0)
+            const note = ctx.scope === 'personal'
+              ? '所有项目通用'
+              : ctx.scope === 'workspace'
+                ? (repoDisplay || '')
+                : ''
+            return h('section', { key: ctx.scope, className: 'rl-memory-scope' },
+              h('div', { className: 'rl-memory-scope-head' },
+                h('h3', { className: 'rl-memory-scope-title' }, ctx.label),
+                note ? h('span', { className: 'rl-memory-scope-note', title: ctx.scope === 'workspace' ? repo : undefined }, note) : null,
+              ),
+              h('div', { className: 'rl-memory-slots' }, (ctx.slots || []).map((slot) => {
+                const key = ctx.scope + ':' + slot.slot
+                const draft = drafts[key] ?? ''
+                const content = slot.content || ''
+                const changed = draft !== content
+                const editing = editingKey === key
+                const revs = Array.isArray(slot.revisions) ? slot.revisions : []
+                const shown = revs.slice(-5).reverse()
+                return h('div', { key: slot.slot, className: 'rl-memory-slot' + (editing ? ' is-editing' : '') },
+                  h('div', { className: 'rl-memory-slot-head' },
+                    h('span', { className: 'rl-memory-slot-label' }, slot.label),
+                    h('span', { className: 'rl-memory-slot-meta' },
+                      slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
+                    !editing ? h('button', {
+                      type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost rl-memory-edit-btn',
+                      onClick: () => { setEditingKey(key); setDrafts((prev) => ({ ...prev, [key]: content })); setError('') },
+                    }, content.trim() ? '编辑' : '添加') : null,
                   ),
-                ) : null,
-              )
-            }),
-          )),
+                  editing
+                    ? h('div', { className: 'rl-memory-editor' },
+                        h('textarea', {
+                          className: 'rl-memory-textarea', value: draft, 'aria-label': slot.label, autoFocus: true,
+                          onChange: (e) => setDrafts((prev) => ({ ...prev, [key]: e.target.value })),
+                        }),
+                        h('div', { className: 'rl-memory-slot-foot' },
+                          h('span', { className: 'rl-meta' }, draft.length + '/' + maxChars),
+                          h('span', { className: 'rl-grow' }),
+                          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busyKey === key, onClick: () => cancelEdit(key, content) }, '取消'),
+                          h('button', {
+                            type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary',
+                            disabled: busyKey === key || !changed || draft.length > maxChars,
+                            onClick: () => saveSlot(ctx.scope, slot.slot),
+                          }, busyKey === key ? '保存中…' : '保存'),
+                        ),
+                        revs.length ? h('details', { className: 'rl-memory-history' },
+                          h('summary', null, '历史 · ' + revs.length),
+                          h('div', { className: 'rl-memory-history-list' },
+                            shown.map((rev, ri) => h('div', { key: ri, className: 'rl-memory-rev' },
+                              h('span', { className: 'rl-meta' }, (rev.by === 'agent' ? 'Agent' : '你') + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
+                              h('span', { className: 'rl-memory-rev-text' }, rev.content || '（空）'),
+                              h('button', {
+                                type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busyKey === key,
+                                onClick: () => restoreSlot(ctx.scope, slot.slot, revs.length - 1 - ri),
+                              }, '恢复'),
+                            )),
+                          ),
+                        ) : null,
+                      )
+                    : h('div', { className: 'rl-memory-preview' + (content.trim() ? '' : ' is-empty') }, content.trim() || '空'),
+                )
+              })),
+              budget ? h('div', { className: 'rl-memory-budget' }, tr('唤醒注入上限 {n} 字，超出部分会截断', { n: budget })) : null,
+            )
+          }),
         ),
       )
     }
@@ -3704,7 +3790,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       'channel.subscribe': '订阅频道', 'issue.create': '新建 Issue', 'issue.close': '关闭 Issue', 'issue.reopen': '重新打开',
       'thread.pin': '置顶', 'thread.archive': '归档', 'search.run': '搜索', 'repo.switch': '切换仓库',
       'memory.write': '写入记忆', 'memory.restore': '恢复记忆', 'followup.create': '新建跟进', 'followup.action': '跟进行动',
-      'inbox.open_thread': '收件箱打开线程', 'tab.relay': '打开接力', 'view.chat': '查看聊天', 'view.branches': '查看分支',
+      'inbox.open_thread': '跟进打开线程', 'tab.relay': '打开接力', 'view.chat': '查看聊天', 'view.branches': '查看分支',
       'view.members': '查看成员', 'view.inbox': '查看跟进', 'view.memory': '查看记忆', 'view.activity': '查看动态', 'view.settings': '查看设置',
     }
 
@@ -3866,7 +3952,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
       return h('div', { className: 'rl-root rl-shell' },
         // No header in the chat view: the brand lives in the sidebar's own
-        // slot above 收件箱, and the tab already names the pane. Other views
+        // slot above 跟进, and the tab already names the pane. Other views
         // keep a slim bar with the one way back.
         view !== 'chat' ? h('header', { className: 'rl-shell-bar' },
           h('button', {
@@ -4555,7 +4641,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },
             h('div', { className: 'rl-sidebar-scroll' },
-              // The Relay mark gets its own quiet slot here, above 收件箱.
+              // The Relay mark gets its own quiet slot here, above 跟进.
               h('div', { className: 'rl-sidebar-brand', title: 'Relay', 'aria-label': 'Relay' },
                 h('span', { className: 'rl-brand-mark' }, h(RelayMark, { size: 30 })),
               ),
@@ -5122,7 +5208,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           document.head.appendChild(el)
           return () => { el.remove() }
         })
-        // One tab. Views (聊天 / 分支 / 成员 / 收件箱 / 记忆 / 动态) are navigation inside it.
+        // One tab. Views (聊天 / 分支 / 成员 / 跟进 / 记忆 / 动态) are navigation inside it.
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: TAB_ID,
           kind: TAB_KIND,
