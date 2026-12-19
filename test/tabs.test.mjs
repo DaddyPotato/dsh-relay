@@ -421,7 +421,7 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
   // then appends at the end, which is the behaviour we assert.
   const withTextarea = (P) => (props) => { const tree = P(props); return tree }
 
-  await t('composer tools: bold/italic/code wrap the draft; 提及成员 appends @; 我的 Agent inserts an agent mention', async () => {
+  await t('composer tools: bold/italic/code wrap the draft; 提及成员 appends @; the Agent pill inserts an agent mention', async () => {
     let tree = await mount(withTextarea(mk), {})
     clickText(tree, /提及成员/)
     assert(draft.endsWith('@'), 'mention tool appends @')
@@ -439,8 +439,14 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert(/`.*`/.test(draft), 'code wraps with backticks')
     draft = '@'
     tree = await settle(withTextarea(mk), {})
-    const agent = findButton(tree, /我的 Agent/)
+    // The Agent is a pill of its own kind: spark mark + "Agent", never the
+    // possessive prose "我的 Agent".
+    const agent = findButton(tree, /^(让 Agent 接手|Agent)$/)
     assert(agent, 'agent mention candidate offered while typing @')
+    assert(!/我的 Agent/.test(show(tree)), 'no "我的 Agent" wording')
+    const spark = agent.children.find((c) => c && c.type === 'svg')
+    assert(spark, 'the Agent pill leads with the spark mark (the Agent identity in this UI)')
+    assert(/Agent/.test(show(tree)), 'the pill reads Agent')
     agent.props.onClick()
     assert(/@me 🤖/.test(draft), 'agent mention inserts "@me 🤖"')
   })
