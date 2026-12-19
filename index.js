@@ -34,7 +34,6 @@ import { detectRepoRef } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
 import { MemoryStore, SCOPE_SLOTS, SCOPE_LABELS, scopeKey, MAX_SLOT_CHARS } from './lib/memory-store.js'
 import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS } from './lib/memory-context.js'
-import { DRAFT_SYSTEM, buildDraftContext, buildDraftUserText } from './lib/draft-chat.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -325,43 +324,6 @@ export function apply(ctx, config) {
     if (!Number.isInteger(index) || index < 0) throw new Error('revision index must be a non-negative integer')
     const res = await memoryStore.restore({ key: target.key, slot, index, by: 'human' })
     return { ok: true, scope: target.scope, key: target.key, slot, label: SCOPE_SLOTS[target.scope][slot], updatedAt: res.updatedAt, updatedBy: res.updatedBy, chars: res.chars, slots: memoryStore.listScope(target.key) }
-  }
-
-  /** Right-sidebar temp draft chat: current DSH default model, thread-only context, no tools/files. */
-  const draftChat = async (body = {}, { onDelta } = {}) => {
-    const llm = typeof ctx.get === 'function' ? ctx.get('llm') : null
-    if (!llm || typeof llm.stream !== 'function') throw new Error('DSH LLM service is unavailable')
-    const pick = ctx.get?.('agentDefaultModel')?.currentSelection?.()
-    if (!pick || !pick.provider || !pick.model) throw new Error('No default DSH model is selected')
-    const repo = resolveRepoArg(body.repo)
-    if (body.number == null || String(body.number).trim() === '') throw new Error('number is required')
-    const { thread, comments } = await state.service.getThread({ repo, number: body.number })
-    const context = buildDraftContext({ repo, number: body.number, thread, comments })
-    const history = Array.isArray(body.messages) ? body.messages.slice(-20).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', text: String(m.text || '') })).filter((m) => m.text.trim()) : []
-    if (!history.length) throw new Error('messages are required')
-    const userText = buildDraftUserText({ context, messages: history })
-    const options = {
-      provider: pick.provider, model: pick.model,
-      system: DRAFT_SYSTEM,
-      messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }],
-    }
-    if (pick.reasoningEffort) options.reasoningEffort = pick.reasoningEffort
-    let text = ''
-    for await (const chunk of llm.stream(options)) {
-      if (!chunk) continue
-      if (chunk.type === 'reasoning-delta') {
-        const d = String(chunk.text || '')
-        if (d) onDelta?.('reasoning', d)
-      } else if (chunk.type === 'text-delta') {
-        const d = String(chunk.text || '')
-        text += d
-        if (d) onDelta?.('text', d)
-      } else if (chunk.type === 'finish') {
-        const kind = chunk.reason && chunk.reason.kind
-        if (kind === 'error' || kind === 'aborted') throw new Error(chunk.reason.failure?.message || (kind === 'aborted' ? 'aborted' : 'model call failed'))
-      }
-    }
-    return { text }
   }
 
   // ---- inbound: GitHub event -> inbox or default Session -------------------
@@ -796,7 +758,6 @@ export function apply(ctx, config) {
       memoryGet: memoryHttpGet,
       memoryWrite: memoryHttpWrite,
       memoryRestore: memoryHttpRestore,
-      draftChat,
       deliverEvent,
       getProject: resolveProject,
       watchHub,
@@ -875,7 +836,9 @@ export function apply(ctx, config) {
     state.github = clients.github || null
     const router = new ProviderRouter({
       clients, defaultProvider: provider,
-      cache: Number(config.cacheSeconds) > 0 ? { ttlMs: Number(config.cacheSeconds) * 1000 } : undefined,
+      // `?? 30` so a host that hands over a config the Schema never defaulted
+      // still gets the cache rather than silently losing it.
+      cache: Number(config.cacheSeconds ?? 30) > 0 ? { ttlMs: Number(config.cacheSeconds ?? 30) * 1000 } : undefined,
     })
     state.service = new ChatService({ github: router, config })
 

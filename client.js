@@ -105,33 +105,6 @@ window.__ModuleLoader__.load({
      * human sends. Nothing is relayed or woken; the user presses Enter.
      */
     /**
-     * What the draft prompt needs to name the thread, read from the /thread
-     * envelope. `detail` is { repo, number, thread, comments }; title and the
-     * issue author live under `thread`, and "who is asking" is the last
-     * commenter when there are comments, else the issue author.
-     */
-    function draftTarget(detail) {
-      const t = (detail && detail.thread) || {}
-      const comments = Array.isArray(detail && detail.comments) ? detail.comments : []
-      const last = comments.length ? comments[comments.length - 1] : null
-      return {
-        repo: String((detail && detail.repo) ?? ''),
-        number: (detail && detail.number) ?? t.number,
-        title: String(t.title ?? ''),
-        author: String((last && last.author) || t.author || ''),
-      }
-    }
-
-    function draftPrompt({ repo, number, title, author }) {
-      const who = author ? '@' + author : '对方'
-      return [
-        `帮我看一下 ${repo}#${number}「${title}」，${who} 在这里问了一个问题。`,
-        '先用 gh_chat_read 读完整条线程，再结合我们这边讨论过的上下文和当前代码，起草一条回复。',
-        '只起草，不要改任何文件，也不要直接发出去——我确认后再用 gh_chat_reply 发。',
-      ].join('\n')
-    }
-
-    /**
      * Shared repo facts for the three tabs (chat, branches, members). The
      * chat panel is the only writer; the other two subscribe so a deviation
      * made in the chat reads the same everywhere. Module-level so it survives
@@ -582,6 +555,19 @@ window.__ModuleLoader__.load({
      *     push on the repo (`canWrite`). Never offered for a channel, where
      *     closing the underlying issue would just make it vanish for everyone.
      */
+    /**
+     * Tooltip for the thread's "open on the provider" link. A private repo
+     * 404s in a browser that is not signed in (GitHub hides private repos
+     * behind 404, not 403) — say so up front instead of letting the user
+     * think the plugin produced a broken link.
+     */
+    function openLinkTitle({ provider = 'github', private: isPrivate, login } = {}) {
+      const name = provider === 'gitee' ? 'Gitee' : 'GitHub'
+      if (!isPrivate) return '在 ' + name + ' 打开'
+      const who = login ? '（登录 ' + login + '）' : ''
+      return '在 ' + name + ' 打开 — 私有仓库，浏览器需已登录' + who
+    }
+
     function threadActions(mode, thread, h) {
       const t = thread || {}
       const arch = { onArchive: h.onArchive || (() => {}), archived: Boolean(h.archived) }
@@ -623,6 +609,20 @@ window.__ModuleLoader__.load({
       const MAX = 80
       const clipped = body.length > MAX ? body.slice(0, MAX - 1).trimEnd() + '…' : body
       return (author ? author + '：' : '') + clipped
+    }
+
+    /**
+     * Body to POST for a message. A reply starts with "@author" so GitHub
+     * notifies the person being answered — the hidden reply marker alone
+     * never triggers a notice. parseReplyMarker drops this prefix on read.
+     * Non-replies, replies without a known author, and drafts that already
+     * open with that mention are returned untouched.
+     */
+    function replyBody(draft, replyTo, replyAuthor) {
+      const text = String(draft ?? '')
+      const author = String(replyAuthor || '').trim()
+      if (replyTo == null || !author || text.startsWith('@' + author)) return text
+      return '@' + author + ' ' + text
     }
 
     /**
@@ -1110,6 +1110,12 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
 .ghc-reply-banner { max-width: 100%; color: var(--ghc-ink); font-weight: 500; }
 .ghc-reply-banner > svg { flex: 0 0 auto; color: var(--ghc-accent); }
 .ghc-reply-banner-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghc-reply-quote-toggle { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: 2px; }
+.ghc-reply-quote-toggle svg { display: block; }
+.ghc-reply-quote-toggle[aria-pressed="true"] { background: var(--ghc-tint); color: var(--ghc-accent); }
+/* "回复 @name" tag on a thread reply's author row. */
+.ghc-reply-to { display: inline-flex; align-items: baseline; gap: 3px; font-size: 11px; color: var(--ghc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ghc-reply-to-name { color: var(--ghc-accent); font-weight: 600; }
 .ghc-reply-banner .ghc-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; flex: 0 0 auto; }
 .ghc-reply-banner .ghc-msg-act:hover { background: var(--ghc-bg); color: var(--ghc-accent); }
 
@@ -1219,23 +1225,6 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
 .ghc-thread-context .ghc-memory-slot { padding: 10px 12px; border-radius: 12px; }
 
 
-.ghc-draft-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ghc-draft-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
-.ghc-draft-empty { margin: auto; color: var(--ghc-muted); font-size: 12.5px; text-align: center; }
-.ghc-draft-msg { display: flex; flex-direction: column; gap: 6px; max-width: 92%; }
-.ghc-draft-msg.is-user { align-self: flex-end; }
-.ghc-draft-msg.is-assistant { align-self: flex-start; }
-.ghc-draft-bubble { padding: 9px 12px; border-radius: 14px; font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
-.ghc-draft-msg.is-user .ghc-draft-bubble { background: var(--ghc-accent); color: var(--ghc-on-accent, #fff); border-bottom-right-radius: 4px; white-space: pre-wrap; }
-.ghc-draft-msg.is-assistant .ghc-draft-bubble { background: var(--ghc-surface); border: 1px solid var(--ghc-rule); border-bottom-left-radius: 4px; }
-.ghc-draft-plain { white-space: pre-wrap; }
-.ghc-draft-thinking { font-size: 11.5px; color: var(--ghc-muted); }
-.ghc-draft-reasoning { align-self: flex-start; width: 100%; border: 1px solid var(--ghc-rule); border-radius: 10px; background: var(--ghc-bg); font-size: 11.5px; }
-.ghc-draft-reasoning > summary { cursor: pointer; padding: 5px 9px; color: var(--ghc-muted); font-weight: 600; }
-.ghc-draft-reasoning-text { padding: 0 9px 8px; color: var(--ghc-muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; line-height: 1.5; }
-.ghc-draft-actions { display: flex; gap: 6px; }
-.ghc-draft-composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--ghc-rule); flex-shrink: 0; }
-.ghc-draft-input { flex: 1; min-height: 44px; resize: vertical; }
 
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
@@ -1404,121 +1393,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       )
     }
 
-    /** Right-sidebar temp draft chat: sees only this thread, streams via DSH's default model. */
-    function DraftChat({ repo, number, title, onBack, onUseReply }) {
-      const [messages, setMessages] = useState([])
-      const [input, setInput] = useState('')
-      const [busy, setBusy] = useState(false)
-      const [error, setError] = useState('')
-      const listRef = useRef(null)
-
-      useEffect(() => {
-        const el = listRef.current
-        if (el && typeof el.scrollTo === 'function') el.scrollTo(0, el.scrollHeight)
-        else if (el) el.scrollTop = el.scrollHeight
-      }, [messages])
-
-      const send = async () => {
-        const text = input.trim()
-        if (!text || busy) return
-        const history = messages
-          .filter((m) => !m.streaming && m.text)
-          .map((m) => ({ role: m.role, text: m.text }))
-        const outgoing = [...history, { role: 'user', text }]
-        setMessages((prev) => [...prev, { role: 'user', text }, { role: 'assistant', text: '', reasoning: '', streaming: true }])
-        setInput(''); setError(''); setBusy(true)
-        const patchLast = (fn) => setMessages((prev) => {
-          const i = prev.length - 1
-          if (i < 0 || prev[i].role !== 'assistant') return prev
-          const next = prev.slice()
-          next[i] = fn(next[i])
-          return next
-        })
-        try {
-          const res = await fetch(API + '/draft/chat', {
-            method: 'POST', credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ repo, number, messages: outgoing }),
-          })
-          if (!res.ok) {
-            let msg = 'HTTP ' + res.status
-            try { const j = await res.json(); if (j && j.error) msg = j.error } catch { /* ignore */ }
-            throw new Error(msg)
-          }
-          const reader = res.body && res.body.getReader ? res.body.getReader() : null
-          if (!reader) throw new Error('streaming response is unavailable')
-          const dec = new TextDecoder()
-          let buf = ''
-          for (;;) {
-            const { done, value } = await reader.read()
-            if (done) break
-            buf += dec.decode(value, { stream: true })
-            let cut
-            while ((cut = buf.indexOf('\n\n')) >= 0) {
-              const raw = buf.slice(0, cut); buf = buf.slice(cut + 2)
-              let event = 'message'; let data = ''
-              for (const line of raw.split('\n')) {
-                if (line.startsWith('event: ')) event = line.slice(7)
-                else if (line.startsWith('data: ')) data += line.slice(6)
-              }
-              let payload = {}
-              try { payload = JSON.parse(data || '{}') } catch { /* ignore */ }
-              if (event === 'reasoning' || event === 'text') patchLast((m) => ({ ...m, [event]: (m[event] || '') + String(payload.text || '') }))
-              else if (event === 'error') throw new Error(payload.error || 'draft failed')
-            }
-          }
-          patchLast((m) => ({ ...m, streaming: false }))
-        } catch (e) {
-          setError(String((e && e.message) || e))
-          patchLast((m) => ({ ...m, streaming: false }))
-        } finally { setBusy(false) }
-      }
-
-      const copy = (text) => { try { navigator.clipboard.writeText(text) } catch { /* ignore */ } }
-
-      return h('div', { className: 'ghc-main ghc-draft-chat' },
-        h('div', { className: 'ghc-thread-head' },
-          h('button', { type: 'button', className: 'ghc-back', onClick: onBack }, '← 返回'),
-          h('div', { className: 'ghc-thread-title' },
-            h('span', { className: 'ghc-grow' }, '起草回复 · #' + number + ' ' + (title || '')),
-          ),
-        ),
-        error ? h('div', { className: 'ghc-notice' }, error) : null,
-        h('div', { className: 'ghc-draft-scroll', ref: listRef },
-          messages.length === 0
-            ? h('div', { className: 'ghc-draft-empty' }, '想怎么回？我可以帮你想措辞、改短、换个语气。')
-            : messages.map((m, i) => m.role === 'user'
-              ? h('div', { key: i, className: 'ghc-draft-msg is-user' }, h('div', { className: 'ghc-draft-bubble' }, m.text))
-              : h('div', { key: i, className: 'ghc-draft-msg is-assistant' },
-                  m.reasoning ? h('details', { className: 'ghc-draft-reasoning', open: m.streaming ? true : undefined },
-                    h('summary', null, m.streaming ? '思考中…' : '思考过程'),
-                    h('div', { className: 'ghc-draft-reasoning-text' }, m.reasoning),
-                  ) : null,
-                  m.text
-                    ? h('div', { className: 'ghc-draft-bubble' }, m.streaming
-                        ? h('div', { className: 'ghc-draft-plain' }, m.text)
-                        : h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(m.text, 'draft' + i + '-')))
-                    : (m.streaming ? h('div', { className: 'ghc-draft-thinking' }, '正在思考…') : null),
-                  !m.streaming && m.text ? h('div', { className: 'ghc-draft-actions' },
-                    h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', onClick: () => copy(m.text) }, '复制'),
-                    h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-primary', onClick: () => onUseReply && onUseReply(m.text) }, '用作回复'),
-                  ) : null,
-                ),
-            ),
-        ),
-        h('div', { className: 'ghc-draft-composer' },
-          h('textarea', {
-            className: 'ghc-textarea ghc-draft-input', rows: 2, placeholder: '想怎么回？',
-            'aria-label': '临时起草对话输入', value: input,
-            onChange: (e) => setInput(e.target.value),
-            onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !(e.nativeEvent && e.nativeEvent.isComposing)) { e.preventDefault(); send() } },
-          }),
-          h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !input.trim(), onClick: send }, busy ? '思考中…' : '发送'),
-        ),
-      )
-    }
-
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, repoInfo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const menuRef = useRef(null)
@@ -1528,6 +1403,10 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const [busyId, setBusyId] = useState(null)
       const [flash, setFlash] = useState('')
       const [replyTarget, setReplyTarget] = useState(null)
+      // "引用原文" on the reply banner: when on, the composer seeds the draft
+      // with the answered message as a Markdown quote. Off by default — the
+      // banner already shows what is being answered.
+      const [quoteOriginal, setQuoteOriginal] = useState(false)
       const [collapsedThreads, setCollapsedThreads] = useState({})
       // Which message's reaction picker is open (one at a time). The standing
       // "＋" pill opens this; choosing an emoji calls doReact and closes it.
@@ -1549,7 +1428,6 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       }, [menuId, pickerId])
       const [cardId, setCardId] = useState(null)
       const [channelMenuOpen, setChannelMenuOpen] = useState(false)
-      const [draftChatOpen, setDraftChatOpen] = useState(false)
       // Close the channel menu on outside click or Escape, like a native menu.
       useEffect(() => {
         if (!channelMenuOpen) return undefined
@@ -1620,13 +1498,6 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           })
           .then(() => setBusyId(null))
       }
-      const quoteComment = (c) => {
-        const body = String(c.body || '').trim()
-        const clipped = body.length > 240 ? body.slice(0, 240) + '…' : body
-        const quoted = '> ' + clipped.split('\n').join('\n> ') + '\n\n'
-        setDraft(quoted + (draft || ''))
-        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
-      }
       const copyLink = (c) => {
         const url = c.url || (detail && detail.thread ? detail.thread.url : '')
         if (!url) { say('没有可复制的链接'); return }
@@ -1668,185 +1539,17 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const sendNow = () => {
         if (sending || !draft.trim()) return
         const target = replyTarget ? replyTarget.id : undefined
-        Promise.resolve(onSend(target)).then(() => setReplyTarget(null)).catch(() => {})
+        // Pass the answered author along: the composer prefixes "@author" so
+        // GitHub notifies them (the hidden reply marker never does). The draft
+        // itself stays untouched so a failed send keeps the user's text.
+        const targetAuthor = replyTarget ? replyTarget.author : undefined
+        Promise.resolve(onSend(target, targetAuthor)).then(() => { setReplyTarget(null); setQuoteOriginal(false) }).catch(() => {})
       }
       const backButton = onBack ? h('button', { type: 'button', className: 'ghc-back', onClick: onBack }, '← 返回') : null
       if (loading && !detail) return h('div', { className: 'ghc-main' }, backButton, h(SkeletonList))
       if (error) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty ghc-error' }, error))
       if (!detail) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty' }, '选择一个频道'))
       const t = detail.thread
-      if (draftChatOpen) {
-        return h(DraftChat, {
-          key: 'draft-' + (repo || '') + '#' + detail.number,
-          repo: (detail.repo && String(detail.repo)) || repo,
-          number: detail.number,
-          title: t.title,
-          onBack: () => setDraftChatOpen(false),
-          onUseReply: (text) => {
-            if (typeof setDraft === 'function') setDraft(text)
-            setFlash('已填入回复框，请检查后发送')
-            setDraftChatOpen(false)
-          },
-        })
-      }
-      const mentionMatch = /(?:^|\s)@([A-Za-z0-9_.-]*)$/.exec(draft || '')
-      const people = Array.from(new Set([viewerLogin, t.author, ...detail.comments.map((c) => c.author)])).filter(Boolean)
-      const mentionCandidates = mentionMatch
-        ? people.filter((a) => a.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 8)
-        : []
-      const addMention = (login) => {
-        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + login + ' '))
-        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
-      }
-      /** "@ 提及" from a user card or an inline mention: strip any half-typed @, append, focus. */
-      const mentionSomeone = (login) => {
-        setCardId(null)
-        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '') + '@' + login + ' ')
-        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
-      }
-      /** Render a @login inside a Markdown body as the same interactive AuthorButton as the message head. */
-      const mentionNode = (login, where) => h(AuthorButton, {
-        id: 'm:' + where + ':' + login,
-        login,
-        facts: userCardFacts(login, detail.comments, members, providerBase),
-        cardId, setCardId,
-        onMention: mentionSomeone,
-      })
-      const addAgentMention = () => {
-        if (!viewerLogin) return
-        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + viewerLogin + ' 🤖 '))
-        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
-      }
-
-      // Group flat comments into Slack-like threads using replyTo (hidden marker).
-      const byId = new Map(detail.comments.map((c) => [c.id, c]))
-      const rootIdOf = new Map()
-      const roots = []
-      const childrenOf = new Map()
-      for (const c of detail.comments) {
-        let cur = c
-        let guard = 0
-        while (cur && cur.replyTo && byId.has(cur.replyTo) && guard++ < 30) cur = byId.get(cur.replyTo)
-        rootIdOf.set(c.id, cur.id)
-        if (cur.id === c.id) roots.push(c)
-        else {
-         if (!childrenOf.has(cur.id)) childrenOf.set(cur.id, [])
-         childrenOf.get(cur.id).push(c)
-       }
-     }
-      const dividers = dayDividers(roots)
-
-      const renderMessage = (c, idx, depth = 0) => {
-        // Group against the previous ROOT, looked up by roots index. Reading
-        // detail.comments[idx-1] here silently misattributed `prev` whenever a
-        // reply sat in the flat list, since roots and comments then diverge.
-        const prev = depth === 0 && idx > 0 ? roots[idx - 1] : null
-        const t1 = prev ? Date.parse(prev.createdAt) : NaN
-        const t2 = Date.parse(c.createdAt)
-        const grouped = Boolean(depth === 0 && prev && prev.author === c.author && Number.isFinite(t1) && Number.isFinite(t2) && (t2 - t1) < 5 * 60 * 1000)
-        const tone = avatarTone(c.author)
-        const isMine = Boolean(viewerLogin && c.author === viewerLogin)
-        const editing = editingId === c.id
-        const items = reactions[c.id] || []
-        return h('div', { key: c.id, className: 'ghc-msg' + (grouped ? ' is-grouped' : '') },
-          grouped
-            ? h('span', { className: 'ghc-msg-avatar ghc-msg-avatar-empty', 'aria-hidden': 'true' })
-            : h('span', { className: 'ghc-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
-          h('div', { className: 'ghc-msg-body' },
-            grouped ? null : h('div', { className: 'ghc-msg-head' },
-              h(AuthorButton, {
-                id: 'h:' + c.id,
-                login: c.author,
-                facts: userCardFacts(c.author, detail.comments, members, providerBase),
-                cardId, setCardId,
-                onMention: mentionSomeone,
-              }),
-              c.agent ? h('span', { className: 'ghc-agent-badge' }, 'AGENT') : null,
-              /\[bot\]$/.test(c.author) ? h('span', { className: 'ghc-bot-badge' }, 'BOT') : null,
-              c.createdAt ? h('time', { className: 'ghc-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
-            ),
-            editing
-              ? h('div', { className: 'ghc-msg-edit' },
-                  h('textarea', { className: 'ghc-textarea ghc-edit-textarea', value: editDraft, onChange: (e) => setEditDraft(e.target.value), 'aria-label': '编辑评论' }),
-                  h('div', { className: 'ghc-msg-edit-actions' },
-                    h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini', onClick: () => { setEditingId(null); setEditDraft('') } }, '取消'),
-                    h('button', { type: 'button', className: 'ghc-send ghc-send-text', disabled: busyId === 'edit:' + c.id || !editDraft.trim(), onClick: () => saveEdit(c) }, busyId === 'edit:' + c.id ? '保存中…' : '保存'),
-                  ),
-                )
-              : h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(c.body, 'm' + c.id + '-', { mention: mentionNode })),
-            // Hover bar stays at ONE level: add-reaction, reply, and a "more"
-            // menu. Quick emojis and the long tail of actions live one click
-            // deeper so the bar never covers half a line in a 360px column.
-            h('div', { className: 'ghc-msg-actions', role: 'toolbar', 'aria-label': '消息操作' },
-              reactionsEnabled ? h('button', {
-                type: 'button', className: 'ghc-msg-act ghc-msg-act-icon', title: '表情回应', 'aria-label': '添加表情回应',
-                'aria-expanded': pickerId === c.id ? 'true' : 'false', disabled: busyId === 'react:' + c.id,
-                'data-ghc-popover-toggle': '',
-                onClick: () => { setMenuId(null); setPickerId((cur) => (cur === c.id ? null : c.id)) },
-              }, h(SmilePlusIcon)) : null,
-              h('button', { type: 'button', className: 'ghc-msg-act ghc-msg-act-reply', onClick: () => {
-                const rid = rootIdOf.get(c.id) || c.id
-                setReplyTarget({ id: rid, author: c.author, body: String(c.body || '') })
-                if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
-              } }, h(ReplyIcon), h('span', null, '回复')),
-              h('span', { className: 'ghc-msg-actions-sep', 'aria-hidden': 'true' }),
-              h('div', { className: 'ghc-menu-wrap' },
-                h('button', {
-                  type: 'button', className: 'ghc-msg-act ghc-msg-act-icon', title: '更多', 'aria-label': '更多操作',
-                  'aria-haspopup': 'menu', 'aria-expanded': menuId === c.id ? 'true' : 'false',
-                  'data-ghc-popover-toggle': '',
-                  onClick: () => { setPickerId(null); setMenuId((cur) => (cur === c.id ? null : c.id)) },
-                }, h(MoreIcon)),
-                menuId === c.id ? h('div', { className: 'ghc-menu ghc-msg-menu', role: 'menu', 'aria-label': '更多操作' },
-                  h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); quoteComment(c) } }, h(QuoteIcon), '引用'),
-                  h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); copyLink(c) } }, h(LinkIcon), '复制链接'),
-                  isMine ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
-                  isMine ? h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); startEdit(c) } }, h(EditIcon), '编辑') : null,
-                  isMine ? h('button', { type: 'button', className: 'ghc-menu-item ghc-menu-item-danger', role: 'menuitem', disabled: busyId === 'del:' + c.id, onClick: () => { setMenuId(null); removeComment(c) } }, h(TrashIcon), '删除') : null,
-                ) : null,
-              ),
-            ),
-            // Reactions row: only the pills that exist. Adding one is the
-            // smile toggle in the hover bar (same picker); no standing "＋"
-            // pill at rest — it duplicated that button and always occupied a row.
-            reactionsEnabled && (items.length || pickerId === c.id) ? h('div', { className: 'ghc-reactions' },
-              items.map((r) => h('button', {
-                key: r.content, type: 'button', className: 'ghc-reaction', title: '切换 ' + (REACTION_EMOJI[r.content] || r.content),
-                disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, r.content),
-              },
-                h('span', { className: 'ghc-reaction-emoji', 'aria-hidden': 'true' }, REACTION_EMOJI[r.content] || r.content),
-                h('span', { className: 'ghc-reaction-count' }, r.count),
-                h('span', { className: 'ghc-sr' }, (REACTION_EMOJI[r.content] || r.content) + ' ' + r.count),
-              )),
-              pickerId === c.id ? h('div', { className: 'ghc-reaction-picker', role: 'group', 'aria-label': '选择表情' },
-                Object.keys(REACTION_EMOJI).map((content) => h('button', {
-                  key: content, type: 'button', className: 'ghc-reaction-option', title: '用 ' + REACTION_EMOJI[content] + ' 回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
-                  onClick: () => { setPickerId(null); doReact(c.id, content) },
-                }, REACTION_EMOJI[content])),
-                h('button', { type: 'button', className: 'ghc-reaction-option ghc-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, '×'),
-              ) : null,
-            ) : null,
-            depth === 0 && (childrenOf.get(c.id) || []).length ? h('div', { className: 'ghc-thread-replies' },
-              h('button', { type: 'button', className: 'ghc-thread-toggle', 'aria-expanded': collapsedThreads[c.id] ? 'false' : 'true', onClick: () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] })) },
-                h(ThreadIcon, { size: 14, className: 'ghc-thread-icon' }),
-                h('span', { className: 'ghc-thread-label' }, (childrenOf.get(c.id) || []).length + ' 条回复'),
-                (() => {
-                  const kids = childrenOf.get(c.id) || []
-                  const last = kids[kids.length - 1]
-                  if (!last) return null
-                  const tone = avatarTone(last.author)
-                  return h('span', { className: 'ghc-thread-last', title: '最后回复 @' + last.author + ' · ' + when(last.createdAt) },
-                    h('span', { className: 'ghc-msg-avatar ghc-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
-                    h('span', { className: 'ghc-thread-when' }, relativeWhen(last.createdAt)),
-                  )
-                })(),
-                h('span', { className: 'ghc-thread-caret', 'aria-hidden': 'true' }, collapsedThreads[c.id] ? '▸' : '▾'),
-              ),
-              collapsedThreads[c.id] ? null : (childrenOf.get(c.id) || []).map((r, ri) => renderMessage(r, ri, 1)),
-            ) : null,
-          ),
-        )
-      }
 
       return h('div', { className: 'ghc-main' },
         h('div', { className: 'ghc-thread-head' + (channelActions ? ' is-channel' : '') },
@@ -1869,7 +1572,8 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
             // on the provider for diffs, checks and everything else.
             !channelActions && t.url ? h('a', {
               className: 'ghc-title-link', href: t.url, target: '_blank', rel: 'noreferrer noopener',
-              title: '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开', 'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
+              title: openLinkTitle({ provider: repoProvider(repo), private: repoInfo && repoInfo.private, login: viewerLogin }),
+              'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
             }, '↗') : null,
             t.state !== 'open' ? h('span', { className: 'ghc-badge' }, t.state) : null,
             onWake || channelActions || issueActions ? h('div', { className: 'ghc-menu-wrap', ref: menuRef },
@@ -1932,7 +1636,21 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           replyTarget ? h('div', { className: 'ghc-reply-banner', title: replyTarget.body },
             h(ReplyIcon),
             h('span', { className: 'ghc-reply-banner-text' }, replyBannerLabel(replyTarget)),
-            h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => setReplyTarget(null) }, '取消'),
+            h('button', {
+              type: 'button', className: 'ghc-msg-act ghc-reply-quote-toggle', 'aria-pressed': quoteOriginal ? 'true' : 'false',
+              title: quoteOriginal ? '不再引用原文' : '把对方的话以引用形式放进输入框',
+              onClick: () => {
+                const next = !quoteOriginal
+                setQuoteOriginal(next)
+                const body = String(replyTarget.body || '').trim()
+                if (next && body && !String(draft || '').trim()) {
+                  const clipped = body.length > 240 ? body.slice(0, 240).trimEnd() + '…' : body
+                  setDraft('> ' + clipped.split('\n').join('\n> ') + '\n\n')
+                }
+                if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+              },
+            }, h(QuoteIcon), '引用原文'),
+            h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => { setReplyTarget(null); setQuoteOriginal(false) } }, '取消'),
           ) : null,
           flash ? h('div', { className: 'ghc-composer-flash' }, flash) : null,
           h('div', { className: 'ghc-composer-box' },
@@ -1962,12 +1680,6 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
               h('div', { className: 'ghc-composer-actions' },
                 draftNote ? h('span', { className: 'ghc-meta', role: 'status' }, draftNote) : null,
                 sending ? h('span', { className: 'ghc-meta' }, '发送中…') : null,
-                // Drafting is a way to write a reply, so it belongs beside the
-                // send button, not as a page-level action in the header.
-                onDraftReply ? h('button', {
-                  type: 'button', className: 'ghc-tool ghc-draft-btn', title: '临时起草对话', 'aria-label': '临时起草对话',
-                  onClick: () => setDraftChatOpen(true),
-                }, h(SparkIcon, { size: 15 })) : null,
                 h('button', { type: 'button', className: 'ghc-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
             ),
@@ -2724,6 +2436,8 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       // Collaborators, fetched once per repo: avatars and display names for
       // the user card. Non-collaborators simply fall back to the initial disc.
       const [members, setMembers] = useState([])
+      // Repo facts (private? can the viewer push?) — one call per repo, cached Host-side.
+      const [repoInfo, setRepoInfo] = useState(null)
       // Channel extras (stored in this browser's localStorage).
       const [searchInput, setSearchInput] = useState('')
       const [searchResults, setSearchResults] = useState(null)
@@ -2866,9 +2580,11 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo, status.phase])
       useEffect(() => {
-        if (!repo) { setMembers([]); return undefined }
+        if (!repo) { setMembers([]); setRepoInfo(null); return undefined }
         let cancelled = false
+        setRepoInfo(null)
         api('/members?repo=' + encodeURIComponent(repo)).then((d) => { if (!cancelled) setMembers((d && d.members) || []) }).catch(() => {})
+        api('/repo?repo=' + encodeURIComponent(repo)).then((d) => { if (!cancelled) setRepoInfo(d && d.repo ? d : null) }).catch(() => { if (!cancelled) setRepoInfo(null) })
         return () => { cancelled = true }
       }, [repo])
 
@@ -2979,11 +2695,12 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         if (firstThread) selectIssue(firstThread.number)
       }, [repo, selected, newOpen, newChannelOpen, editingChannel, channelsLoading, threadsLoading, channels, threads, selectChannel, selectIssue, restoreKey])
 
-      const send = useCallback(async (replyTo) => {
+      const send = useCallback(async (replyTo, replyAuthor) => {
         if (sending || !detail || !draft.trim()) return
         setSending(true); setSendError('')
         try {
-          const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body: draft, replyTo } })
+          const body = replyBody(draft, replyTo, replyAuthor)
+          const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body, replyTo } })
           setDraft('')
           if (r && r.woke === false) setDraftNote('已发送，但没能唤醒 Agent：' + (r.wakeError || '没有活跃的 Session'))
           else if (r && r.woke === true) setDraftNote('已发送，已唤醒 Agent 处理')
@@ -3023,30 +2740,6 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           setWakeNote('失败：' + String((e && e.message) || e))
         }
       }, [detail, repo])
-
-      // Draft-a-reply: write the task into THIS Session's composer (the DSH
-      // input the human is looking at), not into the Agent. `inputActions` is
-      // the standard session-scope prop the conversation shell provides;
-      // setDraft replaces the composer text and the human presses Enter.
-      const draftReply = useCallback(async () => {
-        if (!detail) return
-        const text = draftPrompt(draftTarget(detail))
-        const actions = props && props.inputActions
-        if (actions && typeof actions.setDraft === 'function') {
-          actions.setDraft(text)
-          setDraftNote('已填入下方输入框，确认后发送')
-          return
-        }
-        // No composer face (older host, or no Session bound): do not lose the
-        // task — put it on the clipboard and say so.
-        try {
-          await navigator.clipboard.writeText(text)
-          setDraftNote('已复制到剪贴板，粘贴到输入框即可')
-        } catch {
-          setDraftNote('无法填入输入框，请手动复制线程链接')
-        }
-      }, [detail, repo, props && props.inputActions])
-
 
       // One step back to the anchor. Clears the manual pick so the derived
       // effect re-follows the Session's own project (or, in a non-git Session,
@@ -3311,20 +3004,23 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
                       })
                     : h(ThreadView, {
                       detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote,
-                      onDraftReply: draftReply, draftNote,
-                      repo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
+                      draftNote,
+                      repo, repoInfo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
                       members, providerBase: repoProvider(repo, status.provider) === 'gitee' ? 'https://gitee.com' : 'https://github.com',
                       onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
                       onBack: () => { setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
                       ...(() => {
                         if (!detail) return { issueActions: null, channelActions: null }
                         const th = detail.thread || {}
-                        // Can the viewer close this issue? Read off the
-                        // collaborators list already fetched for the user card:
-                        // admin/write yes, read or unknown no. Unknown fails
-                        // safe — a hidden button beats one that 403s.
+                        // Can the viewer close this issue? The repo endpoint
+                        // answers directly (viewerCanWrite); before it lands,
+                        // fall back to the collaborators list already fetched
+                        // for the user card. Unknown fails safe — a hidden
+                        // button beats one that 403s.
                         const me = myLogin && Array.isArray(members) ? members.find((m) => m.login === myLogin) : null
-                        const canWrite = Boolean(me && (me.role === 'admin' || me.role === 'write'))
+                        const canWrite = repoInfo && typeof repoInfo.viewerCanWrite === 'boolean'
+                          ? repoInfo.viewerCanWrite
+                          : Boolean(me && (me.role === 'admin' || me.role === 'write'))
                         const a = threadActions(mode, th, {
                           onEdit: () => setEditingChannel(true),
                           pinned: pinned.includes(channelKey(th.number)),
@@ -3452,8 +3148,6 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       archivedStore,
       chooseRepo,
       dayDividers,
-      draftPrompt,
-      draftTarget,
       partitionByArchive,
       relativeWhen,
       renderMarkdown,
@@ -3463,6 +3157,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       toggleArchived,
       togglePinned,
       replyBannerLabel,
+      openLinkTitle,
       threadActions,
       userCardFacts,
       userCardAnchor,
