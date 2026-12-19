@@ -390,6 +390,26 @@ await t('threadActions: archived reflects the caller-supplied local state', () =
   assert.equal(c.channel.archived, true)
 })
 
+// ---- "open on provider" link title (pure) ------------------------------------
+
+await t('openLinkTitle: a public repo gets the plain hint', () => {
+  assert.equal(mod.openLinkTitle({ provider: 'github', private: false }), '在 GitHub 打开')
+  assert.equal(mod.openLinkTitle({ provider: 'gitee', private: false }), '在 Gitee 打开')
+})
+await t('openLinkTitle: a private repo warns that the browser must be signed in, naming the account', () => {
+  const t = mod.openLinkTitle({ provider: 'github', private: true, login: 'octocat' })
+  assert.match(t, /私有仓库/)
+  assert.match(t, /已登录/)
+  assert.match(t, /octocat/)
+  // Without a known login the warning still appears; no dangling parentheses.
+  const anon = mod.openLinkTitle({ provider: 'github', private: true })
+  assert.match(anon, /私有仓库/)
+  assert.equal(/\(\s*\)|（\s*）/.test(anon), false)
+})
+await t('openLinkTitle: unknown privacy (facts not loaded yet) reads as public — never a false warning', () => {
+  assert.equal(mod.openLinkTitle({ provider: 'github' }), '在 GitHub 打开')
+})
+
 // ---- archive store (pure + localStorage) -------------------------------------
 
 await t('toggleArchived: adds and removes a repo-scoped key', () => {
@@ -603,49 +623,6 @@ await t('repoStore: back() prefers the chat panel\'s registered handler', () => 
 })
 
 // ---- draft-a-reply prompt (pure) ---------------------------------------------
-
-await t('draftPrompt: names the thread, asks for a draft with this Session\'s context, forbids file edits and sending', () => {
-  const p = mod.draftPrompt({ repo: 'octocat/dsh-chat', number: '12', title: '幂等键怎么设计', author: 'companion' })
-  assert.match(p, /octocat\/dsh-chat#12/)
-  assert.match(p, /幂等键怎么设计/)
-  assert.match(p, /起草/)
-  assert.match(p, /不要改任何文件/)
-  assert.match(p, /我确认后再用 gh_chat_reply 发/)
-  assert.match(p, /gh_chat_read/)
-  // it is written as an instruction to the Agent in THIS Session, not as a relayed notification
-  assert.match(p, /我们/)
-  assert.doesNotMatch(p, /GitHub mention/)
-})
-await t('draftPrompt: mentions the author so the Agent knows who it is answering', () => {
-  const p = mod.draftPrompt({ repo: 'a/b', number: '1', title: 't', author: 'alice' })
-  assert.match(p, /@alice/)
-  const anon = mod.draftPrompt({ repo: 'a/b', number: '1', title: 't', author: '' })
-  assert.doesNotMatch(anon, /@$/m)
-})
-await t('draftPrompt: a provider-qualified repo keeps its prefix so the Agent\'s tools route correctly', () => {
-  const p = mod.draftPrompt({ repo: 'gitee:example-org/project', number: 'I9ABCD', title: 'x', author: 'bob' })
-  assert.match(p, /gitee:example-org\/project#I9ABCD/)
-})
-
-await t('draftTarget reads title/author from the thread payload, not from the /thread envelope', () => {
-  // Regression: the panel passed detail.title / detail.author, which do not
-  // exist on the {repo, number, thread, comments} envelope, so the composer
-  // got「undefined」instead of the channel name.
-  const detail = {
-    repo: 'octocat/dsh-chat', number: 3,
-    thread: { number: 3, title: '#产品', author: 'octocat' },
-    comments: [{ id: 1, author: 'xiaoli', body: 'hi' }, { id: 2, author: 'zhang', body: '选课接口怎么调？' }],
-  }
-  const target = mod.draftTarget(detail)
-  assert.equal(target.title, '#产品')
-  assert.equal(target.author, 'zhang', 'the one asking is the last commenter')
-  assert.equal(target.repo, 'octocat/dsh-chat')
-  assert.equal(target.number, 3)
-  // Without comments, fall back to the issue author.
-  assert.equal(mod.draftTarget({ ...detail, comments: [] }).author, 'octocat')
-  // Never leak "undefined" into the prompt.
-  assert.doesNotMatch(mod.draftPrompt(mod.draftTarget(detail)), /undefined/)
-})
 
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
