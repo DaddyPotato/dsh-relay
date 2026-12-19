@@ -160,6 +160,9 @@ await t('apply injects the scoped stylesheet when a document is available', () =
     assert.ok(appended[0].textContent.includes('@container ghc'))
     assert.ok(appended[0].textContent.includes('prefers-reduced-motion'))
     assert.ok(appended[0].textContent.includes('focus-visible'))
+    // regression: the form-control reset must not out-rank .ghc-btn-primary's color
+    assert.ok(appended[0].textContent.includes(':where(button, input, select, textarea)'))
+    assert.equal(appended[0].textContent.includes('.ghc-root button, .ghc-root input'), false)
   } finally {
     if (prev === undefined) delete globalThis.document
     else globalThis.document = prev
