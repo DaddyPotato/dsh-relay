@@ -16,6 +16,12 @@ await t('@me /agent is for the Agent', () => {
 await t('case-insensitive login and directive', () => {
   assert.equal(mentionRoute('@Tester /AGENT help', 'tester'), 'agent')
 })
+await t('robot emoji and :robot: are equivalent to /agent', () => {
+  assert.equal(mentionRoute('@tester 🤖 帮我看一下', 'tester'), 'agent')
+  assert.equal(mentionRoute('@tester :robot: 帮我看一下', 'tester'), 'agent')
+  assert.equal(mentionRoute('🤖 @tester 帮我看一下', 'tester'), 'agent')
+  assert.equal(mentionRoute('@tester 帮我看一下', 'tester'), 'human')
+})
 await t('mentions inside code are ignored', () => {
   assert.equal(mentionRoute('`@tester /agent`', 'tester'), null)
   assert.equal(mentionRoute('```\n@tester /agent\n```', 'tester'), null)

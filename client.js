@@ -1288,7 +1288,7 @@ window.__ModuleLoader__.load({
       }
       const addAgentMention = () => {
         if (!viewerLogin) return
-        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + viewerLogin + ' /agent '))
+        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + viewerLogin + ' 🤖 '))
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
       }
 
