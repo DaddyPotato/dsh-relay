@@ -114,7 +114,6 @@ window.__ModuleLoader__.load({
       "引用原文": "Quote",
       "发消息到 ": "Message ",
       "写评论": "Write a comment",
-      "我的 Agent": "My Agent",
       "提及成员": "Mention member",
       "加粗": "Bold",
       "斜体": "Italic",
@@ -245,7 +244,6 @@ window.__ModuleLoader__.load({
       "删除评论": "Delete comment",
       "唤醒成功": "Wake succeeded",
       "唤醒失败": "Wake failed",
-      "@我的 Agent": "@My Agent",
       "@提及成员": "@Mention member",
       "工具栏 @": "Toolbar @",
       "回复消息": "Reply to message",
@@ -448,6 +446,7 @@ window.__ModuleLoader__.load({
       [/^最后回复 @(.+) · (.+)$/, 'Last reply @$1 · $2'],
       [/^至 (.+)$/, 'until $1'],
       [/^用 (.+) 回应$/, 'React with $1'],
+      [/^让 Agent 接手：发出后写成 @(.+) 🤖$/, 'Let the Agent take over: sends as @$1 🤖'],
     ]
     function translateString(str) {
       if (activeLang() !== 'en' || typeof str !== 'string' || !/[\u4e00-\u9fff]/.test(str)) return str
@@ -1012,7 +1011,9 @@ window.__ModuleLoader__.load({
     function GearIcon({ size = 15 }) {
       return h(LineIcon, { size },
         h('circle', { cx: 12, cy: 12, r: 3 }),
-        h('path', { d: 'M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1' }),
+        h('path', {
+          d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+        }),
       )
     }
     function MoreIcon() {
@@ -1732,7 +1733,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-mentions { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 2px 4px; }
 .rl-mention-item { appearance: none; border: 0; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 600; padding: 3px 8px; cursor: pointer; }
 .rl-mention-item:hover { background: var(--rl-tint-strong); }
-.rl-mention-agent { box-shadow: inset 0 0 0 1px var(--rl-accent); }
+.rl-mention-agent { display: inline-flex; align-items: center; gap: 3px; }
+.rl-mention-agent svg { display: block; }
 .rl-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--rl-accent); background: var(--rl-tint); border-radius: 999px; padding: 3px 10px; }
 /* Touch devices have no hover: the bar rests open in flow beneath the body,
    so it never covers text and can wrap at narrow widths. */
@@ -2714,7 +2716,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               }, '@' + login)),
               viewerLogin ? h('button', {
                 key: '__agent__', type: 'button', className: 'rl-mention-item rl-mention-agent', onClick: addAgentMention,
-              }, '我的 Agent') : null,
+                title: '让 Agent 接手：发出后写成 @' + viewerLogin + ' 🤖',
+                'aria-label': '让 Agent 接手',
+              }, h(SparkIcon, { size: 11 }), 'Agent') : null,
             ) : null,
             h('div', { className: 'rl-composer-toolbar' },
               h('div', { className: 'rl-composer-tools' },
@@ -3640,7 +3644,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     const USAGE_LABELS = {
       'comment.send': '发送评论', 'comment.reply': '回复评论', 'comment.edit.start': '开始编辑', 'comment.edit.save': '保存编辑', 'comment.delete': '删除评论',
       'agent.wake': '让 Agent 处理', 'agent.wake.ok': '唤醒成功', 'agent.wake.fail': '唤醒失败',
-      'mention.agent': '@我的 Agent', 'mention.user': '@提及成员', 'mention.toolbar': '工具栏 @',
+      'mention.agent': '@Agent', 'mention.user': '@提及成员', 'mention.toolbar': '工具栏 @',
       'message.reply': '回复消息', 'message.quote': '引用原文', 'message.copy_link': '复制链接',
       'reaction.toggle': '表情回应', 'format.bold': '加粗', 'format.italic': '斜体', 'format.code': '行内代码',
       'channel.open': '打开频道', 'thread.open': '打开线程', 'channel.create': '新建频道', 'channel.edit': '编辑频道',
