@@ -1,0 +1,138 @@
+// GitHub REST client unit tests with a fake fetch.
+import assert from 'node:assert/strict'
+import { GitHubClient, GitHubError, normalizeRepo, normalizeNumber, threadFromIssue, commentFromApi } from '../lib/github.js'
+
+let passed = 0
+const ok = (m) => { passed++; console.log('  ok  ', m) }
+const t = async (m, fn) => { try { await fn(); ok(m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
+
+const json = (data, init = {}) => new Response(JSON.stringify(data), {
+  status: 200,
+  headers: { 'content-type': 'application/json', ...(init.headers || {}) },
+  ...init,
+})
+
+function makeClient(handler) {
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init })
+    return handler(url, init, calls.length)
+  }
+  const client = new GitHubClient({ token: 'test-token', apiBase: 'https://api.example/', fetchImpl })
+  return { client, calls }
+}
+
+const issue = (over = {}) => ({
+  number: 12, title: 'thread title', state: 'open',
+  user: { login: 'xiaoli' }, comments: 2,
+  created_at: '2026-12-18T10:00:00Z', updated_at: '2026-12-19T10:00:00Z',
+  html_url: 'https://github.com/acme/pair-mesh/issues/12', body: 'hello body',
+  ...over,
+})
+
+console.log('github client')
+
+await t('normalizeRepo accepts owner/name and rejects junk', () => {
+  assert.equal(normalizeRepo('acme/pair-mesh'), 'acme/pair-mesh')
+  assert.equal(normalizeRepo('  a.b/c_d-e  '), 'a.b/c_d-e')
+  assert.throws(() => normalizeRepo('acme'), /expected owner\/name/)
+  assert.throws(() => normalizeRepo('acme/a/b'), /expected owner\/name/)
+  assert.throws(() => normalizeRepo(''), /expected owner\/name/)
+})
+
+await t('normalizeNumber accepts positive integers only', () => {
+  assert.equal(normalizeNumber('12'), 12)
+  assert.throws(() => normalizeNumber('0'), /invalid/)
+  assert.throws(() => normalizeNumber('abc'), /invalid/)
+  assert.throws(() => normalizeNumber(1.5), /invalid/)
+})
+
+await t('threadFromIssue maps fields and detects pull requests', () => {
+  const a = threadFromIssue(issue())
+  assert.equal(a.number, 12)
+  assert.equal(a.isPull, false)
+  assert.equal(a.author, 'xiaoli')
+  assert.equal(a.body, 'hello body')
+  const p = threadFromIssue(issue({ number: 5, pull_request: { url: 'x' } }))
+  assert.equal(p.isPull, true)
+})
+
+await t('commentFromApi maps fields', () => {
+  const c = commentFromApi({ id: 9, user: { login: 'me' }, body: 'hi', created_at: 't', html_url: 'u' })
+  assert.deepEqual(c, { id: 9, author: 'me', body: 'hi', createdAt: 't', url: 'u' })
+})
+
+await t('viewer sends bearer token and reads /user', async () => {
+  const { client, calls } = makeClient(() => json({ login: 'me', name: 'Me', avatar_url: 'http://a' }))
+  const v = await client.viewer()
+  assert.deepEqual(v, { login: 'me', name: 'Me', avatarUrl: 'http://a' })
+  assert.equal(calls[0].url, 'https://api.example/user')
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer test-token')
+  assert.equal(calls[0].init.headers.Accept, 'application/vnd.github+json')
+})
+
+await t('notifications: ETag is stored and sent as If-None-Match; 304 short-circuits', async () => {
+  const { client, calls } = makeClient((_url, init, n) => {
+    if (n === 1) return new Response(JSON.stringify([{ id: 'n1' }]), { status: 200, headers: { etag: '"e1"' } })
+    return new Response(null, { status: 304 })
+  })
+  const r1 = await client.notifications()
+  assert.equal(r1.notModified, false)
+  assert.equal(r1.etag, '"e1"')
+  assert.equal(r1.items.length, 1)
+  assert.match(calls[0].url, /\/notifications\?all=false&per_page=50/)
+
+  const r2 = await client.notifications({ etag: r1.etag })
+  assert.equal(r2.notModified, true)
+  assert.equal(calls[1].init.headers['If-None-Match'], '"e1"')
+})
+
+await t('listThreads queries issues and returns PRs too', async () => {
+  const { client, calls } = makeClient(() => json([issue(), issue({ number: 5, pull_request: {} })]))
+  const list = await client.listThreads('acme/pair-mesh', { state: 'open' })
+  assert.equal(list.length, 2)
+  assert.equal(list[0].isPull, false)
+  assert.equal(list[1].isPull, true)
+  assert.match(calls[0].url, /\/repos\/acme\/pair-mesh\/issues\?state=open&sort=updated&direction=desc&per_page=30/)
+})
+
+await t('getThread, listComments and postComment hit the right endpoints', async () => {
+  const { client, calls } = makeClient((_url, init) => {
+    if (init.method === 'POST') {
+      const body = JSON.parse(init.body)
+      return new Response(JSON.stringify({ id: 900, user: { login: 'me' }, body: body.body, created_at: 't', html_url: 'u' }), { status: 201 })
+    }
+    if (String(calls.length) && calls[calls.length - 1].url.includes('/comments')) {
+      return json([{ id: 501, user: { login: 'xiaoli' }, body: 'hi', created_at: 't', html_url: 'u' }])
+    }
+    return json(issue())
+  })
+  const th = await client.getThread('acme/pair-mesh', 12)
+  assert.equal(th.title, 'thread title')
+  assert.equal(th.body, 'hello body')
+  assert.equal(calls[0].url, 'https://api.example/repos/acme/pair-mesh/issues/12')
+
+  const cs = await client.listComments('acme/pair-mesh', 12)
+  assert.equal(cs.length, 1)
+  assert.equal(cs[0].author, 'xiaoli')
+  assert.match(calls[1].url, /\/repos\/acme\/pair-mesh\/issues\/12\/comments\?per_page=100&sort=created&direction=asc/)
+
+  const posted = await client.postComment('acme/pair-mesh', 12, 'a reply')
+  assert.equal(posted.id, 900)
+  assert.equal(posted.body, 'a reply')
+  assert.equal(calls[2].url, 'https://api.example/repos/acme/pair-mesh/issues/12/comments')
+  assert.equal(calls[2].init.method, 'POST')
+  assert.deepEqual(JSON.parse(calls[2].init.body), { body: 'a reply' })
+})
+
+await t('non-OK responses throw GitHubError with status and message', async () => {
+  const { client } = makeClient(() => json({ message: 'Not Found' }, { status: 404 }))
+  await assert.rejects(() => client.getThread('acme/pair-mesh', 999), (e) => {
+    assert.ok(e instanceof GitHubError)
+    assert.equal(e.status, 404)
+    assert.match(e.message, /Not Found/)
+    return true
+  })
+})
+
+console.log(`github client: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

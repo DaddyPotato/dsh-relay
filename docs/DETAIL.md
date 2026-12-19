@@ -1,0 +1,74 @@
+# GitHub 聊天
+
+把 GitHub 仓库的 issue / PR 线程当作聊天频道，在 DSH 里直接看、直接说。
+
+## 怎么用
+
+1. 确认本机 `gh auth login` 已登录（`gh auth status`）。插件通过 `gh auth token`
+   复用这个登录，**不**在配置里保存 token。
+2. 在插件配置里写下要聊的仓库：
+
+   ```yaml
+   repos:
+     - owner/name
+   ```
+
+   （留空也可以：面板会让你输入 `owner/name`。）
+3. 重载插件后，DSH 左侧栏出现 **GitHub 聊天** 入口。打开后：选仓库 →
+   左栏是 issue / PR 列表 → 点一条看评论串 → 底部输入框写评论，⌘/Ctrl + Enter
+   或点「发送」，会以你的 GitHub 账号发一条真实的评论。
+4. 有人 @ 你、请求你评审（review requested）或把你指派（assigned）时，
+   通知会进入插件的收件箱（默认不直接塞给模型）：
+
+   - 在任意 DSH 会话里 `/gh-inbox` 查看待处理通知
+   - `/gh-accept <编号>` 把某条通知交给当前会话的 Agent
+   - `/gh-dismiss <编号>` 丢弃
+   - 或在面板里点「让我的 Agent 看这条」，交给当前默认 Session 的 Agent
+
+   把 `inbound` 设为 `steer` 可跳过收件箱直接投递——只建议在完全信任的环境用。
+
+## Agent 工具
+
+| 工具 | 作用 |
+|---|---|
+| `gh_chat_list` | 列出某个仓库的 issue / PR（编号、标题、状态、作者、评论数、链接） |
+| `gh_chat_read` | 读一个线程：描述 + 全部评论 |
+| `gh_chat_reply` | 以你的 GitHub 身份发一条评论（对外可见，需用户要求才用） |
+
+## 配置
+
+```yaml
+- id: github-chat
+  name: '@local/dsh-github-chat'
+  config:
+    repos: []              # owner/name 列表；留空则面板内输入
+    pollSeconds: 15        # 轮询 GitHub 通知的间隔
+    inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
+    apiBase: https://api.github.com
+    token: ''              # 留空：使用 gh auth token 的登录
+    httpApi: true          # 在 DSH 自带 web server 上注册 /api/github-chat
+```
+
+`apiBase` 可指向 GitHub Enterprise 或测试用的 mock 服务。
+
+## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
+
+- `GET /api/github-chat/me` → 当前登录用户 + 已配置仓库
+- `GET /api/github-chat/threads?repo=owner/name&state=all`
+- `GET /api/github-chat/thread?repo=…&number=12`
+- `POST /api/github-chat/comment` `{repo, number, body}`
+- `GET /api/github-chat/inbox`
+- `POST /api/github-chat/wake` `{repo, number}`
+
+## 边界与已知限制
+
+- **不加急**：发送是即时的；接收靠轮询（面板线程 7 秒、列表 15 秒；通知
+  默认 15 秒），实际延迟大约 10–30 秒。要做实时得接 webhook，v1 不做。
+- 只做议题和 PR 的**对话评论**；PR 的 diff / 正式评审 / 检查结果不在这里
+  （DSH 自带的「变更请求与工作树」插件覆盖那部分）。
+- 评论是纯文本展示（`white-space: pre-wrap`），不渲染 Markdown。
+- 收到的 GitHub 内容是**外部输入**：默认进收件箱、由人放行，避免被 @ 直接
+  唤醒 Agent。放行后仍要当作不可信内容对待。
+- 通知去重只在内存里（按 notification id + updated_at）；重启后可能重复
+  收到最近的未读通知。收件箱上限 50 条，旧的先掉。
+- 只监听当前 gh 账号能看到的通知；切换账号需要重新登录 gh。

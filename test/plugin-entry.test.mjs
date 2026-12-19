@@ -1,0 +1,271 @@
+// Load the real Host entry under the DSH runtime with a minimal Cordis-like
+// ctx and a local mock GitHub REST server. Exercises:
+//   - Config defaults and module metadata
+//   - startup: token -> viewer -> watcher -> mention parked in inbox
+//   - the three agent tools against the mock API (including posting a comment)
+//   - agent/created + /gh-inbox + /gh-accept delivering into a Session
+//   - the /api/github-chat JSON routes the panel uses
+//   - dedupe on a second poll
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { apply, Config, inject, name } from '../index.js'
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+let passed = 0
+const ok = (m) => { passed++; console.log('  ok  ', m) }
+const t = async (m, fn) => { try { await fn(); ok(m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
+
+// ---- mock GitHub REST server -------------------------------------------------
+
+const threadIssue = {
+  number: 12, title: '后端通讯协议', state: 'open', user: { login: 'xiaoli' }, comments: 1,
+  created_at: '2026-12-18T10:00:00Z', updated_at: '2026-12-19T10:00:00Z',
+  html_url: 'https://github.com/acme/pair-mesh/issues/12', body: '先聊协议',
+}
+const prIssue = {
+  ...threadIssue, number: 3, title: 'PR 标题', pull_request: { url: 'https://api.github.com/repos/acme/pair-mesh/pulls/3' },
+}
+const commentsFor12 = [{
+  id: 501, user: { login: 'xiaoli' }, body: 'hello from the mock',
+  created_at: '2026-12-19T09:59:00Z', html_url: 'https://github.com/acme/pair-mesh/issues/12#issuecomment-501',
+}]
+
+async function startMockGitHub() {
+  const state = { posts: [], notifications: [{
+    id: 'n-1', reason: 'mention', updated_at: '2026-12-19T10:00:00Z',
+    subject: { title: '后端通讯协议', url: 'https://api.github.com/repos/acme/pair-mesh/issues/12', type: 'Issue' },
+    repository: { full_name: 'acme/pair-mesh' },
+  }], auth: [] }
+
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x')
+    const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
+    state.auth.push(req.headers.authorization)
+    const p = u.pathname
+
+    if (req.method === 'GET' && p === '/user') return send(200, { login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
+    if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12') return send(200, threadIssue)
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, commentsFor12)
+    if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues/12/comments') {
+      let raw = ''
+      req.on('data', (c) => { raw += c })
+      req.on('end', () => {
+        const parsed = JSON.parse(raw || '{}')
+        state.posts.push(parsed)
+        send(201, {
+          id: 900 + state.posts.length, user: { login: 'tester' }, body: parsed.body,
+          created_at: '2026-12-19T11:00:00Z', html_url: 'https://github.com/acme/pair-mesh/issues/12#issuecomment-new',
+        })
+      })
+      return
+    }
+    send(404, { message: 'Not Found' })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const url = `http://127.0.0.1:${server.address().port}`
+  return { server, state, url }
+}
+
+// ---- minimal Cordis-like ctx -------------------------------------------------
+
+function makeCtx() {
+  const tools = []
+  const commands = new Map()
+  const handlers = new Map()
+  const effects = []
+  const logs = []
+  const routes = []
+  const ctx = {
+    logger: { info: (...a) => logs.push(['info', ...a]), warn: (...a) => logs.push(['warn', ...a]) },
+    tools: { register: (tool) => { tools.push(tool); return () => {} } },
+    commands: { register: (def) => { commands.set(def.name, def); return () => commands.delete(def.name) } },
+    agents: { list: () => [] },
+    on: (ev, fn) => { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); return () => {} },
+    effect: (fn) => { const dispose = fn(); effects.push(dispose); return dispose },
+    inject: (_names, fn) => fn(ctx),
+    provide: (n, v) => { ctx[n] = v; return () => {} },
+    webServer: { register: (route) => { routes.push(route); return () => {} } },
+  }
+  return { ctx, tools, commands, handlers, effects, logs, routes }
+}
+
+const waitFor = async (fn, ms = 2000) => {
+  const start = Date.now()
+  while (Date.now() - start < ms) {
+    if (fn()) return true
+    await sleep(20)
+  }
+  return false
+}
+
+console.log('plugin entry')
+
+await t('module metadata + Config defaults', () => {
+  assert.equal(name, 'github-chat')
+  assert.deepEqual([...inject].sort(), ['agents', 'tools'])
+  const c = Config({})
+  assert.deepEqual(c.repos, [])
+  assert.equal(c.pollSeconds, 15)
+  assert.equal(c.inbound, 'inbox')
+  assert.equal(c.apiBase, 'https://api.github.com')
+  assert.equal(c.token, '')
+  assert.equal(c.httpApi, true)
+})
+
+const mock = await startMockGitHub()
+const world = makeCtx()
+apply(world.ctx, {
+  repos: ['acme/pair-mesh'], pollSeconds: 3600, inbound: 'inbox',
+  apiBase: mock.url, token: 'test-token', httpApi: true,
+})
+const gc = world.ctx.githubChat
+
+await t('startup connects as the viewer and parks the mention in the inbox', async () => {
+  await gc.state.ready
+  assert.equal(gc.state.error, null)
+  assert.equal(gc.state.viewer.login, 'tester')
+  assert.ok(await waitFor(() => gc.inbox.size === 1), 'mention should arrive in the inbox')
+  const e = gc.inbox.list()[0]
+  assert.equal(e.repo, 'acme/pair-mesh')
+  assert.equal(e.number, 12)
+  assert.equal(e.reason, 'mention')
+  assert.equal(e.title, '后端通讯协议')
+  assert.ok(mock.state.auth.every((a) => a === 'Bearer test-token'))
+})
+
+await t('registers exactly gh_chat_list / gh_chat_read / gh_chat_reply', () => {
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['gh_chat_list', 'gh_chat_read', 'gh_chat_reply'])
+  for (const tool of world.tools) {
+    assert.equal(typeof tool.execute, 'function', tool.name)
+    assert.ok(tool.output?.schema, tool.name)
+    assert.equal(typeof tool.presentCall, 'function', tool.name)
+  }
+})
+
+await t('registers /gh-inbox, /gh-accept, /gh-dismiss', () => {
+  assert.deepEqual([...world.commands.keys()].sort(), ['gh-accept', 'gh-dismiss', 'gh-inbox'])
+})
+
+const tool = (n) => world.tools.find((x) => x.name === n)
+
+await t('gh_chat_list returns issues and PRs from the configured repo', async () => {
+  const r = await tool('gh_chat_list').execute({}, { signal: new AbortController().signal })
+  assert.equal(r.repo, 'acme/pair-mesh')
+  assert.equal(r.threads.length, 2)
+  assert.equal(r.threads[0].title, '后端通讯协议')
+  assert.equal(typeof r.threads[0].body, 'undefined')
+  assert.ok(r.threads.some((x) => x.isPull === true))
+})
+
+await t('gh_chat_read returns the thread body and comments', async () => {
+  const r = await tool('gh_chat_read').execute({ number: 12 }, {})
+  assert.equal(r.repo, 'acme/pair-mesh')
+  assert.equal(r.number, 12)
+  assert.equal(r.body, '先聊协议')
+  assert.equal(r.comments.length, 1)
+  assert.equal(r.comments[0].author, 'xiaoli')
+  assert.equal(r.comments[0].body, 'hello from the mock')
+})
+
+await t('gh_chat_reply posts a real comment through the mock API', async () => {
+  const r = await tool('gh_chat_reply').execute({ number: 12, body: '来自测试的回复' }, {})
+  assert.equal(r.comment.body, '来自测试的回复')
+  assert.equal(r.comment.author, 'tester')
+  assert.deepEqual(mock.state.posts, [{ body: '来自测试的回复' }])
+})
+
+await t('gh_chat_reply rejects blank bodies and calls for unconfigured repos', async () => {
+  await assert.rejects(() => tool('gh_chat_reply').execute({ number: 12, body: '   ' }, {}), /non-whitespace/)
+  await assert.rejects(() => tool('gh_chat_list').execute({ repo: 'other/repo' }, {}), /not configured/)
+})
+
+await t('registers the /api/github-chat route on webServer', () => {
+  assert.equal(world.routes.length, 1)
+  assert.equal(world.routes[0].kind, 'prefix')
+  assert.equal(world.routes[0].path, '/api/github-chat')
+  assert.equal(typeof world.routes[0].handler, 'function')
+})
+
+// Serve the captured route handler on a real local HTTP server to exercise the
+// same-origin endpoints the client panel calls.
+const api = http.createServer((req, res) => world.routes[0].handler(req, res))
+await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve))
+const apiBase = `http://127.0.0.1:${api.address().port}/api/github-chat`
+const getJson = async (path, init) => {
+  const r = await fetch(apiBase + path, init)
+  return { status: r.status, body: await r.json() }
+}
+
+await t('GET /me, /threads, /thread, /inbox return panel data', async () => {
+  const me = await getJson('/me')
+  assert.equal(me.status, 200)
+  assert.equal(me.body.connected, true)
+  assert.equal(me.body.viewer.login, 'tester')
+  assert.deepEqual(me.body.repos, ['acme/pair-mesh'])
+
+  const threads = await getJson('/threads?repo=acme%2Fpair-mesh&state=all')
+  assert.equal(threads.body.repo, 'acme/pair-mesh')
+  assert.equal(threads.body.threads.length, 2)
+
+  const thread = await getJson('/thread?repo=acme%2Fpair-mesh&number=12')
+  assert.equal(thread.body.thread.title, '后端通讯协议')
+  assert.equal(thread.body.comments.length, 1)
+
+  const inbox = await getJson('/inbox')
+  assert.equal(inbox.body.entries.length, 1)
+  assert.equal(inbox.body.entries[0].number, 12)
+})
+
+await t('POST /comment publishes through the same ChatService as the tool', async () => {
+  const r = await getJson('/comment', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', number: 12, body: 'panel 评论' }),
+  })
+  assert.equal(r.status, 200)
+  assert.equal(r.body.comment.body, 'panel 评论')
+  assert.ok(mock.state.posts.some((p) => p.body === 'panel 评论'))
+})
+
+await t('agent/created registers a Session; /gh-inbox and /gh-accept deliver to it', async () => {
+  const steered = []
+  const agent = { id: 'sess-abcdef123456', session: { header: {} }, steer: (m) => steered.push(m) }
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+
+  const list = world.commands.get('gh-inbox').handler({})
+  assert.equal(list.kind, 'success')
+  assert.match(list.text, /acme\/pair-mesh#12/)
+  assert.match(list.text, /mention/)
+
+  const r = world.commands.get('gh-accept').handler({ agent, rawInput: ' 1 ' })
+  assert.equal(r.kind, 'success')
+  assert.equal(gc.inbox.size, 0)
+  assert.equal(steered.length, 1)
+  assert.match(steered[0].content[0].text, /GitHub mention in acme\/pair-mesh#12/)
+  assert.match(steered[0].content[1].text, /后端通讯协议/)
+})
+
+await t('POST /wake delivers the thread to the default Session', async () => {
+  const r = await getJson('/wake', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', number: 12 }),
+  })
+  assert.equal(r.status, 200)
+  assert.equal(r.body.ok, true)
+})
+
+await t('second poll emits nothing (dedupe by notification id + updated_at)', async () => {
+  await sleep(50)
+  const r = await gc.state.watcher.pollOnce()
+  assert.equal(r.emitted, 0)
+  assert.equal(gc.inbox.size, 0)
+})
+
+await t('cleanup: close servers and dispose effects', async () => {
+  await new Promise((resolve) => api.close(resolve))
+  await new Promise((resolve) => mock.server.close(resolve))
+  for (const d of world.effects) if (typeof d === 'function') await d()
+})
+
+console.log(`plugin entry: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
