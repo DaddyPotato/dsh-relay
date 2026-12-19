@@ -31,7 +31,7 @@ const prIssue = {
   ...threadIssue, number: 3, title: 'PR 标题', pull_request: { url: 'https://api.github.com/repos/acme/pair-mesh/pulls/3' },
 }
 const commentsFor12 = [{
-  id: 501, user: { login: 'xiaoli' }, body: 'hello from the mock',
+  id: 501, user: { login: 'xiaoli' }, body: '@tester /agent hello from the mock',
   created_at: '2026-12-19T09:59:00Z', html_url: 'https://github.com/acme/pair-mesh/issues/12#issuecomment-501',
 }]
 
@@ -277,7 +277,7 @@ await t('gh_chat_read returns the thread body and comments', async () => {
   assert.equal(r.body, '先聊协议')
   assert.equal(r.comments.length, 1)
   assert.equal(r.comments[0].author, 'xiaoli')
-  assert.equal(r.comments[0].body, 'hello from the mock')
+  assert.equal(r.comments[0].body, '@tester /agent hello from the mock')
 })
 
 await t('gh_chat_reply posts a real comment through the mock API', async () => {

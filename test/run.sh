@@ -17,6 +17,7 @@ for f in \
   test/project.test.mjs \
   test/watch-hub.test.mjs \
   test/gitee.test.mjs \
+  test/mentions.test.mjs \
   test/multi-provider.test.mjs \
   test/inbox-sessions.test.mjs \
   test/plugin-entry.test.mjs \
