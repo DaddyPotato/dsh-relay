@@ -23,6 +23,7 @@ function fakeClient(name, calls) {
     async postComment(repo, number, body) { record('postComment', repo, number); return { id: 2, author: 'a', body, createdAt: '', url: '' } },
     async createIssue(repo, title, body, labels) { record('createIssue', repo, title); return thread(name === 'gitee' ? 'I2' : 2) },
     async updateIssue(repo, number) { record('updateIssue', repo, number); return thread(number) },
+    async setAssignees(repo, number, logins) { record('setAssignees', repo, number, logins.join(',')); return { ...thread(number), assignees: logins } },
     async listCollaborators(repo) { record('listCollaborators', repo); return [{ login: name + '-member', role: 'admin', avatarUrl: '', url: '' }] },
     async listOpenPulls(repo) { record('listOpenPulls', repo); return [] },
     async searchIssues(repo, q) { record('searchIssues', repo, q); return [thread(name === 'gitee' ? 'I1' : 1)] },

@@ -221,6 +221,19 @@ await t('chooseRepo is exported for the derived effect', () => {
   assert.equal(typeof mod.chooseRepo, 'function')
 })
 
+// ---- pinned channels (pure) ------------------------------------------------
+
+await t('togglePinned: adds an unpinned key and keeps existing order', () => {
+  assert.deepEqual(mod.togglePinned(['a#1', 'b#2'], 'c#3'), ['a#1', 'b#2', 'c#3'])
+})
+await t('togglePinned: removes a pinned key', () => {
+  assert.deepEqual(mod.togglePinned(['a#1', 'b#2'], 'a#1'), ['b#2'])
+})
+await t('togglePinned: ignores duplicates and non-strings', () => {
+  assert.deepEqual(mod.togglePinned(['a#1', 'a#1', 42, null], 'a#1'), [])
+  assert.deepEqual(mod.togglePinned(undefined, 'x#1'), ['x#1'])
+})
+
 await t('renderMarkdown renders headings, bold, code, lists, fences, quotes and mentions', () => {
   const tree = mod.renderMarkdown('## 标题\n\n**bold** and `code` @bob\n\n- one\n- two\n\n```js\nlet x = 1\n```\n\n> quote')
   const json = JSON.stringify(tree)
@@ -254,23 +267,34 @@ await t('repoStatus: a manual pick with a project to return to is a deviation �
   assert.equal(s.showBack, true)
   assert.equal(s.backTo, 'x/y')
 })
-await t('repoStatus: a manual pick with no project repo is quiet but offers no dead back action', () => {
+await t('repoStatus: in a non-git Session the configured default is the anchor to return to', () => {
+  // Review P0: the default repo must be a return target, otherwise re-picking
+  // it from the select lands on "已切换" with the anchor look unreachable.
+  const s = mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: '', chatRepo: 'acme/chat' })
+  assert.equal(s.tone, 'deviated')
+  assert.equal(s.showBack, true)
+  assert.equal(s.backTo, 'acme/chat')
+  assert.equal(s.backLabel, '← 回到默认')
+})
+await t('repoStatus: the project wins over the default as the return target', () => {
+  const s = mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y', chatRepo: 'acme/chat' })
+  assert.equal(s.backTo, 'x/y')
+  assert.equal(s.backLabel, '← 回到当前项目')
+})
+await t('repoStatus: a manual pick with no project and no default is quiet and offers no dead back action', () => {
   const s = mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: '' })
   assert.equal(s.tone, 'deviated')
   assert.equal(s.showBack, false)
 })
+await t('repoStatus: expose which repo/source the back action restores so the picker can reuse it', () => {
+  const s = mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: '', chatRepo: 'acme/chat' })
+  assert.deepEqual(s.anchor, { repo: 'acme/chat', source: 'default' })
+  const p = mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y', chatRepo: 'acme/chat' })
+  assert.deepEqual(p.anchor, { repo: 'x/y', source: 'project' })
+  assert.equal(mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: '', chatRepo: '' }).anchor, null)
+})
 await t('repoStatus: an empty repo renders nothing', () => {
   assert.equal(mod.repoStatus({ repo: '', repoSource: '', projectRepo: 'x/y' }).tone, 'none')
-})
-await t('repoStatus: the picker offers the project repo as its own group only when it differs from the current one', () => {
-  assert.deepEqual(
-    mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y' }).pickerGroups,
-    { project: 'x/y', others: true },
-  )
-  assert.deepEqual(
-    mod.repoStatus({ repo: 'x/y', repoSource: 'project', projectRepo: 'x/y' }).pickerGroups,
-    { project: '', others: true },
-  )
 })
 await t('repoStatus: following the project while the Host has not answered yet is still the anchor', () => {
   // repoSource 'project' is only ever set with projectRepo, but the strip must
@@ -285,11 +309,11 @@ await t('repoStatus: following the project while the Host has not answered yet i
 await t('repoStore: ChatPanel publishes repo facts; branches and members tabs receive them', () => {
   const seen = []
   const off = mod.repoStore.subscribe((s) => seen.push(s))
-  mod.repoStore.set({ repo: 'a/b', repoSource: 'project', projectRepo: 'a/b' })
+  mod.repoStore.set({ repo: 'a/b', repoSource: 'project', projectRepo: 'a/b', chatRepo: 'acme/chat' })
   off()
   assert.equal(seen.length, 1)
-  assert.deepEqual(seen[0], { repo: 'a/b', repoSource: 'project', projectRepo: 'a/b' })
-  assert.deepEqual(mod.repoStore.get(), { repo: 'a/b', repoSource: 'project', projectRepo: 'a/b' })
+  assert.deepEqual(seen[0], { repo: 'a/b', repoSource: 'project', projectRepo: 'a/b', chatRepo: 'acme/chat' })
+  assert.deepEqual(mod.repoStore.get(), { repo: 'a/b', repoSource: 'project', projectRepo: 'a/b', chatRepo: 'acme/chat' })
 })
 await t('repoStore: an unsubscribed listener is not called again', () => {
   let calls = 0
@@ -311,10 +335,18 @@ await t('repoStore: setting the same facts again does not notify (no refetch sto
 await t('repoStore: back() returns to the project when no chat panel is mounted', () => {
   let seen = null
   const off = mod.repoStore.subscribe((s) => { seen = s })
-  mod.repoStore.set({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y' })
+  mod.repoStore.set({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y', chatRepo: '' })
   mod.repoStore.back()
   off()
-  assert.deepEqual(seen, { repo: 'x/y', repoSource: 'project', projectRepo: 'x/y' })
+  assert.deepEqual(seen, { repo: 'x/y', repoSource: 'project', projectRepo: 'x/y', chatRepo: '' })
+})
+await t('repoStore: back() falls back to the configured default in a non-git Session', () => {
+  let seen = null
+  const off = mod.repoStore.subscribe((s) => { seen = s })
+  mod.repoStore.set({ repo: 'me/other', repoSource: 'manual', projectRepo: '', chatRepo: 'acme/chat' })
+  mod.repoStore.back()
+  off()
+  assert.deepEqual(seen, { repo: 'acme/chat', repoSource: 'default', projectRepo: '', chatRepo: 'acme/chat' })
 })
 await t('repoStore: back() prefers the chat panel\'s registered handler', () => {
   let viaHandler = 0
@@ -324,7 +356,7 @@ await t('repoStore: back() prefers the chat panel\'s registered handler', () => 
   assert.equal(viaHandler, 1)
   // after unmount the store falls back to publishing directly
   const off = mod.repoStore.subscribe(() => {})
-  mod.repoStore.set({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y' })
+  mod.repoStore.set({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y', chatRepo: '' })
   off()
   assert.equal(mod.repoStore.get().repoSource, 'manual')
   mod.repoStore.back()

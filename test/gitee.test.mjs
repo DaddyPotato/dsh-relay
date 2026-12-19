@@ -193,4 +193,15 @@ await t('updateComment / deleteComment use the Gitee issue-comment endpoints', a
   assert.equal(calls[1].path, '/repos/o/r/issues/comments/501')
 })
 
+await t('setAssignees sends logins as a comma-joined form field; threads report assignees', async () => {
+  const { client, calls } = makeGitee((u, init) => init.method === 'PATCH'
+    ? json({ ...issue, assignees: [{ login: 'alice' }, { name: 'me' }] })
+    : json(issue))
+  const th = await client.setAssignees('o/r', 'I9ABCD', ['alice', 'me'])
+  const patch = calls.find((c) => c.init.method === 'PATCH')
+  assert.ok(patch, 'a PATCH was sent')
+  assert.match(patch.init.body, /(^|&)assignees=alice%2Cme(&|$)/)
+  assert.deepEqual(th.assignees, ['alice', 'me'])
+})
+
 console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

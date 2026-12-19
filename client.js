@@ -54,27 +54,46 @@ window.__ModuleLoader__.load({
      * deviation, and it is quiet — but never a trap: when there is a project
      * to return to, the strip offers the way back in one step.
      *
+     * The anchor is the Session's own project repo when it has one; in a
+     * non-git Session the configured default (chatRepo) is the anchor instead.
+     * Either way, re-picking the anchor from the picker must restore the
+     * anchor look, not land on a false "已切换".
+     *
      * @returns {{
      *   tone: 'none' | 'anchor' | 'deviated',
      *   label: '' | '当前项目' | '默认' | '已切换',
      *   showBack: boolean,
      *   backTo: string,
-     *   pickerGroups: { project: string, others: boolean },
+     *   backLabel: string,
+     *   anchor: null | { repo: string, source: 'project' | 'default' },
      * }}
      */
-    function repoStatus({ repo, repoSource, projectRepo }) {
+    function repoStatus({ repo, repoSource, projectRepo, chatRepo }) {
       const project = projectRepo || ''
+      const fallback = chatRepo || ''
       const current = repo || ''
-      if (!current) return { tone: 'none', label: '', showBack: false, backTo: '', pickerGroups: { project: '', others: true } }
+      // Project beats default as the thing to return to.
+      const anchor = project
+        ? { repo: project, source: 'project' }
+        : fallback ? { repo: fallback, source: 'default' } : null
+      const none = { tone: 'none', label: '', showBack: false, backTo: '', backLabel: '', anchor }
+      if (!current) return none
       if (repoSource === 'project') {
-        return { tone: 'anchor', label: '当前项目', showBack: false, backTo: '', pickerGroups: { project: '', others: true } }
+        return { ...none, tone: 'anchor', label: '当前项目' }
       }
       if (repoSource === 'default') {
-        return { tone: 'anchor', label: '默认', showBack: false, backTo: '', pickerGroups: { project: project && project !== current ? project : '', others: true } }
+        return { ...none, tone: 'anchor', label: '默认' }
       }
-      // manual
-      const canGoBack = Boolean(project) && project !== current
-      return { tone: 'deviated', label: '已切换', showBack: canGoBack, backTo: canGoBack ? project : '', pickerGroups: { project: canGoBack ? project : '', others: true } }
+      // manual: a deviation, with the way back when an anchor exists
+      const canGoBack = Boolean(anchor) && anchor.repo !== current
+      return {
+        ...none,
+        tone: 'deviated',
+        label: '已切换',
+        showBack: canGoBack,
+        backTo: canGoBack ? anchor.repo : '',
+        backLabel: canGoBack ? (anchor.source === 'project' ? '← 回到当前项目' : '← 回到默认') : '',
+      }
     }
 
     /**
@@ -83,14 +102,42 @@ window.__ModuleLoader__.load({
      * made in the chat reads the same everywhere. Module-level so it survives
      * tab switches (each tab is its own React tree).
      */
+    /**
+     * Pinned-channel list toggle. Pure: takes the current list and a key,
+     * returns the next list. Keys are `owner/repo#number`, scoped per repo so
+     * the same number in two repos never collides.
+     */
+    function togglePinned(list, key) {
+      const current = normalizePinned(list)
+      return current.includes(key) ? current.filter((k) => k !== key) : [...current, key]
+    }
+
+    /** Keep only unique strings, in order — whatever localStorage or a caller hands us. */
+    function normalizePinned(list) {
+      if (!Array.isArray(list)) return []
+      return [...new Set(list.filter((k) => typeof k === 'string' && k))]
+    }
+
+    /** Read/write the pinned list in localStorage; silently a no-op without a window. */
+    function pinnedStore() {
+      const KEY = 'ghc:pinned'
+      const read = () => {
+        try { return normalizePinned(JSON.parse(localStorage.getItem(KEY) || '[]')) } catch { return [] }
+      }
+      const write = (list) => {
+        try { localStorage.setItem(KEY, JSON.stringify(normalizePinned(list))) } catch { /* private mode, quota: keep in memory */ }
+      }
+      return { read, write }
+    }
+
     const repoStore = (() => {
-      let facts = { repo: '', repoSource: '', projectRepo: '' }
+      let facts = { repo: '', repoSource: '', projectRepo: '', chatRepo: '' }
       const listeners = new Set()
       // The chat panel registers the real "back to project" action here so the
       // branches / members tabs can offer the same one-step return without
       // knowing the chat panel's state setters.
       let backHandler = null
-      const same = (a, b) => a.repo === b.repo && a.repoSource === b.repoSource && a.projectRepo === b.projectRepo
+      const same = (a, b) => a.repo === b.repo && a.repoSource === b.repoSource && a.projectRepo === b.projectRepo && a.chatRepo === b.chatRepo
       return {
         get: () => facts,
         set(next) {
@@ -109,9 +156,13 @@ window.__ModuleLoader__.load({
         },
         back() {
           if (backHandler) backHandler()
-          else if (facts.projectRepo) {
-            // No chat panel mounted: publish the project pick directly.
-            facts = { repo: facts.projectRepo, repoSource: 'project', projectRepo: facts.projectRepo }
+          else {
+            // No chat panel mounted: publish the anchor pick directly.
+            const anchor = facts.projectRepo
+              ? { repo: facts.projectRepo, source: 'project' }
+              : facts.chatRepo ? { repo: facts.chatRepo, source: 'default' } : null
+            if (!anchor) return
+            facts = { ...facts, repo: anchor.repo, repoSource: anchor.source }
             for (const l of listeners) l(facts)
           }
         },
@@ -360,23 +411,23 @@ window.__ModuleLoader__.load({
 .ghc-input::placeholder, .ghc-textarea::placeholder { color: var(--ghc-muted); opacity: 0.8; }
 .ghc-select:focus-visible, .ghc-input:focus-visible, .ghc-textarea:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
 
-/* ---- repo status strip: anchor vs deviation ---- */
-.ghc-repo-strip { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 10px; border: 1px solid var(--ghc-rule); border-left: 2px solid var(--ghc-accent); border-radius: 0 6px 6px 0; background: var(--ghc-wash); transition: border-color 120ms ease-out, background-color 120ms ease-out; }
+/* ---- repo status strip: anchor vs deviation ----
+   Structure here; surface/radius in the Soft Wave layer below. Anchor = solid
+   dot + ink name; deviation = hollow dot + muted name. */
+.ghc-repo-strip { display: flex; align-items: center; gap: 8px; min-width: 0; transition: background-color 120ms ease-out; }
 .ghc-repo-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--ghc-accent); box-shadow: none; }
 .ghc-repo-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.ghc-repo-name { font-family: var(--ghc-mono); font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--ghc-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghc-repo-name { font-family: var(--ghc-mono); font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--ghc-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 120ms ease-out; }
 .ghc-repo-tag { flex: 0 0 auto; }
 .ghc-repo-src { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ghc-repo-back { flex: 0 0 auto; min-height: 24px; padding: 2px 8px; font-size: 11px; color: var(--ghc-accent); }
 .ghc-repo-back:hover:not(:disabled) { color: var(--ghc-ink); }
 /* deviation: drop every cue one step — hollow dot, muted name, hairline instead of accent */
-.ghc-repo-strip.is-deviated { border-left-color: var(--ghc-rule-strong); background: transparent; }
 .ghc-repo-strip.is-deviated .ghc-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ghc-muted); }
 .ghc-repo-strip.is-deviated .ghc-repo-name { color: var(--ghc-muted); font-weight: 500; }
 /* the header variant (branches / members tabs) is a single quiet line */
-.ghc-repo-strip.ghc-repo-strip--inline { flex: 0 1 auto; min-width: 0; max-width: 50%; padding: 2px 8px 2px 8px; border-left-width: 2px; background: transparent; }
+.ghc-repo-strip.ghc-repo-strip--inline { flex: 0 1 auto; min-width: 0; max-width: 50%; }
 .ghc-repo-strip--inline .ghc-repo-name { font-size: 11px; font-weight: 500; }
-.ghc-repo-strip--inline.is-deviated .ghc-repo-name { color: var(--ghc-muted); }
 
 /* ---- ledger rows ---- */
 .ghc-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
@@ -491,7 +542,12 @@ window.__ModuleLoader__.load({
 .ghc-header { padding: 12px 16px; border-bottom: 0; gap: 8px; }
 .ghc-header > svg { width: 26px; height: 26px; padding: 4px; border-radius: 9px; background: var(--ghc-tint); color: var(--ghc-accent); box-sizing: border-box; flex: 0 0 auto; }
 .ghc-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
-.ghc-workspace-select { width: auto; flex: 0 1 auto; min-width: 0; max-width: 220px; padding: 6px 22px 6px 12px; border-radius: 999px; border-color: transparent; background-color: var(--ghc-tint); font-family: inherit; font-size: 12px; font-weight: 600; }
+/* The picker is an action, so it stays neutral: the brand tint belongs to the
+   anchor strip alone, otherwise a deviation shows a LOUDER blue pill than the
+   strip that says you have switched away. */
+.ghc-workspace-select { width: auto; flex: 0 1 auto; min-width: 0; max-width: 220px; padding: 6px 22px 6px 12px; border-radius: 999px; border-color: transparent; background-color: var(--ghc-surface-2); color: var(--ghc-muted); font-family: inherit; font-size: 12px; font-weight: 500; }
+.ghc-workspace-select:hover { color: var(--ghc-ink); background-color: var(--ghc-tint-strong); }
+.ghc-workspace-select:focus-visible { color: var(--ghc-ink); }
 .ghc-workspace-manual .ghc-input { border-radius: 999px; }
 .ghc-menu-btn { border-radius: 999px; min-height: 30px; padding: 0 9px; font-size: 18px; color: var(--ghc-muted); }
 .ghc-menu-btn:hover { color: var(--ghc-ink); }
@@ -503,11 +559,14 @@ window.__ModuleLoader__.load({
 .ghc-sidebar { width: 252px; flex: 0 0 252px; background: var(--ghc-panel); border-right: 1px solid var(--ghc-rule); }
 .ghc-sidebar-head { padding: 12px 12px 10px; gap: 10px; border-bottom: 1px solid var(--ghc-rule); }
 .ghc-repo-strip { border: 0; border-radius: 12px; background: var(--ghc-tint); padding: 9px 10px; }
-.ghc-repo-strip.is-deviated { border-left: 0; background: var(--ghc-surface-2); }
+/* Deviated: no fill at all — dot shape + muted name carry it. A filled block
+   here read as a second search field sitting right above the real one. */
+.ghc-repo-strip.is-deviated { border-left: 0; background: transparent; padding-left: 10px; }
 .ghc-repo-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
 .ghc-repo-tag { font-family: inherit; }
 .ghc-repo-back { border-radius: 999px; }
-.ghc-repo-strip--inline { background: transparent; padding: 2px 8px; }
+/* Two classes so the header variant keeps its compact padding in both tones. */
+.ghc-repo-strip.ghc-repo-strip--inline { background: transparent; padding: 2px 8px; }
 .ghc-input, .ghc-select, .ghc-textarea { border-radius: 10px; border: 1px solid transparent; background: var(--ghc-surface-2); color: var(--ghc-ink); font-size: 12.5px; }
 .ghc-input, .ghc-select { padding: 8px 11px; }
 .ghc-input::placeholder, .ghc-textarea::placeholder { color: var(--ghc-muted); opacity: 0.9; }
@@ -521,6 +580,8 @@ window.__ModuleLoader__.load({
 .ghc-section-title { font-family: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: 0.01em; text-transform: none; color: var(--ghc-muted); }
 .ghc-btn-mini { border: 0; border-radius: 999px; min-height: 26px; padding: 3px 10px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11px; font-weight: 600; }
 .ghc-btn-mini:hover:not(:disabled) { background: var(--ghc-tint-strong); }
+.ghc-icon-btn { width: 26px; padding: 0; background: transparent; color: var(--ghc-muted); font-size: 16px; font-weight: 500; line-height: 1; }
+.ghc-icon-btn:hover:not(:disabled) { background: var(--ghc-hover); color: var(--ghc-ink); }
 .ghc-section .ghc-list { padding: 0 2px; gap: 2px; display: flex; flex-direction: column; }
 .ghc-item { border: 0; border-left: 0; border-radius: 10px; padding: 9px 10px; margin-bottom: 2px; gap: 2px; background: transparent; transition: background-color 140ms ease-out; }
 .ghc-item:hover { background: var(--ghc-hover); }
@@ -763,10 +824,30 @@ window.__ModuleLoader__.load({
       const doReact = (commentId, content) => {
         if (!repo || !detail || busyId) return
         setBusyId('react:' + commentId)
+        // Optimistic: flip the chip immediately, reconcile with the server result.
+        setReactions((prev) => {
+          const cur = prev[commentId] || []
+          const existing = cur.find((x) => x.content === content)
+          const next = existing
+            ? cur.map((x) => x.content === content ? { ...x, count: x.count - 1 } : x).filter((x) => x.count > 0)
+            : [...cur, { content, count: 1 }]
+          return { ...prev, [commentId]: next }
+        })
         api('/reaction', { method: 'POST', body: { repo, commentId, content } })
-          .then(() => api('/reactions?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(detail.number)))
-          .then((d) => setReactions((d && d.reactions) || {}))
-          .catch((e) => say(String((e && e.message) || e)))
+          .then((res) => {
+            if (res && Array.isArray(res.reactions)) return res
+            return api('/reactions?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(detail.number))
+          })
+          .then((res) => {
+            if (res && res.reactions && !Array.isArray(res.reactions)) setReactions(res.reactions)
+            else if (res && Array.isArray(res.reactions)) setReactions((prev) => ({ ...prev, [commentId]: res.reactions }))
+          })
+          .catch((e) => {
+            say(String((e && e.message) || e))
+            api('/reactions?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(detail.number))
+              .then((d) => setReactions((d && d.reactions) || {}))
+              .catch(() => {})
+          })
           .then(() => setBusyId(null))
       }
       const quoteComment = (c) => {
@@ -961,11 +1042,11 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-form' },
           h('label', { className: 'ghc-field' },
             h('span', { className: 'ghc-label' }, '标题'),
-            h('input', { className: 'ghc-input', placeholder: '一句话说清问题', value: title, onChange: (e) => setTitle(e.target.value) }),
+            h('input', { className: 'ghc-input', placeholder: '标题', value: title, onChange: (e) => setTitle(e.target.value) }),
           ),
           h('label', { className: 'ghc-field' },
             h('span', { className: 'ghc-label' }, '正文（可选）'),
-            h('textarea', { className: 'ghc-textarea', style: { minHeight: 140 }, placeholder: '支持 Markdown', value: body, onChange: (e) => setBody(e.target.value) }),
+            h('textarea', { className: 'ghc-textarea', style: { minHeight: 140 }, placeholder: '正文', value: body, onChange: (e) => setBody(e.target.value) }),
           ),
           err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
           h('div', { className: 'ghc-form-actions' },
@@ -1103,7 +1184,9 @@ window.__ModuleLoader__.load({
         className: 'ghc-repo-strip' + (inline ? ' ghc-repo-strip--inline' : '') + (deviated ? ' is-deviated' : ''),
         'data-tone': tone,
         role: 'status',
-        'aria-label': (deviated ? '已切换到其他仓库 ' : '当前仓库 ') + repo,
+        // Read the visible label, so what a screen reader announces matches
+        // what sighted users see (当前项目 / 默认 / 已切换).
+        'aria-label': label + ' ' + repo,
       },
         h('span', { className: 'ghc-repo-dot', 'aria-hidden': 'true' }),
         h('div', { className: 'ghc-col ghc-grow' },
@@ -1336,8 +1419,8 @@ window.__ModuleLoader__.load({
       // Publish the facts so the branches and members tabs show the same
       // anchor / deviation state (the store dedupes identical updates).
       useEffect(() => {
-        repoStore.set({ repo, repoSource, projectRepo })
-      }, [repo, repoSource, projectRepo])
+        repoStore.set({ repo, repoSource, projectRepo, chatRepo: status.chatRepo || '' })
+      }, [repo, repoSource, projectRepo, status.chatRepo])
 
       // A repo change (session switch, project remote, manual pick) starts fresh:
       // never carry a selected issue number from one repo into another.
@@ -1528,14 +1611,18 @@ window.__ModuleLoader__.load({
       }
 
       // One step back to the anchor. Clears the manual pick so the derived
-      // effect re-follows the Session's own project (or the configured default).
+      // effect re-follows the Session's own project (or, in a non-git Session,
+      // the configured default) — whichever is the anchor.
       const backToProject = useCallback(() => {
-        if (!projectRepo) return
-        setThreadRepo(projectRepo); setRepo(projectRepo); setRepoSource('project')
+        const anchor = projectRepo
+          ? { repo: projectRepo, source: 'project' }
+          : status.chatRepo ? { repo: status.chatRepo, source: 'default' } : null
+        if (!anchor) return
+        setThreadRepo(anchor.repo); setRepo(anchor.repo); setRepoSource(anchor.source)
         setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null)
         setOtherRepo(false); setRepoDraft('')
         setNewOpen(false); setNewChannelOpen(false); setMenuOpen(false)
-      }, [projectRepo])
+      }, [projectRepo, status.chatRepo])
 
       // Let the branches / members tabs trigger the same action.
       useEffect(() => repoStore.onBack(backToProject), [backToProject])
@@ -1645,7 +1732,7 @@ window.__ModuleLoader__.load({
       const currentProvider = repoProvider(repo, status.provider)
       const currentViewer = (status.viewers && status.viewers[currentProvider])
         || (currentProvider === (status.provider || 'github') ? status.viewer : null)
-      const strip = repoStatus({ repo, repoSource, projectRepo })
+      const strip = repoStatus({ repo, repoSource, projectRepo, chatRepo: status.chatRepo })
       const hasMain = selected != null || newOpen || newChannelOpen || (editingChannel && !!detail)
       // Channels are issues too — keep them out of the Issue/PR section so the
       // same item is never listed twice. (While channels load, show all.)
@@ -1680,7 +1767,10 @@ window.__ModuleLoader__.load({
                   const nr = e.target.value
                   if (!nr) return
                   if (nr === '__other__') { setOtherRepo(true); setRepoDraft(''); return }
-                  if (nr === projectRepo) { backToProject(); return }
+                  // Re-picking the anchor (project, or default in a non-git
+                  // Session) is the same as "back": restore its own source so
+                  // the strip returns to the anchor look instead of 已切换.
+                  if (strip.anchor && nr === strip.anchor.repo) { backToProject(); return }
                   setThreadRepo(nr); setRepo(nr); setRepoSource('manual'); setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setNewOpen(false); setNewChannelOpen(false); setMenuOpen(false)
                 },
               },
@@ -1812,7 +1902,7 @@ window.__ModuleLoader__.load({
 
       if (!ready) return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '加载分支…'))
       if (error && !data) return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty ghc-error' }, '无法读取分支：' + error))
-      if (!repo) return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '没有可用的仓库：先在聊天面板选一个仓库'))
+      if (!repo) return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '未选择仓库'))
 
       const strip = repoStatus(facts)
       return h('div', { className: 'ghc-root' },
@@ -1868,6 +1958,7 @@ window.__ModuleLoader__.load({
       renderMarkdown,
       repoStatus,
       repoStore,
+      togglePinned,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the

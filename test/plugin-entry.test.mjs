@@ -68,6 +68,19 @@ async function startMockGitHub() {
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
     if (req.method === 'GET' && p === '/repos/acme/chat/issues') return send(200, [channelIssue])
     if (req.method === 'GET' && p === '/repos/acme/chat/issues/11') return send(200, channelIssue)
+    if (req.method === 'PATCH' && p === '/repos/acme/chat/issues/21') {
+      let raw = ''
+      req.on('data', (c) => { raw += c })
+      req.on('end', () => {
+        const parsed = JSON.parse(raw || '{}')
+        send(200, {
+          ...channelIssue, number: 21, title: '#产品', state: 'open',
+          assignees: (parsed.assignees || []).map((login) => ({ login })),
+          html_url: 'https://github.com/acme/chat/issues/21',
+        })
+      })
+      return
+    }
     if (req.method === 'GET' && p === '/repos/acme/chat/issues/11/comments') return send(200, [
       { id: 702, user: { login: 'tester' }, body: 'yo', created_at: '2026-12-19T10:30:00Z', html_url: 'u2' },
       { id: 701, user: { login: 'xiaoli' }, body: 'hi', created_at: '2026-12-19T10:00:00Z', html_url: 'u1' },

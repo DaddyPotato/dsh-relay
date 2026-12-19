@@ -218,6 +218,14 @@ await t('updateIssue PATCHes title/body/state and returns the normalized thread'
   assert.deepEqual(JSON.parse(calls[0].init.body), { title: 'renamed', body: 'topic', state: 'closed' })
 })
 
+await t('setAssignees PATCHes the login list and the thread reports assignees', async () => {
+  const { client, calls } = makeClient(() => json(issue({ assignees: [{ login: 'alice' }, { login: 'me' }] })))
+  const th = await client.setAssignees('acme/chat', 11, ['alice', 'me'])
+  assert.equal(calls[0].init.method, 'PATCH')
+  assert.deepEqual(JSON.parse(calls[0].init.body), { assignees: ['alice', 'me'] })
+  assert.deepEqual(th.assignees, ['alice', 'me'])
+})
+
 await t('searchIssues queries /search/issues with repo + is:issue and maps items', async () => {
   const { client, calls } = makeClient(() => json({ items: [issue()] }))
   const list = await client.searchIssues('acme/chat', '部署 问题')
