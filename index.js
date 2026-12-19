@@ -166,8 +166,13 @@ export function apply(ctx, config) {
   // ---- inbound: GitHub event -> inbox or default Session -------------------
 
   /** Text an Agent sees for one notification event. */
-  const eventText = (ev) =>
-    `${ev.title}\n${ev.url}\nUse gh_chat_read to read the thread, then gh_chat_reply to reply if the user asks.`
+  const eventText = (ev) => {
+    const head = `${ev.title}\n${ev.url}\n`
+    if (ev.reason === 'mention' || ev.reason === 'manual') {
+      return head + 'The user explicitly asked for you (@you /agent or a manual wake). Use gh_chat_read to read the thread, then gh_chat_reply to reply; do not stay silent.'
+    }
+    return head + 'Use gh_chat_read to read the thread, then gh_chat_reply to reply if the user asks.'
+  }
 
   /** Deliver one event into a Session by id; returns { messageId } or { error }. */
   const deliverTo = (sessionId, ev) => {
