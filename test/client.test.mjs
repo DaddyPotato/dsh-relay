@@ -145,10 +145,30 @@ await t('the chat tab body is injected with an openBranches action', () => {
   assert.deepEqual(c.opened, ['github-branches'])
 })
 
+await t('apply injects the scoped stylesheet when a document is available', () => {
+  const c = makeClientCtx()
+  const appended = []
+  const prev = globalThis.document
+  globalThis.document = {
+    createElement() { return { attrs: {}, setAttribute(k, v) { this.attrs[k] = v }, textContent: '', remove() {} } },
+    head: { appendChild(el) { appended.push(el) } },
+  }
+  try {
+    mod.apply(c.ctx)
+    assert.equal(appended.length, 1)
+    assert.ok(appended[0].textContent.includes('@container ghc'))
+    assert.ok(appended[0].textContent.includes('prefers-reduced-motion'))
+    assert.ok(appended[0].textContent.includes('focus-visible'))
+  } finally {
+    if (prev === undefined) delete globalThis.document
+    else globalThis.document = prev
+  }
+})
+
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.equal(c.effects.length, 5)
+  assert.equal(c.effects.length, 6)
   for (const d of c.effects) if (typeof d === 'function') d()
 })
 

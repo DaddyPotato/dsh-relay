@@ -27,6 +27,10 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   and assignments are parked in an inbox (default) and a human admits one into
   a Session with `/gh-accept <n>` (or the panel's "让我的 Agent 看这条").
 - **Agent tools** — `gh_chat_list`, `gh_chat_read`, `gh_chat_reply`.
+- **Channel mode** — set `chatRepo: owner/name` and the panel becomes a
+  Slack-like chat room: issues in that repo carrying `channelLabel` (default
+  `channel`) are channels, their comments are the timeline. People can chat
+  without hanging off a code repository; an empty repo is enough.
 - **No new server, no new identity.** GitHub holds the data and the permissions;
   the plugin reuses the local `gh auth login` token. The browser never sees it.
 
