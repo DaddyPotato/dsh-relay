@@ -1154,6 +1154,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-empty-title { color: var(--rl-ink); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .rl-empty-hint { max-width: 30em; margin: 0 auto; line-height: 1.6; }
 .rl-empty-cta { margin-top: 14px; min-height: 32px; padding: 6px 18px; }
+.rl-empty-action { padding: 10px 8px 12px; }
+.rl-empty-cta-only { margin-top: 0; }
 .rl-back { color: var(--rl-accent); font-size: 12.5px; }
 
 /* members & branches */
@@ -2320,10 +2322,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onPin, onNew }) {
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'rl-empty rl-error' }, error)
-      if (!channels.length) return h('div', { className: 'rl-empty' },
-        h('div', { className: 'rl-empty-title' }, '这个仓库还没有频道'),
-        h('div', { className: 'rl-empty-hint' }, '频道就是一条带 channel 标签的 issue：标题是频道名，评论就是消息。'),
-        onNew ? h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-empty-cta', onClick: onNew }, '创建第一个频道') : null,
+      if (!channels.length) return h('div', { className: 'rl-empty rl-empty-action' },
+        onNew ? h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-empty-cta rl-empty-cta-only', onClick: onNew }, '创建第一个频道') : null,
       )
       return h('div', { className: 'rl-list' },
         channels.map((c) => h('button', {
