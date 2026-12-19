@@ -117,7 +117,7 @@ await t('ChatService routes prefixed repos across providers (threads, channels, 
 })
 
 await t('detectRepoRef qualifies the remote provider when it differs from the default', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ghc-multi-'))
+  const dir = mkdtempSync(join(tmpdir(), 'rl-multi-'))
   try {
     const git = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' })
     git('init', '-q')

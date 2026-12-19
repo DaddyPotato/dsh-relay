@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "仓库聊天",
+    "title": "接力",
     "description": "把 GitHub / Gitee 仓库的 issue / PR 线程当作聊天频道：在 DSH 对话旁的右侧栏打开面板查看讨论、直接发表评论；支持 GitHub（REST/GraphQL）与 Gitee（OpenAPI v5）。身份与访问权限沿用你的账号令牌/登录；代码仍在 Git 里。",
     "detail": "docs/DETAIL.md"
   }

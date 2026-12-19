@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the dsh-github-chat tests with the running DSH runtime as Node, so the
+# Run the dsh-relay tests with the running DSH runtime as Node, so the
 # @deepseek-ai/* peer dependencies resolve exactly as they do in the Host.
 set -euo pipefail
 cd "$(dirname "$0")/.."

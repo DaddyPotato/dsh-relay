@@ -10,7 +10,7 @@ import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS, DIGEST_PREFIX
 let passed = 0
 const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
 const tmpFile = async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'ghc-memory-'))
+  const dir = await mkdtemp(join(tmpdir(), 'rl-memory-'))
   return { dir, file: join(dir, 'memory.json') }
 }
 console.log('memory store')

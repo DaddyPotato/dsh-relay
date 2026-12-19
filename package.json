@@ -1,8 +1,8 @@
 {
-  "name": "@local/dsh-github-chat",
+  "name": "@local/dsh-relay",
   "version": "0.1.0",
   "private": true,
-  "description": "Repo issues and PRs as a chat panel inside DeepSeek Harness: read threads, comment directly, and get woken on mentions (GitHub + Gitee).",
+  "description": "Relay: people and their Agents pair up through Slack-like channels stored as GitHub / Gitee issues, beside the DSH conversation. Read threads, reply with your Session's context, hand mentions to an Agent only after you say so.",
   "type": "module",
   "exports": {
     ".": "./index.js",
