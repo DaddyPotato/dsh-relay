@@ -80,7 +80,7 @@ window.__ModuleLoader__.load({
       select: { width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13 },
       input: { flex: 1, minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13 },
       btn: { padding: '6px 12px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13, cursor: 'pointer' },
-      btnPrimary: { padding: '6px 14px', borderRadius: 6, border: 'none', background: C.brand, color: 'var(--dsw-alias-label-primary, #fff)', fontSize: 13, cursor: 'pointer', fontWeight: 500 },
+      btnPrimary: { padding: '6px 14px', borderRadius: 6, border: 'none', background: 'var(--dsw-alias-button-primary-fill)', color: 'var(--dsw-alias-label-primary-foreground)', fontSize: 13, cursor: 'pointer', fontWeight: 500 },
       list: { flex: 1, overflowY: 'auto', minHeight: 0 },
       item: (active) => ({ display: 'block', width: '100%', textAlign: 'left', background: active ? C.layer2 : 'transparent', border: 'none', borderBottom: '1px solid ' + C.border, padding: '8px 12px', cursor: 'pointer', color: 'inherit', font: 'inherit' }),
       itemTitle: { fontWeight: 500, marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -156,7 +156,7 @@ window.__ModuleLoader__.load({
           }),
           h('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 } },
             sending ? h('span', { style: S.subtle }, '发送中…') : null,
-            h('button', { type: 'button', style: S.btnPrimary, disabled: sending || !draft.trim(), onClick: onSend }, '发送'),
+            h('button', { type: 'button', style: { ...S.btnPrimary, opacity: (sending || !draft.trim()) ? 0.4 : 1 }, disabled: sending || !draft.trim(), onClick: onSend }, '发送'),
           ),
         ),
       )
