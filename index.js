@@ -21,6 +21,7 @@ import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { createClient, defaultApiBase, ProviderRouter, qualifyRepo } from './lib/provider.js'
 import { Watcher } from './lib/watcher.js'
 import { ChatService, MAX_COMMENT_CHARS } from './lib/chat-service.js'
@@ -98,6 +99,23 @@ export async function readGhToken() {
     }
   }
   throw new Error(`no GitHub token: run \`gh auth login\` first (${lastErr?.message ?? 'gh not found'})`)
+}
+
+/**
+ * Read a secret by environment-variable name: the Harness credential store
+ * first (`refs:` in ~/.dsh/.credentials.yaml, owner-only), then the process
+ * environment (launch env, project .env, harness-home .env). Returns '' when
+ * neither has it. The store is optional so the plugin still loads without it.
+ */
+export async function resolveSecret(ctx, name) {
+  try {
+    const credentials = ctx.get?.('credentials')
+    if (credentials && typeof credentials.resolve === 'function') {
+      const hit = await credentials.resolve(credentialRef(name))
+      if (hit && typeof hit.value === 'string' && hit.value.trim()) return hit.value.trim()
+    }
+  } catch { /* fall through to the environment */ }
+  return String(process.env[name] ?? '').trim()
 }
 
 /** Validate the config's repo list at start so a typo fails loudly. */
@@ -423,10 +441,15 @@ export function apply(ctx, config) {
 
     const provider = config.provider === 'gitee' ? 'gitee' : 'github'
     const configToken = typeof config.token === 'string' ? config.token.trim() : ''
+    // Secrets live outside the project: the Harness credential store first
+    // (refs are owner-only and never appear in config), then the process
+    // environment. A config field is still honoured for compatibility but
+    // should stay empty so nothing sensitive sits in cordis.patch.yml.
     const giteeToken = String(config.giteeToken ?? '').trim()
-      || String(process.env.GITEE_TOKEN ?? '').trim()
+      || await resolveSecret(ctx, 'GITEE_TOKEN')
       || (provider === 'gitee' ? configToken : '')
     let githubToken = provider === 'github' ? configToken : ''
+      || await resolveSecret(ctx, 'GITHUB_TOKEN')
     if (!githubToken) {
       try {
         githubToken = await readGhToken()
@@ -453,7 +476,7 @@ export function apply(ctx, config) {
       })
     }
     if (!clients.github && !clients.gitee) {
-      throw new Error('no provider credentials: log in with `gh` for GitHub and/or set a Gitee token (config.giteeToken or GITEE_TOKEN)')
+      throw new Error('no provider credentials: log in with `gh` for GitHub and/or store GITEE_TOKEN in the Harness credential store (or GITEE_TOKEN env)')
     }
 
     state.provider = provider

@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { apply, Config, inject, name } from '../index.js'
+import { apply, Config, inject, name, resolveSecret } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let passed = 0
@@ -156,7 +156,7 @@ async function startMockGitHub() {
 
 // ---- minimal Cordis-like ctx -------------------------------------------------
 
-function makeCtx() {
+function makeCtx({ credentialStore } = {}) {
   const tools = []
   const commands = new Map()
   const handlers = new Map()
@@ -166,6 +166,8 @@ function makeCtx() {
   const agentMap = new Map()
   const ctx = {
     logger: { info: (...a) => logs.push(['info', ...a]), warn: (...a) => logs.push(['warn', ...a]) },
+    // The credentials service is optional; tests may inject a store double.
+    get: (k) => (k === 'credentials' && credentialStore ? credentialStore : undefined),
     tools: { register: (tool) => { tools.push(tool); return () => {} } },
     commands: { register: (def) => { commands.set(def.name, def); return () => commands.delete(def.name) } },
     agents: { list: () => [...agentMap.values()], get: (id) => agentMap.get(id) },
@@ -509,6 +511,48 @@ await t('cleanup: close servers and dispose effects', async () => {
   await new Promise((resolve) => api.close(resolve))
   await new Promise((resolve) => mock.server.close(resolve))
   for (const d of world.effects) if (typeof d === 'function') await d()
+})
+
+// ---- secrets come from the credential store or the environment, never config ---
+
+await t('resolveSecret prefers the Harness credential store over the environment', async () => {
+  const prev = process.env.GITEE_TOKEN
+  process.env.GITEE_TOKEN = 'from-env'
+  try {
+    const store = { resolve: async (ref) => (String(ref).includes('GITEE_TOKEN') ? { value: 'from-store', source: 'credentials' } : undefined) }
+    const w = makeCtx({ credentialStore: store })
+    assert.equal(await resolveSecret(w.ctx, 'GITEE_TOKEN'), 'from-store')
+  } finally {
+    if (prev === undefined) delete process.env.GITEE_TOKEN; else process.env.GITEE_TOKEN = prev
+  }
+})
+await t('resolveSecret falls back to the process environment when the store has no value', async () => {
+  const prev = process.env.GITEE_TOKEN
+  process.env.GITEE_TOKEN = 'from-env'
+  try {
+    const store = { resolve: async () => undefined }
+    assert.equal(await resolveSecret(makeCtx({ credentialStore: store }).ctx, 'GITEE_TOKEN'), 'from-env')
+    // No credentials service at all: still reads the environment.
+    assert.equal(await resolveSecret(makeCtx().ctx, 'GITEE_TOKEN'), 'from-env')
+  } finally {
+    if (prev === undefined) delete process.env.GITEE_TOKEN; else process.env.GITEE_TOKEN = prev
+  }
+})
+await t('resolveSecret returns "" and never throws when nothing is configured', async () => {
+  const prev = process.env.GITEE_TOKEN
+  delete process.env.GITEE_TOKEN
+  try {
+    const throwing = { resolve: async () => { throw new Error('store offline') } }
+    assert.equal(await resolveSecret(makeCtx({ credentialStore: throwing }).ctx, 'GITEE_TOKEN'), '')
+    assert.equal(await resolveSecret(makeCtx().ctx, 'GITEE_TOKEN'), '')
+  } finally {
+    if (prev !== undefined) process.env.GITEE_TOKEN = prev
+  }
+})
+await t('Config no longer needs a token in the patch: giteeToken defaults to empty', () => {
+  const c = Config({})
+  assert.equal(c.giteeToken, '')
+  assert.equal(c.token, '')
 })
 
 console.log(`plugin entry: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
