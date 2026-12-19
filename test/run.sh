@@ -16,6 +16,7 @@ for f in \
   test/chat-service.test.mjs \
   test/project.test.mjs \
   test/watch-hub.test.mjs \
+  test/gitee.test.mjs \
   test/inbox-sessions.test.mjs \
   test/plugin-entry.test.mjs \
   test/client.test.mjs
