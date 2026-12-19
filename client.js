@@ -439,7 +439,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Create a new channel: an issue in chatRepo carrying the channel label. */
-    function NewChannelForm({ onDone, onCancel }) {
+    function NewChannelForm({ repo, onDone, onCancel }) {
       const [title, setTitle] = useState('')
       const [topic, setTopic] = useState('')
       const [busy, setBusy] = useState(false)
@@ -450,7 +450,7 @@ window.__ModuleLoader__.load({
         if (!title.trim()) { setErr('频道名不能为空'); return }
         setBusy(true); setErr('')
         try {
-          const r = await api('/channel', { method: 'POST', body: { title, topic } })
+          const r = await api('/channel', { method: 'POST', body: { repo, title, topic } })
           if (onDone) onDone(r.issue)
         } catch (e) {
           setErr(String((e && e.message) || e))
@@ -481,7 +481,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ChannelEditForm({ detail, onDone, onCancel }) {
+    function ChannelEditForm({ repo, detail, onDone, onCancel }) {
       const [title, setTitle] = useState(detail.thread.title)
       const [topic, setTopic] = useState(detail.thread.body)
       const [busy, setBusy] = useState(false)
@@ -492,7 +492,7 @@ window.__ModuleLoader__.load({
         if (!title.trim()) { setErr('频道名不能为空'); return }
         setBusy(true); setErr('')
         try {
-          const r = await api('/channel/update', { method: 'POST', body: { number: detail.number, title, topic } })
+          const r = await api('/channel/update', { method: 'POST', body: { repo, number: detail.number, title, topic } })
           if (onDone) onDone(r.issue)
         } catch (e) {
           setErr(String((e && e.message) || e))
@@ -560,11 +560,11 @@ window.__ModuleLoader__.load({
       }, [props && props.sessionId])
 
       useEffect(() => {
-        if (!me || !me.chatRepo) return undefined
+        if (!repo) return undefined
         let cancelled = false
-        api('/channels').then((d) => { if (!cancelled) setChannels(d.channels || []) }).catch(() => {})
+        api('/channels?repo=' + encodeURIComponent(repo)).then((d) => { if (!cancelled) setChannels(d.channels || []) }).catch(() => {})
         return () => { cancelled = true }
-      }, [me])
+      }, [me, repo])
 
       useEffect(() => {
         if (!repo) return undefined
@@ -718,8 +718,8 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (status.phase !== 'ready') return
         const pick = chooseRepo({
-          // The dedicated room only applies while the user is in channel mode.
-          chatRepo: modeRef.current === 'channels' ? status.chatRepo : '', repos: status.repos, projectRepo,
+          // chatRepo is the default repo; any repo can be used as a channel workspace.
+          chatRepo: status.chatRepo, repos: status.repos, projectRepo,
           manual: repoSource === 'manual' ? repo : '', hasSession: Boolean(props && props.sessionId),
         })
         if (status.chatRepo && !modePinned && modeRef.current !== 'channels') { modeRef.current = 'channels'; setMode('channels') }
@@ -769,14 +769,15 @@ window.__ModuleLoader__.load({
         })
       }, [mode, selected, detail ? detail.comments.length : 0])
 
-      // Channel list (Slack-like) for the configured chat repo.
+      // Channel list (Slack-like) = issues carrying the channel label in the
+      // CURRENT repo, whichever provider it belongs to.
       useEffect(() => {
-        if (mode !== 'channels' || !status.chatRepo) return undefined
+        if (mode !== 'channels' || !repo) return undefined
         let cancelled = false
         const load = async (initial) => {
           if (initial) { setChannelsLoading(true); setChannelsError('') }
           try {
-            const d = await api('/channels')
+            const d = await api('/channels?repo=' + encodeURIComponent(repo))
             if (!cancelled) { setChannels(d.channels || []); setChannelsLoading(false) }
           } catch (e) {
             if (!cancelled) { setChannelsError(String((e && e.message) || e)); setChannelsLoading(false) }
@@ -785,7 +786,7 @@ window.__ModuleLoader__.load({
         load(true)
         const timer = setInterval(() => { load(false) }, 5000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [mode, status.phase, status.chatRepo])
+      }, [mode, status.phase, repo])
 
       // One thread + its comments; refresh every 7s while mounted.
       useEffect(() => {
@@ -821,7 +822,7 @@ window.__ModuleLoader__.load({
             .then((d) => setDetail(d))
             .catch(() => {})
           if (modeRef.current === 'channels') {
-            api('/channels').then((d) => setChannels(d.channels || [])).catch(() => {})
+            api('/channels?repo=' + encodeURIComponent(repo)).then((d) => setChannels(d.channels || [])).catch(() => {})
           } else {
             api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
               .then((d) => setThreads(d.threads || []))
@@ -885,7 +886,7 @@ window.__ModuleLoader__.load({
 
       const openRepo = () => {
         const r = repoDraft.trim()
-        if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
+        if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name 或 gitee:owner/name' })); return }
         setThreadRepo(r); setRepo(r); setRepoSource('manual'); setSelected(null); setDetail(null); setRepoDraft(''); setOtherRepo(false)
       }
 
@@ -913,8 +914,8 @@ window.__ModuleLoader__.load({
         setChannels((prev) => [issue, ...prev.filter((c) => c.number !== issue.number)])
         setSelected(issue.number)
         setDraft(''); setSendError(''); setWakeNote(''); setDetail(null)
-        api('/channels').then((d) => setChannels(d.channels || [])).catch(() => {})
-      }, [])
+        api('/channels?repo=' + encodeURIComponent(repo)).then((d) => setChannels(d.channels || [])).catch(() => {})
+      }, [repo])
 
       const switchMode = (m) => {
         if (m === mode) return
@@ -924,13 +925,7 @@ window.__ModuleLoader__.load({
         setSelected(null); setDetail(null); setDraft('')
         setSendError(''); setWakeNote('')
         setNewOpen(false); setNewChannelOpen(false); setEditingChannel(false)
-        if (m === 'channels') {
-          setRepo(status.chatRepo || ''); setRepoSource(status.chatRepo ? 'default' : '')
-        } else {
-          // Back to threads: same precedence as the derived pick, minus chatRepo.
-          const pick = chooseRepo({ chatRepo: '', repos: status.repos, projectRepo, manual: repoSource === 'manual' ? repo : '', hasSession: Boolean(props && props.sessionId) })
-          setRepo(pick.repo); setRepoSource(pick.source)
-        }
+        // Same repo, same panel — only the view (channels vs all threads) changes.
       }
 
       const runSearch = async () => {
@@ -938,8 +933,7 @@ window.__ModuleLoader__.load({
         if (!q) { setSearchResults(null); setSearchError(''); return }
         setSearching(true); setSearchError('')
         try {
-          const target = status.chatRepo || repo
-          const d = await api('/search?repo=' + encodeURIComponent(target) + '&q=' + encodeURIComponent(q))
+          const d = await api('/search?repo=' + encodeURIComponent(repo) + '&q=' + encodeURIComponent(q))
           setSearchResults(d.threads || [])
         } catch (e) {
           setSearchError(String((e && e.message) || e)); setSearchResults([])
@@ -966,18 +960,18 @@ window.__ModuleLoader__.load({
         setEditingChannel(false)
         if (!issue) return
         setSelected(issue.number)
-        api('/thread?repo=' + encodeURIComponent(status.chatRepo || repo) + '&number=' + issue.number)
+        api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + issue.number)
           .then((d) => setDetail(d))
           .catch(() => {})
-        api('/channels').then((d) => setChannels(d.channels || [])).catch(() => {})
-      }, [repo, status.chatRepo])
+        api('/channels?repo=' + encodeURIComponent(repo)).then((d) => setChannels(d.channels || [])).catch(() => {})
+      }, [repo])
 
       const changeChannelState = (state) => {
         if (!detail) return
-        api('/channel/update', { method: 'POST', body: { number: detail.number, state } })
+        api('/channel/update', { method: 'POST', body: { repo, number: detail.number, state } })
           .then(() => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + detail.number))
           .then((d) => setDetail(d))
-          .then(() => api('/channels'))
+          .then(() => api('/channels?repo=' + encodeURIComponent(repo)))
           .then((d) => setChannels(d.channels || []))
           .catch((e) => setSendError(String((e && e.message) || e)))
       }
@@ -1003,10 +997,10 @@ window.__ModuleLoader__.load({
           h(ChatIcon, { size: 20 }),
           h('h2', { className: 'ghc-title' }, '仓库聊天'),
           h('span', { className: 'ghc-grow' }),
-          status.chatRepo ? h('div', { className: 'ghc-seg', role: 'group', 'aria-label': '视图' },
+          h('div', { className: 'ghc-seg', role: 'group', 'aria-label': '视图' },
             h('button', { type: 'button', className: 'ghc-seg-btn' + (mode === 'channels' ? ' is-active' : ''), 'aria-pressed': mode === 'channels', onClick: () => switchMode('channels') }, '频道'),
             h('button', { type: 'button', className: 'ghc-seg-btn' + (mode === 'threads' ? ' is-active' : ''), 'aria-pressed': mode === 'threads', onClick: () => switchMode('threads') }, '项目线程'),
-          ) : null,
+          ),
           h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', title: '查看仓库分支（只读）', onClick: () => { if (props && typeof props.openBranches === 'function') props.openBranches() } }, '分支'),
           h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', title: '查看仓库成员与频道参与者', onClick: () => { if (props && typeof props.openMembers === 'function') props.openMembers() } }, '成员'),
           connected && currentViewer ? h('span', { className: 'ghc-meta ghc-viewer', title: '以这个账号发言' }, '以 @' + currentViewer.login + ' 身份') : null,
@@ -1017,49 +1011,44 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-body' },
           h('div', { className: 'ghc-sidebar' },
             h('div', { className: 'ghc-sidebar-head' },
-              mode === 'channels'
-                ? h('div', { className: 'ghc-col' },
-                    h('div', { className: 'ghc-row' },
-                      h('span', { className: 'ghc-meta ghc-grow ghc-repo', title: status.chatRepo || '' }, status.chatRepo || '未配置 chatRepo'),
-                      h('button', { type: 'button', className: 'ghc-btn', 'aria-expanded': newChannelOpen, onClick: () => setNewChannelOpen((v) => !v) }, '＋ 新建频道'),
+              h('div', { className: 'ghc-col' },
+                repos.length && !otherRepo
+                  ? h('select', { className: 'ghc-select', value: repo || '__other__', 'aria-label': '仓库', onChange: (e) => {
+                      if (e.target.value === '__other__') { setOtherRepo(true); setRepoDraft(repo && !repos.includes(repo) ? repo : ''); return }
+                      const nr = e.target.value
+                      setThreadRepo(nr); setRepo(nr); setRepoSource('manual'); setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null)
+                    } },
+                      // The project repo may not be in config.repos; keep it selectable.
+                      repo && !repos.includes(repo) ? h('option', { key: repo, value: repo }, repo + '（当前项目）') : null,
+                      repos.map((r) => h('option', { key: r, value: r }, r)),
+                      // repos is a default list, not an allow-list: any owner/name works (prefix to pick provider).
+                      h('option', { key: '__other__', value: '__other__' }, '其他仓库…'),
+                    )
+                  : h('div', { className: 'ghc-row' },
+                      h('input', { className: 'ghc-input', placeholder: 'owner/name 或 gitee:owner/name', 'aria-label': '仓库', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
+                      h('button', { type: 'button', className: 'ghc-btn', onClick: openRepo }, '打开'),
+                      repos.length ? h('button', { type: 'button', className: 'ghc-btn', onClick: () => { setOtherRepo(false); setRepoDraft('') } }, '取消') : null,
                     ),
-                    h('div', { className: 'ghc-row' },
-                      h('input', {
-                        className: 'ghc-input', placeholder: '搜索频道 / 消息…', 'aria-label': '搜索频道或消息',
-                        value: searchInput,
-                        onChange: (e) => { setSearchInput(e.target.value); if (!e.target.value) setSearchResults(null) },
-                        onKeyDown: (e) => { if (e.key === 'Enter') runSearch(); if (e.key === 'Escape') clearSearch() },
-                      }),
-                      searchResults !== null ? h('button', { type: 'button', className: 'ghc-btn', title: '清除搜索', onClick: clearSearch }, '×') : null,
-                    ),
-                    searching ? h('div', { className: 'ghc-meta' }, '搜索中…') : null,
-                    searchError ? h('div', { className: 'ghc-meta ghc-error' }, searchError) : null,
-                  )
-                : h('div', { className: 'ghc-col' },
-                    repos.length && !otherRepo
-                      ? h('select', { className: 'ghc-select', value: repo && repos.includes(repo) ? repo : '__other__', 'aria-label': '仓库', onChange: (e) => {
-                          if (e.target.value === '__other__') { setOtherRepo(true); setRepoDraft(repo && !repos.includes(repo) ? repo : ''); return }
-                          setThreadRepo(e.target.value); setRepo(e.target.value); setRepoSource('manual'); setSelected(null); setDetail(null)
-                        } },
-                          // The project repo may not be in config.repos; keep it selectable.
-                          repo && !repos.includes(repo) ? h('option', { key: repo, value: repo }, repo + '（当前项目）') : null,
-                          repos.map((r) => h('option', { key: r, value: r }, r)),
-                          // repos is a default list, not an allow-list: any owner/name works (prefix to pick provider).
-                          h('option', { key: '__other__', value: '__other__' }, '其他仓库…'),
-                        )
-                      : h('div', { className: 'ghc-row' },
-                          h('input', { className: 'ghc-input', placeholder: 'owner/name 或 gitee:owner/name', 'aria-label': '仓库', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
-                          h('button', { type: 'button', className: 'ghc-btn', onClick: openRepo }, '打开'),
-                          repos.length ? h('button', { type: 'button', className: 'ghc-btn', onClick: () => { setOtherRepo(false); setRepoDraft('') } }, '取消') : null,
-                        ),
-                    repo ? h('div', { className: 'ghc-row' },
-                      // Say where this repo came from so a wrong pick is explainable.
-                      h('span', { className: 'ghc-meta', title: repoSource === 'project' ? '按此会话工作目录的 git remote 自动选中' : repoSource === 'manual' ? '你手动选择的仓库' : '配置里的默认仓库' },
-                        repoSource === 'project' ? '跟随当前项目 · ' : repoSource === 'manual' ? '' : '默认 · ', '项目线程'),
-                      h('span', { className: 'ghc-grow' }),
-                      h('button', { type: 'button', className: 'ghc-btn', 'aria-expanded': newOpen, onClick: () => setNewOpen((v) => !v) }, '＋ 新建 Issue'),
-                    ) : null,
-                  ),
+                repo ? h('div', { className: 'ghc-row' },
+                  // Say where this repo came from so a wrong pick is explainable.
+                  h('span', { className: 'ghc-meta ghc-grow', title: repoSource === 'project' ? '按此会话工作目录的 git remote 自动选中' : repoSource === 'manual' ? '你手动选择的仓库' : '配置里的默认仓库' },
+                    (repoSource === 'project' ? '跟随当前项目 · ' : repoSource === 'manual' ? '' : '默认 · ') + (mode === 'channels' ? '频道' : '项目线程')),
+                  mode === 'channels'
+                    ? h('button', { type: 'button', className: 'ghc-btn', 'aria-expanded': newChannelOpen, onClick: () => setNewChannelOpen((v) => !v) }, '＋ 新建频道')
+                    : h('button', { type: 'button', className: 'ghc-btn', 'aria-expanded': newOpen, onClick: () => setNewOpen((v) => !v) }, '＋ 新建 Issue'),
+                ) : null,
+                mode === 'channels' ? h('div', { className: 'ghc-row' },
+                  h('input', {
+                    className: 'ghc-input', placeholder: '搜索频道 / 消息…', 'aria-label': '搜索频道或消息',
+                    value: searchInput,
+                    onChange: (e) => { setSearchInput(e.target.value); if (!e.target.value) setSearchResults(null) },
+                    onKeyDown: (e) => { if (e.key === 'Enter') runSearch(); if (e.key === 'Escape') clearSearch() },
+                  }),
+                  searchResults !== null ? h('button', { type: 'button', className: 'ghc-btn', title: '清除搜索', onClick: clearSearch }, '×') : null,
+                ) : null,
+                mode === 'channels' && searching ? h('div', { className: 'ghc-meta' }, '搜索中…') : null,
+                mode === 'channels' && searchError ? h('div', { className: 'ghc-meta ghc-error' }, searchError) : null,
+              ),
             ),
             mode === 'channels'
               ? searchResults !== null
@@ -1072,9 +1061,9 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ghc-main-slot' },
             sendError ? h('div', { className: 'ghc-notice' }, '发送失败：' + sendError) : null,
             mode === 'channels' && newChannelOpen
-              ? h(NewChannelForm, { onDone: onChannelCreated, onCancel: () => setNewChannelOpen(false) })
+              ? h(NewChannelForm, { repo, onDone: onChannelCreated, onCancel: () => setNewChannelOpen(false) })
               : mode === 'channels' && editingChannel && detail
-                ? h(ChannelEditForm, { detail, onDone: onChannelEdited, onCancel: () => setEditingChannel(false) })
+                ? h(ChannelEditForm, { repo, detail, onDone: onChannelEdited, onCancel: () => setEditingChannel(false) })
                 : mode !== 'channels' && newOpen
                   ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
                   : h(ThreadView, {

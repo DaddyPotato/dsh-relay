@@ -43,6 +43,7 @@
   GitHub 没有 `@channel` / `@here`，也没有 DM。
 - 初始聊天仓库：`octocat/team-chat`（private），`channel` 标签，已建 #大厅 / #后端 / #产品 三个频道。
 - **频道管理**：选中频道后，标题栏有「编辑频道」（改名 / topic，PATCH issue）和「归档」（关闭 issue）/「重新打开」。
+- **任何仓库都能当频道工作区**（GitHub / Gitee 同一套）：仓库选择器在「频道」和「项目线程」两种视图下都可见；「频道」= 当前仓库里带 `channel` 标签的 issue，可新建/编辑/归档；新建频道时若仓库没有该标签会自动创建（GitHub `POST /repos/{r}/labels`；Gitee `POST /repos/{owner}/{repo}/labels`，颜色为不带 `#` 的 hex）。切换仓库不切换界面，只是换这个仓库的数据；`chatRepo` 仅作为默认仓库。
 - **搜索**：频道模式左栏顶部的搜索框，回车用 GitHub Search API 在 `chatRepo` 里搜 issue 标题/正文/评论；结果显示在左栏，点一条直接打开。清空或 Esc 恢复频道列表。
 - **未读 / 静音 / 置顶**（存在**本浏览器 localStorage**，不跨设备、不进 GitHub）：
   - 没读过的频道名后有品牌色小圆点；选中频道（或它在看时来了新消息）就标为已读。
@@ -94,7 +95,7 @@
     repos: []              # 默认/常用仓库；可写 owner/name，也可写 github:owner/name / gitee:owner/name 混排
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
     watchSeconds: 2        # 当前打开的线程的轮询间隔（SSE 推送，ETag 条件请求，未变化时 304 不耗配额）
-    chatRepo: octocat/team-chat   # 专用聊天仓库（Slack 式频道的容器）；留空 = 不启用频道模式
+    chatRepo: octocat/team-chat   # 默认仓库（未跟随项目时选中）；现在任何仓库都可以有自己的频道
     channelLabel: channel      # 聊天仓库里标记「这条 issue 是一个频道」的 label
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
     provider: github       # 未带前缀的 owner/name 用哪个 provider：github（REST+GraphQL）| gitee（OpenAPI v5）
@@ -150,9 +151,9 @@ chatRepo: octocat/team-chat   # 频道工作区仍然是单个仓库
 ## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
 
 - `GET /api/github-chat/me` → 当前登录用户 + `viewers`（各 provider 的登录用户）+ 仓库列表（可带前缀）+ provider / chatRepo / channelLabel
-- `GET /api/github-chat/channels` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`
-- `POST /api/github-chat/channel` `{title, topic}` → 在 chatRepo 里新建带 channel 标签的 issue
-- `POST /api/github-chat/channel/update` `{number, title?, topic?, state?}` → 改名 / 改 topic / 归档(closed) / 重开(open)
+- `GET /api/github-chat/channels[?repo=…]` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`（不传 repo 时用 chatRepo）
+- `POST /api/github-chat/channel` `{repo?, title, topic}` → 在指定仓库（省略则 chatRepo）新建带 channel 标签的 issue，标签不存在时自动创建
+- `POST /api/github-chat/channel/update` `{repo?, number, title?, topic?, state?}` → 改名 / 改 topic / 归档(closed) / 重开(open)（省略 repo 用 chatRepo）
 - `GET /api/github-chat/members?repo=…[&number=…]` → `{repo, members:[{login,avatarUrl,role,url}], participants:[{login,messages}]|null}`
 - `GET /api/github-chat/search?repo=…&q=…` → GitHub Search API 在仓库内的 issue 结果 `{repo, query, threads}`
 - `GET /api/github-chat/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库

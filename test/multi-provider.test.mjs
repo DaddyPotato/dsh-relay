@@ -131,4 +131,22 @@ await t('detectRepoRef qualifies the remote provider when it differs from the de
   }
 })
 
+await t('channels are repo-scoped: explicit repo overrides chatRepo for list/create/update', async () => {
+  const calls = []
+  const clients = { github: fakeClient('github', calls), gitee: fakeClient('gitee', calls) }
+  const svc = new ChatService({
+    github: new ProviderRouter({ clients, defaultProvider: 'github' }),
+    config: { repos: [], chatRepo: 'gitee:acme/room', channelLabel: 'channel' },
+  })
+  const listed = await svc.listChannels({ repo: 'gitee:acme/other' })
+  assert.equal(listed.repo, 'gitee:acme/other')
+  const created = await svc.createChannel({ repo: 'acme/gh', title: '#新频道', topic: 'topic' })
+  assert.equal(created.repo, 'acme/gh')
+  assert.ok(calls.includes('gitee:listThreads:acme/other:all'))
+  assert.ok(calls.includes('github:createIssue:acme/gh:#新频道'))
+  const updated = await svc.updateChannel({ repo: 'gitee:acme/ge', number: 'I1', title: 'renamed' })
+  assert.equal(updated.repo, 'gitee:acme/ge')
+  assert.ok(calls.includes('gitee:updateIssue:acme/ge:I1'))
+})
+
 console.log(`multi provider: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
