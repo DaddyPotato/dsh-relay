@@ -29,6 +29,20 @@
 
    把 `inbound` 设为 `steer` 可跳过收件箱直接投递——只建议在完全信任的环境用。
 
+## 频道（Slack 式）
+
+配置了 `chatRepo` 后，聊天面板默认进入「频道」模式（顶栏可切回「项目线程」）：
+
+- **一个频道 = 聊天仓库里一条带 `channelLabel` 标签的常驻 issue**。标题是频道名
+  （如 `#后端`），正文是 topic；它的评论区就是频道时间线，每条评论是一条消息。
+- 左栏是频道列表；选一个频道看消息，底部输入框发消息（就是给该 issue 写评论）。
+- 左栏顶部「＋ 新建频道」→ 新建一条带 `channel` 标签的 issue（频道名 + topic）。
+- 「项目线程」模式：还是以前的仓库下拉 / 项目关联 + issue/PR 列表 + 新建 Issue。
+- 成员 / 通知：聊天仓库的 collaborator 能看到仓库里所有频道（私有仓库 → 仅成员可见）；
+  `@某人` 是 GitHub 的 @username；`@一批人` 用 GitHub Organization 的 `@org/team`。
+  GitHub 没有 `@channel` / `@here`，也没有 DM。
+- 初始聊天仓库：`octocat/team-chat`（private），`channel` 标签，已建 #大厅 / #后端 / #产品 三个频道。
+
 ## 分支视图（只读）
 
 在 GitHub 聊天面板标题栏点「分支」，或从右侧栏引导页选「GitHub 分支」：
@@ -69,7 +83,9 @@
   config:
     repos: []              # 默认/常用仓库（owner/name）；打开会话时会优先跟随该会话项目的 git remote
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
-    watchSeconds: 4        # 当前打开的线程的轮询间隔（SSE 推送）；0 用默认值
+    watchSeconds: 2        # 当前打开的线程的轮询间隔（SSE 推送，ETag 条件请求，未变化时 304 不耗配额）
+    chatRepo: octocat/team-chat   # 专用聊天仓库（Slack 式频道的容器）；留空 = 不启用频道模式
+    channelLabel: channel      # 聊天仓库里标记「这条 issue 是一个频道」的 label
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
     apiBase: https://api.github.com
     token: ''              # 留空：使用 gh auth token 的登录
@@ -80,7 +96,9 @@
 
 ## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
 
-- `GET /api/github-chat/me` → 当前登录用户 + 默认仓库列表
+- `GET /api/github-chat/me` → 当前登录用户 + 默认仓库列表 + chatRepo / channelLabel
+- `GET /api/github-chat/channels` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`
+- `POST /api/github-chat/channel` `{title, topic}` → 在 chatRepo 里新建带 channel 标签的 issue
 - `GET /api/github-chat/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库
 - `GET /api/github-chat/threads?repo=owner/name&state=all`
 - `GET /api/github-chat/thread?repo=…&number=12`
@@ -93,14 +111,16 @@
 
 ## 边界与已知限制
 
-- **实时性**：发送是即时的。接收分两层：
-  - 面板当前打开的线程：Host 的 `WatchHub` 每 `watchSeconds`（默认 4 秒）轮询一次，
-    变了就通过 SSE 推 `event: thread`，面板立刻重拉——实际延迟 ≈ GitHub 接口耗时 + ≤4 秒。
+- **实时性**：发送是即时的；发出后会立刻把返回的评论乐观回显（不等下一轮拉取），
+  有新消息时评论区自动滚到底部。接收分两层：
+  - 面板当前打开的线程：Host 的 `WatchHub` 每 `watchSeconds`（默认 2 秒）用 ETag 条件请求
+    轮询 issue + comments，**没变化时 GitHub 返回 304（不消耗 API 配额）**，变了就通过 SSE 推
+    `event: thread`，面板立刻重拉——实际延迟 ≈ GitHub 接口耗时 + ≤2 秒。
     同一线程多个订阅者共享一个轮询器。
-  - 线程列表 5 秒刷新；通知轮询 15 秒（`pollSeconds`）作为兜底。
+  - 线程/频道列表 5 秒刷新；通知轮询 15 秒（`pollSeconds`）作为兜底。
   - 新建 Issue 成功后，新 issue 会立刻插入列表并被选中（不等列表接口刷新）。
-  - 注意这是「准实时」：轮询仍会消耗 GitHub API 配额（每次看线程约 2 个请求 / 4 秒）。
-    真正的秒级推送要接 GitHub webhook（需要公网 HTTPS 入口 + 验签），尚未实现。
+  - 真正的秒级推送要接 GitHub webhook（需要公网 HTTPS 入口 + 验签），尚未实现。
+- 评论最多取**最新 100 条**（旧的看不到）；拿一条 issue 当长期聊天室时不会卡在最早的消息上。
 - 只做议题和 PR 的**对话评论**；PR 的 diff / 正式评审 / 检查结果不在这里
   （DSH 自带的「变更请求与工作树」插件覆盖那部分）。
 - 评论是纯文本展示（`white-space: pre-wrap`），不渲染 Markdown。

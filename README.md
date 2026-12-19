@@ -1,12 +1,17 @@
 # dsh-github-chat
 
-GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
+GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with Slack-like channels in a dedicated chat repo.
 
 - **Panel** — a **right-sidebar tab** (`GitHub 聊天`) opened from a Session-header
   button or the right-bar guide: repository picker, issue/PR thread list, comment
   stream, composer. It sits BESIDE the conversation so the DSH chat composer stays
   visible. Sending posts a real GitHub comment as the user signed in to `gh`;
   the "＋ 新建 Issue" button files a new issue from the panel.
+- **Channels (Slack-like)** — configure `chatRepo` + `channelLabel`: every issue in
+  that repo carrying the label is a channel (title = name, body = topic, its comments
+  are the timeline). The panel opens in `频道` mode with a channel list, `＋ 新建频道`,
+  and can switch to `项目线程` (repo/project issue threads). Defaults: `octocat/team-chat`
+  with channels #大厅 / #后端 / #产品.
 - **Branches tab** — a read-only `GitHub 分支` tab: branches newest-commit first
   with last commit message/author/time, default flag, short SHA, and the open PR
   for that head branch (GraphQL). No checkout, no ahead/behind yet.
@@ -14,10 +19,10 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
   Session's working directory, resolves its GitHub git remote (origin first), and
   preselects that repo. `repos` is just the default list, not an allow-list.
 - **Near-real-time** — while the panel has a thread open, the Host's shared
-  WatchHub polls just that thread (default 4 s) and pushes an SSE `thread` event
-  when it changes; the panel refetches immediately. Sending is instant; the
-  thread list polls every 5 s and notifications every 15 s as a fallback;
-  a newly created issue is inserted into the list immediately.
+  WatchHub polls just that thread (default 2 s) with ETag conditional GETs (304s
+  are free against quota) and pushes an SSE `thread` event when it changes; the
+  panel refetches immediately. Sent comments echo optimistically; new messages
+  auto-scroll the view. Lists poll every 5 s, notifications every 15 s.
 - **Wakeups** — the Host polls GitHub notifications; mentions, review requests
   and assignments are parked in an inbox (default) and a human admits one into
   a Session with `/gh-accept <n>` (or the panel's "让我的 Agent 看这条").

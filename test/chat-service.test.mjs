@@ -110,6 +110,61 @@ await t('listBranches merges open PRs by head branch and marks the default', asy
   assert.equal(r.branches[1].pr.url, 'pu5')
 })
 
+await t('listChannels lists chatRepo issues filtered by the channel label; createChannel sends the label', async () => {
+  const { github, calls } = makeStub()
+  github.createIssue = async (repo, title, body, labels) => {
+    calls.push(['createIssue', repo, title, body, labels])
+    return { ...thread, number: 21, title, body, comments: 0 }
+  }
+  const svc = new ChatService({ github, config: { repos: [], chatRepo: 'acme/chat', channelLabel: 'channel' } })
+  assert.equal(svc.chatRepo(), 'acme/chat')
+  assert.equal(svc.channelLabel(), 'channel')
+  const ch = await svc.listChannels()
+  assert.equal(ch.repo, 'acme/chat')
+  assert.equal(ch.label, 'channel')
+  assert.equal(ch.channels.length, 1)
+  assert.equal(ch.channels[0].topic, 'BODY')
+  const listCall = calls.find((c) => c[0] === 'listThreads')
+  assert.equal(listCall[1], 'acme/chat')
+  assert.equal(listCall[2].labels, 'channel')
+
+  const created = await svc.createChannel({ title: ' #产品 ', topic: '产品讨论' })
+  assert.equal(created.issue.number, 21)
+  const cc = calls.find((c) => c[0] === 'createIssue')
+  assert.deepEqual(cc[4], ['channel'])
+  assert.equal(cc[2], '#产品')
+  await assert.rejects(() => svc.createChannel({ title: '   ' }), /channel name must/)
+})
+
+await t('createChannel requires a configured chatRepo', async () => {
+  const { github } = makeStub()
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  await assert.rejects(() => svc.createChannel({ title: '#x' }), /chatRepo is not configured/)
+  assert.deepEqual((await svc.listChannels()).channels, [])
+})
+
+await t('pollThread reports changed only when an ETag changes; unchanged polls return 304-style notModified', async () => {
+  const { github } = makeStub()
+  let tEtag = '"t1"'
+  let cEtag = '"c1"'
+  github.getThreadConditional = async (_repo, _n, etag) => ({ notModified: etag === tEtag, etag: tEtag, thread: null })
+  github.listCommentsConditional = async (_repo, _n, etag) => ({ notModified: etag === cEtag, etag: cEtag, comments: null })
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  const state = {}
+  let r = await svc.pollThread({ number: 12, state })
+  assert.equal(r.changed, false)
+  assert.equal(state.threadEtag, '"t1"')
+  assert.equal(state.commentsEtag, '"c1"')
+  r = await svc.pollThread({ number: 12, state })
+  assert.equal(r.changed, false)
+  cEtag = '"c2"'
+  r = await svc.pollThread({ number: 12, state })
+  assert.equal(r.changed, true)
+  assert.equal(state.commentsEtag, '"c2"')
+  r = await svc.pollThread({ number: 12, state })
+  assert.equal(r.changed, false)
+})
+
 await t('viewer passes through', async () => {
   const { github } = makeStub()
   const svc = new ChatService({ github, config: { repos: [] } })

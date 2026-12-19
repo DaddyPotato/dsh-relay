@@ -26,13 +26,15 @@ await t('loader registration uses the package name as id', () => {
 const makeReact = () => {
   let idx = 0
   const initials = [
-    { phase: 'loading' }, '', '', [], false, '', null, null, false, '', '', false, '', false, // 15 useState in ChatPanel
+    { phase: 'loading' }, '', '', [], false, '', null, null, false, '', '', false, '', false, // 15 useState
+    'threads', '', [], false, '', false, // mode, threadRepo, channels, channelsLoading, channelsError, newChannelOpen
   ]
   return {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (init) => [idx < initials.length ? initials[idx++] : init, () => {}],
     useEffect: () => {},
     useCallback: (fn) => fn,
+    useRef: (v) => ({ current: v }),
   }
 }
 

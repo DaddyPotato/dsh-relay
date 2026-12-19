@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useState, useEffect, useCallback } = React
+    const { useState, useEffect, useCallback, useRef } = React
 
     const API = '/api/github-chat'
 
@@ -116,9 +116,16 @@ window.__ModuleLoader__.load({
     }
 
     function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote }) {
+      const scrollRef = useRef(null)
+      const messageCount = detail ? detail.comments.length : 0
+      // Auto-scroll to the newest message when the count changes.
+      useEffect(() => {
+        const el = scrollRef.current
+        if (el && typeof el.scrollTo === 'function') el.scrollTo(0, el.scrollHeight)
+      }, [messageCount])
       if (loading && !detail) return h('div', { style: S.empty }, '加载线程…')
       if (error) return h('div', { style: { ...S.empty, color: C.error } }, error)
-      if (!detail) return h('div', { style: S.empty }, '从左边选一个 issue 或 PR，开始聊天。')
+      if (!detail) return h('div', { style: S.empty }, '从左边选一条，开始聊天。')
       const t = detail.thread
       return h('div', { style: S.right },
         h('div', { style: S.threadHead },
@@ -135,7 +142,7 @@ window.__ModuleLoader__.load({
             wakeNote ? h('span', { style: S.subtle }, wakeNote) : null,
           ),
         ),
-        h('div', { style: S.scroll },
+        h('div', { style: S.scroll, ref: scrollRef },
           t.body ? h('div', { style: S.comment },
             h('div', { style: S.subtle }, '@' + t.author + ' · ' + when(t.createdAt) + ' · 描述'),
             h('div', { style: S.commentBody }, t.body),
@@ -207,6 +214,68 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Slack-style channel list: each row is a channel issue in the chat repo. */
+    function ChannelList({ channels, selected, onSelect, loading, error }) {
+      if (loading) return h('div', { style: S.empty }, '加载频道…')
+      if (error) return h('div', { style: { ...S.empty, color: C.error } }, error)
+      if (!channels.length) return h('div', { style: S.empty }, '还没有频道。点上面的「＋ 新建频道」开一个。')
+      return h('div', { style: S.list },
+        channels.map((c) => h('button', {
+          key: c.number, type: 'button', style: S.item(selected === c.number),
+          onClick: () => onSelect(c.number), title: c.title,
+        },
+          h('div', { style: { fontWeight: 600 } }, c.title),
+          c.topic ? h('div', { style: { ...S.subtle, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 } }, c.topic) : null,
+          h('div', { style: S.subtle }, (c.comments || 0) + ' 条消息 · ' + when(c.updatedAt)),
+        )),
+      )
+    }
+
+    /** Create a new channel: an issue in chatRepo carrying the channel label. */
+    function NewChannelForm({ onDone, onCancel }) {
+      const [title, setTitle] = useState('')
+      const [topic, setTopic] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [err, setErr] = useState('')
+
+      const submit = async () => {
+        if (busy) return
+        if (!title.trim()) { setErr('频道名不能为空'); return }
+        setBusy(true); setErr('')
+        try {
+          const r = await api('/channel', { method: 'POST', body: { title, topic } })
+          if (onDone) onDone(r.issue)
+        } catch (e) {
+          setErr(String((e && e.message) || e))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h('div', { style: S.right },
+        h('div', { style: S.threadHead },
+          h('div', { style: { fontWeight: 600, fontSize: 14 } }, '新建频道'),
+        ),
+        h('div', { style: { padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' } },
+          h('input', {
+            style: { ...S.input, width: '100%', boxSizing: 'border-box' },
+            placeholder: '频道名（如：#后端）', value: title,
+            onChange: (e) => setTitle(e.target.value),
+          }),
+          h('textarea', {
+            style: { ...S.textarea, minHeight: 100 },
+            placeholder: '频道 topic（可选，一句话说明这个频道聊什么）', value: topic,
+            onChange: (e) => setTopic(e.target.value),
+          }),
+          err ? h('div', { style: { color: C.error, fontSize: 12 } }, '创建失败：' + err) : null,
+          h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+            h('button', { type: 'button', style: S.btn, onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+            h('button', { type: 'button', style: { ...S.btnPrimary, opacity: (busy || !title.trim()) ? 0.4 : 1 }, disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建频道'),
+          ),
+        ),
+      )
+    }
+
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
       const [repo, setRepo] = useState('')
@@ -227,15 +296,33 @@ window.__ModuleLoader__.load({
       const [wakeNote, setWakeNote] = useState('')
       const [newOpen, setNewOpen] = useState(false)
 
+      // Slack-like channel mode: one dedicated chat repo, issues carrying the
+      // channel label are channels; their comment streams are the timelines.
+      const [mode, setMode] = useState('threads')
+      const modeRef = useRef('threads')
+      const [threadRepo, setThreadRepo] = useState('')
+      const [channels, setChannels] = useState([])
+      const [channelsLoading, setChannelsLoading] = useState(false)
+      const [channelsError, setChannelsError] = useState('')
+      const [newChannelOpen, setNewChannelOpen] = useState(false)
+      modeRef.current = mode
+
       // Initial handshake: who am I, which repos.
       useEffect(() => {
         let cancelled = false
         api('/me').then((d) => {
           if (cancelled) return
           setStatus({ phase: 'ready', ...d })
-          const first = (d.repos && d.repos[0]) || ''
-          // Do not overwrite a project repo that resolved first.
-          if (first) setRepo((prev) => prev || first)
+          if (d.chatRepo) {
+            // A dedicated chat repo is configured: open in Slack-like channel mode.
+            modeRef.current = 'channels'
+            setMode('channels')
+            setRepo(d.chatRepo)
+          } else {
+            const first = (d.repos && d.repos[0]) || ''
+            // Do not overwrite a project repo that resolved first.
+            if (first) setRepo((prev) => prev || first)
+          }
         }).catch((e) => {
           if (!cancelled) setStatus({ phase: 'ready', connected: false, error: String((e && e.message) || e), repos: [] })
         })
@@ -250,13 +337,16 @@ window.__ModuleLoader__.load({
         if (!sid) return undefined
         let cancelled = false
         api('/project?sessionId=' + encodeURIComponent(sid)).then((d) => {
-          if (!cancelled && d && d.repo) setRepo(d.repo)
+          if (cancelled || !d || !d.repo) return
+          setThreadRepo(d.repo)
+          if (modeRef.current === 'threads') setRepo(d.repo)
         }).catch(() => { /* not a git checkout, or no GitHub remote: keep defaults */ })
         return () => { cancelled = true }
       }, [props && props.sessionId])
 
-      // Thread list for the chosen repository; refresh every 15s while mounted.
+      // Thread list for the chosen repository (project-threads mode only).
       useEffect(() => {
+        if (mode === 'channels') return undefined
         if (!repo) { setThreads([]); setThreadsError(''); return undefined }
         let cancelled = false
         const load = async (initial) => {
@@ -271,7 +361,25 @@ window.__ModuleLoader__.load({
         load(true)
         const timer = setInterval(() => { load(false) }, 5000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [repo])
+      }, [repo, mode])
+
+      // Channel list (Slack-like) for the configured chat repo.
+      useEffect(() => {
+        if (mode !== 'channels' || !status.chatRepo) return undefined
+        let cancelled = false
+        const load = async (initial) => {
+          if (initial) { setChannelsLoading(true); setChannelsError('') }
+          try {
+            const d = await api('/channels')
+            if (!cancelled) { setChannels(d.channels || []); setChannelsLoading(false) }
+          } catch (e) {
+            if (!cancelled) { setChannelsError(String((e && e.message) || e)); setChannelsLoading(false) }
+          }
+        }
+        load(true)
+        const timer = setInterval(() => { load(false) }, 5000)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [mode, status.phase, status.chatRepo])
 
       // One thread + its comments; refresh every 7s while mounted.
       useEffect(() => {
@@ -306,9 +414,13 @@ window.__ModuleLoader__.load({
           api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected)
             .then((d) => setDetail(d))
             .catch(() => {})
-          api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
-            .then((d) => setThreads(d.threads || []))
-            .catch(() => {})
+          if (modeRef.current === 'channels') {
+            api('/channels').then((d) => setChannels(d.channels || [])).catch(() => {})
+          } else {
+            api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
+              .then((d) => setThreads(d.threads || []))
+              .catch(() => {})
+          }
         }
         es.addEventListener('thread', onThread)
         return () => { try { es.close() } catch { /* ignore */ } }
@@ -326,10 +438,26 @@ window.__ModuleLoader__.load({
         if (sending || !detail || !draft.trim()) return
         setSending(true); setSendError('')
         try {
-          await api('/comment', { method: 'POST', body: { repo, number: detail.number, body: draft } })
+          const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body: draft } })
           setDraft('')
-          const d = await api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + detail.number)
-          setDetail(d)
+          // Optimistic echo: show the comment the server just created right
+          // away, without waiting for the next thread refetch.
+          if (r && r.comment) {
+            const created = r.comment
+            const num = detail.number
+            setDetail((prev) => {
+              if (!prev || prev.number !== num) return prev
+              if ((prev.comments || []).some((c) => c.id === created.id)) return prev
+              return {
+                ...prev,
+                thread: { ...prev.thread, comments: (prev.thread.comments || 0) + 1 },
+                comments: [...(prev.comments || []), created],
+              }
+            })
+          }
+          api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + detail.number)
+            .then((d) => setDetail(d))
+            .catch(() => {})
         } catch (e) {
           setSendError(String((e && e.message) || e))
         } finally {
@@ -351,7 +479,7 @@ window.__ModuleLoader__.load({
       const openRepo = () => {
         const r = repoDraft.trim()
         if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
-        setRepo(r); setSelected(null); setDetail(null); setRepoDraft('')
+        setThreadRepo(r); setRepo(r); setSelected(null); setDetail(null); setRepoDraft('')
       }
 
       const onIssueCreated = useCallback((issue) => {
@@ -372,6 +500,29 @@ window.__ModuleLoader__.load({
         setTimeout(refresh, 1200)
       }, [repo])
 
+      const onChannelCreated = useCallback((issue) => {
+        setNewChannelOpen(false)
+        if (!issue) return
+        setChannels((prev) => [issue, ...prev.filter((c) => c.number !== issue.number)])
+        setSelected(issue.number)
+        setDraft(''); setSendError(''); setWakeNote(''); setDetail(null)
+        api('/channels').then((d) => setChannels(d.channels || [])).catch(() => {})
+      }, [])
+
+      const switchMode = (m) => {
+        if (m === mode) return
+        modeRef.current = m
+        setMode(m)
+        setSelected(null); setDetail(null); setDraft('')
+        setSendError(''); setWakeNote('')
+        setNewOpen(false); setNewChannelOpen(false)
+        if (m === 'channels') {
+          setRepo(status.chatRepo || '')
+        } else {
+          setRepo(threadRepo || ((status.repos && status.repos[0]) || ''))
+        }
+      }
+
       if (status.phase === 'loading') return h('div', { style: S.root }, h('div', { style: S.empty }, '正在连接 GitHub…'))
 
       const connected = status.connected
@@ -382,6 +533,8 @@ window.__ModuleLoader__.load({
           h(ChatIcon, { size: 20 }),
           h('h2', { style: S.title }, 'GitHub 聊天'),
           h('span', { style: S.spacer }),
+          status.chatRepo ? h('button', { type: 'button', style: { ...S.btn, ...(mode === 'channels' ? { background: C.layer2, fontWeight: 600 } : {}) }, onClick: () => switchMode('channels') }, '频道') : null,
+          h('button', { type: 'button', style: { ...S.btn, ...(mode === 'threads' ? { background: C.layer2, fontWeight: 600 } : {}) }, onClick: () => switchMode('threads') }, '项目线程'),
           h('button', { type: 'button', style: S.btn, title: '查看仓库分支（只读）', onClick: () => { if (props && typeof props.openBranches === 'function') props.openBranches() } }, '分支'),
           connected && status.viewer ? h('span', { style: S.subtle }, '以 @' + status.viewer.login + ' 身份发言') : null,
         ),
@@ -391,26 +544,38 @@ window.__ModuleLoader__.load({
         h('div', { style: S.body },
           h('div', { style: S.sidebar },
             h('div', { style: S.sidebarTop },
-              repos.length
-                ? h('select', { style: S.select, value: repo, onChange: (e) => { setRepo(e.target.value); setSelected(null); setDetail(null) } },
-                    repos.map((r) => h('option', { key: r, value: r }, r)))
-                : h('div', { style: { display: 'flex', gap: 6 } },
-                    h('input', { style: S.input, placeholder: 'owner/name', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
-                    h('button', { type: 'button', style: S.btn, onClick: openRepo }, '打开'),
+              mode === 'channels'
+                ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+                    h('span', { style: S.subtle }, status.chatRepo || '未配置 chatRepo'),
+                    h('span', { style: S.spacer }),
+                    h('button', { type: 'button', style: S.btn, onClick: () => setNewChannelOpen((v) => !v) }, '＋ 新建频道'),
+                  )
+                : h('div', null,
+                    repos.length
+                      ? h('select', { style: S.select, value: repo, onChange: (e) => { setThreadRepo(e.target.value); setRepo(e.target.value); setSelected(null); setDetail(null) } },
+                          repos.map((r) => h('option', { key: r, value: r }, r)))
+                      : h('div', { style: { display: 'flex', gap: 6 } },
+                          h('input', { style: S.input, placeholder: 'owner/name', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
+                          h('button', { type: 'button', style: S.btn, onClick: openRepo }, '打开'),
+                        ),
+                    repo ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 } },
+                      h('span', { style: S.subtle }, 'Issue / PR 线程'),
+                      h('span', { style: S.spacer }),
+                      h('button', { type: 'button', style: S.btn, onClick: () => setNewOpen((v) => !v) }, '＋ 新建 Issue'),
+                    ) : null,
                   ),
-              repo ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
-                h('span', { style: S.subtle }, 'Issue / PR 线程'),
-                h('span', { style: S.spacer }),
-                h('button', { type: 'button', style: S.btn, onClick: () => setNewOpen((v) => !v) }, '＋ 新建 Issue'),
-              ) : null,
             ),
-            h(ThreadList, { threads, selected, onSelect: selectThread, loading: threadsLoading, error: threadsError }),
+            mode === 'channels'
+              ? h(ChannelList, { channels, selected, onSelect: selectThread, loading: channelsLoading, error: channelsError })
+              : h(ThreadList, { threads, selected, onSelect: selectThread, loading: threadsLoading, error: threadsError }),
           ),
           h('div', { style: S.right },
             sendError ? h('div', { style: S.notice }, '发送失败：' + sendError) : null,
-            newOpen
-              ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
-              : h(ThreadView, { detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote }),
+            mode === 'channels' && newChannelOpen
+              ? h(NewChannelForm, { onDone: onChannelCreated, onCancel: () => setNewChannelOpen(false) })
+              : mode !== 'channels' && newOpen
+                ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
+                : h(ThreadView, { detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote }),
           ),
         ),
       )
