@@ -466,7 +466,7 @@ await t('draftPrompt: a provider-qualified repo keeps its prefix so the Agent\'s
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.equal(c.effects.length, 8)
+  assert.equal(c.effects.length, 10)
   for (const d of c.effects) if (typeof d === 'function') d()
 })
 

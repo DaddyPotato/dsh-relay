@@ -283,8 +283,9 @@ await t('gh_chat_read returns the thread body and comments', async () => {
 await t('gh_chat_reply posts a real comment through the mock API', async () => {
   const r = await tool('gh_chat_reply').execute({ number: '12', body: '来自测试的回复' }, {})
   assert.equal(r.comment.body, '来自测试的回复')
+  assert.equal(r.comment.agent, true)
   assert.equal(r.comment.author, 'tester')
-  assert.deepEqual(mock.state.posts, [{ body: '来自测试的回复' }])
+  assert.deepEqual(mock.state.posts, [{ body: '<!-- dsh-agent -->\n来自测试的回复' }])
 })
 
 await t('gh_chat_reply rejects blank bodies and malformed repo slugs', async () => {

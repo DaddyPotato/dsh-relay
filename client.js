@@ -1026,6 +1026,17 @@ window.__ModuleLoader__.load({
 .ghc-welcome-link:hover { color: var(--ghc-accent); }
 .ghc-welcome-link:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
 
+.ghc-agent-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--ghc-accent) 16%, transparent); color: var(--ghc-accent); padding: 1px 5px; border-radius: 999px; }
+.ghc-activity { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
+.ghc-activity-item { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--ghc-rule); background: var(--ghc-surface); }
+.ghc-activity-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ghc-activity-title { font-size: 12.5px; font-weight: 600; color: var(--ghc-ink); overflow-wrap: anywhere; }
+.ghc-activity-body { max-height: 320px; overflow-y: auto; }
+.ghc-activity-actions { display: flex; align-items: center; gap: 8px; }
+.ghc-activity-link { color: var(--ghc-accent); font-size: 12px; font-weight: 600; text-decoration: none; border-radius: 6px; padding: 3px 4px; }
+.ghc-activity-link:hover { text-decoration: underline; }
+.ghc-activity-link:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -1228,7 +1239,7 @@ window.__ModuleLoader__.load({
       const saveEdit = (c) => {
         if (!repo || busyId || !editDraft.trim()) return
         setBusyId('edit:' + c.id)
-        api('/comment/update', { method: 'POST', body: { repo, id: c.id, body: editDraft, replyTo: c.replyTo } })
+        api('/comment/update', { method: 'POST', body: { repo, id: c.id, body: editDraft, replyTo: c.replyTo, agent: c.agent } })
           .then(() => { setEditingId(null); setEditDraft(''); if (typeof onRefresh === 'function') return onRefresh() })
           .catch((e) => say(String((e && e.message) || e)))
           .then(() => setBusyId(null))
@@ -1312,6 +1323,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ghc-msg-body' },
             grouped ? null : h('div', { className: 'ghc-msg-head' },
               h('span', { className: 'ghc-author' }, '@' + c.author),
+              c.agent ? h('span', { className: 'ghc-agent-badge' }, 'AGENT') : null,
               /\[bot\]$/.test(c.author) ? h('span', { className: 'ghc-bot-badge' }, 'BOT') : null,
               c.createdAt ? h('time', { className: 'ghc-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
             ),
@@ -1897,6 +1909,79 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Review feed: what the Agent replied / which threads it was woken for. */
+    function AgentActivityPanel() {
+      const [entries, setEntries] = useState([])
+      const [loading, setLoading] = useState(true)
+      const [error, setError] = useState('')
+      const [busyId, setBusyId] = useState(null)
+
+      const load = () => api('/agent-activity')
+        .then((d) => { setEntries((d && d.entries) || []); setError('') })
+        .catch((e) => setError(String((e && e.message) || e)))
+        .finally(() => setLoading(false))
+
+      useEffect(() => {
+        let cancelled = false
+        const tick = () => api('/agent-activity')
+          .then((d) => { if (!cancelled) { setEntries((d && d.entries) || []); setError(''); setLoading(false) } })
+          .catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
+        tick()
+        const timer = setInterval(tick, 6000)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [])
+
+      const remove = (e) => {
+        if (!e || busyId) return
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('删除这条 Agent 回复？')) return
+        setBusyId(e.id)
+        const p = Promise.resolve(e.commentId == null ? null : api('/comment/delete', { method: 'POST', body: { repo: e.repo, id: e.commentId } }))
+        p.then(() => api('/agent-activity/forget', { method: 'POST', body: { id: e.id } }))
+          .then(() => setEntries((prev) => prev.filter((x) => x.id !== e.id)))
+          .catch((err) => setError(String((err && err.message) || err)))
+          .finally(() => setBusyId(null))
+      }
+
+      return h('div', { className: 'ghc-root' },
+        h('div', { className: 'ghc-header' },
+          h(ChatIcon, { size: 18 }),
+          h('h2', { className: 'ghc-title' }, 'Agent 动态' + (entries.length ? ' · ' + entries.length : '')),
+          h('span', { className: 'ghc-grow' }),
+          h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', onClick: load, title: '刷新' }, '刷新'),
+        ),
+        error ? h('div', { className: 'ghc-notice' }, error) : null,
+        loading && !entries.length
+          ? h('div', { className: 'ghc-empty' }, '正在读取…')
+          : entries.length === 0
+            ? h('div', { className: 'ghc-empty' }, '还没有 Agent 动态。')
+            : h('div', { className: 'ghc-activity' },
+                entries.map((e) => {
+                  const iso = new Date(e.at).toISOString()
+                  return h('article', { key: e.id, className: 'ghc-activity-item' },
+                    h('div', { className: 'ghc-activity-head' },
+                      e.kind === 'reply'
+                        ? h('span', { className: 'ghc-agent-badge' }, 'AGENT')
+                        : h('span', { className: 'ghc-badge' }, '唤醒'),
+                      h('span', { className: 'ghc-activity-title ghc-grow' },
+                        (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number),
+                      h('time', { className: 'ghc-meta', dateTime: iso, title: when(iso) }, relativeWhen(iso)),
+                    ),
+                    e.kind === 'reply' && e.body
+                      ? h('div', { className: 'ghc-activity-body ghc-body-text ghc-md' }, renderMarkdown(e.body, 'act' + e.id + '-'))
+                      : null,
+                    e.kind === 'reply'
+                      ? h('div', { className: 'ghc-activity-actions' },
+                          e.url ? h('a', { className: 'ghc-activity-link', href: e.url, target: '_blank', rel: 'noreferrer' }, '打开评论') : null,
+                          h('span', { className: 'ghc-grow' }),
+                          e.commentId != null ? h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', disabled: busyId === e.id, onClick: () => remove(e) }, busyId === e.id ? '删除中…' : '删除回复') : null,
+                        )
+                      : null,
+                  )
+                }),
+              ),
+      )
+    }
+
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
       const [repo, setRepo] = useState('')
@@ -2452,6 +2537,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ghc-menu-wrap' },
             h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen ? 'true' : 'false', 'aria-label': '更多', onClick: () => setMenuOpen((v) => !v) }, '⋯'),
             menuOpen ? h('div', { className: 'ghc-menu', role: 'menu' },
+              h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setMenuOpen(false); if (props && typeof props.openActivity === 'function') props.openActivity() } }, 'Agent 动态'),
               h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setMenuOpen(false); if (props && typeof props.openBranches === 'function') props.openBranches() } }, '分支（只读）'),
               h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setMenuOpen(false); if (props && typeof props.openMembers === 'function') props.openMembers() } }, '成员'),
               connected && currentViewer ? h('div', { className: 'ghc-menu-note' }, '以 @' + currentViewer.login + ' 身份') : null,
@@ -2624,6 +2710,8 @@ window.__ModuleLoader__.load({
     const BRANCH_KIND = 'github-branches'
     const MEMBERS_ID = '@local/dsh-github-chat/members'
     const MEMBERS_KIND = 'github-members'
+    const ACTIVITY_ID = '@local/dsh-github-chat/activity'
+    const ACTIVITY_KIND = 'github-agent-activity'
 
     /** Compact button shown in the Session title row; opens the right-sidebar tab. */
     function HeaderOpenButton(props) {
@@ -2679,7 +2767,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
           key: TAB_ID,
-          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND), openMembers: () => ctx.sidebarRight.openTab(MEMBERS_KIND) }),
+          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND), openMembers: () => ctx.sidebarRight.openTab(MEMBERS_KIND), openActivity: () => ctx.sidebarRight.openTab(ACTIVITY_KIND) }),
         }, ChatPanel)))
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: BRANCH_ID,
@@ -2711,6 +2799,21 @@ window.__ModuleLoader__.load({
           name: 'sidebar.right.pane.tab',
           key: MEMBERS_ID,
         }, MembersPanel)))
+        ctx.effect(() => ctx.sidebarRightTabs.register({
+          id: ACTIVITY_ID,
+          kind: ACTIVITY_KIND,
+          title: () => 'Agent 动态',
+          guide: [{
+            id: ACTIVITY_KIND,
+            order: 53,
+            title: () => 'Agent 动态',
+            description: () => '审阅 Agent 代你回复了哪些消息、处理了哪些线程',
+          }],
+        }))
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: ACTIVITY_ID,
+        }, AgentActivityPanel)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'github-chat-open',
