@@ -933,6 +933,7 @@ window.__ModuleLoader__.load({
 .ghc-mentions { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 2px 4px; }
 .ghc-mention-item { appearance: none; border: 0; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11px; font-weight: 600; padding: 3px 8px; cursor: pointer; }
 .ghc-mention-item:hover { background: var(--ghc-tint-strong); }
+.ghc-mention-agent { box-shadow: inset 0 0 0 1px var(--ghc-accent); }
 .ghc-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--ghc-accent); background: var(--ghc-tint); border-radius: 999px; padding: 3px 10px; }
 /* Touch devices have no hover: the bar rests open in flow beneath the body,
    so it never covers text and can wrap at narrow widths. */
@@ -1285,6 +1286,11 @@ window.__ModuleLoader__.load({
         setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + login + ' '))
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
       }
+      const addAgentMention = () => {
+        if (!viewerLogin) return
+        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + viewerLogin + ' /agent '))
+        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+      }
 
       // Group flat comments into Slack-like threads using replyTo (hidden marker).
       const byId = new Map(detail.comments.map((c) => [c.id, c]))
@@ -1495,6 +1501,9 @@ window.__ModuleLoader__.load({
               mentionCandidates.map((login) => h('button', {
                 key: login, type: 'button', className: 'ghc-mention-item', onClick: () => addMention(login),
               }, '@' + login)),
+              viewerLogin ? h('button', {
+                key: '__agent__', type: 'button', className: 'ghc-mention-item ghc-mention-agent', onClick: addAgentMention,
+              }, '我的 Agent') : null,
             ) : null,
             h('div', { className: 'ghc-composer-toolbar' },
               h('div', { className: 'ghc-composer-tools' },

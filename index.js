@@ -28,6 +28,7 @@ import { ChatService, MAX_COMMENT_CHARS } from './lib/chat-service.js'
 import { SessionRegistry } from './lib/sessions.js'
 import { Inbox, formatEntry } from './lib/inbox.js'
 import { AgentActivity } from './lib/agent-activity.js'
+import { mentionRoute } from './lib/mentions.js'
 import { createApiHandler } from './lib/http-api.js'
 import { detectRepoRef } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
@@ -191,7 +192,24 @@ export function apply(ctx, config) {
   }
 
   /** One new GitHub notification, after the watcher's dedupe. */
-  const onEvent = (ev) => {
+  const onEvent = async (ev) => {
+    // Plain @me mentions are for the human; only @me /agent reaches the Agent.
+    if (ev.reason === 'mention' && ev.repo && ev.number != null) {
+      const viewerLogin = state.viewer?.login || state.viewers?.github?.login || ''
+      try {
+        const { thread, comments } = await state.service.getThread({ repo: ev.repo, number: ev.number })
+        const latest = comments.length ? comments[comments.length - 1] : null
+        const text = latest ? latest.body : (thread?.body || '')
+        const route = mentionRoute(text, viewerLogin)
+        if (route !== 'agent') {
+          log('github-chat: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `${ev.repo}#${ev.number}`)
+          return
+        }
+      } catch (err) {
+        warn('github-chat: mention routing failed; not delivering to the Agent', String(err?.message ?? err))
+        return
+      }
+    }
     if (config.inbound === 'steer') {
       const sid = registry.defaultSessionId()
       if (!sid) {
