@@ -22,6 +22,12 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
 - **Project association** — opening the tab in a Session asks the Host for that
   Session's working directory, resolves its GitHub git remote (origin first), and
   preselects that repo. `repos` is just the default list, not an allow-list.
+  The sidebar's **repo status strip** states which one you are in and where it
+  came from: following the project (solid dot, `当前项目`) and the configured
+  default (`默认`) are anchors at full weight; a manual switch is quiet (hollow
+  dot, muted name, `已切换`) with a one-step `← 回到当前项目` when the Session
+  has a project repo. A manual pick sticks until you go back or switch Session.
+  The branches and members tabs read the same state.
 - **Near-real-time** — while the panel has a thread open, the Host's shared
   WatchHub polls just that thread (default 2 s) with ETag conditional GETs (304s
   are free against quota) and pushes an SSE `thread` event when it changes; the
