@@ -1661,9 +1661,17 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       if (!detail) return h('div', { className: 'rl-main' }, backButton, h('div', { className: 'rl-empty' }, '选择一个频道'))
       const t = detail.thread
       const mentionMatch = /(?:^|\s)@([A-Za-z0-9_.-]*)$/.exec(draft || '')
-      const people = Array.from(new Set([viewerLogin, t.author, ...detail.comments.map((c) => c.author)])).filter(Boolean)
+      const collaboratorLogins = (Array.isArray(members) ? members : [])
+        .map((m) => (m && typeof m === 'object' ? m.login : m))
+        .filter(Boolean)
+      const people = Array.from(new Set([
+        viewerLogin,
+        t.author,
+        ...detail.comments.map((c) => c.author),
+        ...collaboratorLogins,
+      ])).filter(Boolean)
       const mentionCandidates = mentionMatch
-        ? people.filter((a) => a.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 8)
+        ? people.filter((a) => a.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 10)
         : []
       const addMention = (login) => {
         setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + login + ' '))
