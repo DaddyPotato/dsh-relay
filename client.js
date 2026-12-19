@@ -163,6 +163,16 @@ window.__ModuleLoader__.load({
       return AVATAR_TONES[h % AVATAR_TONES.length]
     }
 
+    function SendIcon({ size }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+      },
+        h('path', { d: 'M22 2 11 13' }),
+        h('path', { d: 'M22 2 15 22l-4-9-9-4Z' }),
+      )
+    }
+
     function ChatIcon({ size }) {
       const s = size || 18
       return h('svg', {
@@ -479,6 +489,28 @@ window.__ModuleLoader__.load({
 .ghc-branch-msg { font-size: 12px; }
 .ghc-header-action { border-radius: 999px; }
 
+/* ---- Slack-like composer ---- */
+.ghc-composer { padding: 10px 20px 12px; gap: 6px; border-top: 1px solid var(--ghc-rule); background: var(--ghc-bg); }
+.ghc-composer-box { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 6px 10px; border: 1px solid var(--ghc-rule-strong); border-radius: 14px; background: var(--ghc-surface); transition: border-color 140ms ease-out, box-shadow 140ms ease-out; }
+.ghc-composer-box:focus-within { border-color: var(--ghc-accent); box-shadow: 0 0 0 3px var(--ghc-tint); }
+.ghc-composer .ghc-textarea { width: 100%; min-height: 44px; max-height: 200px; height: 44px; resize: none; padding: 4px 2px; border: 0; border-radius: 0; background: transparent; color: var(--ghc-ink); font-size: 13px; line-height: 1.5; outline: none; box-shadow: none; }
+.ghc-composer .ghc-textarea:focus-visible { outline: none; background: transparent; }
+.ghc-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; }
+.ghc-composer-tools { display: inline-flex; align-items: center; gap: 2px; }
+.ghc-tool { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ghc-muted); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
+.ghc-tool:hover { background: var(--ghc-hover); color: var(--ghc-ink); }
+.ghc-tool:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.ghc-tool-b { font-weight: 800; }
+.ghc-tool-i { font-style: italic; font-weight: 600; }
+.ghc-tool-code { font-size: 10px; font-weight: 600; letter-spacing: -0.04em; }
+.ghc-composer-actions { display: inline-flex; align-items: center; gap: 8px; }
+.ghc-send { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--ghc-accent); color: #fff; cursor: pointer; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.3); transition: background-color 120ms ease-out, opacity 120ms ease-out; }
+.ghc-send:hover:not(:disabled) { background: var(--ghc-accent-hover); }
+.ghc-send:active:not(:disabled) { transform: translateY(1px); }
+.ghc-send:disabled { opacity: 0.3; background: var(--ghc-muted); box-shadow: none; cursor: not-allowed; }
+.ghc-send:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
+.ghc-composer-foot { padding: 0 4px; color: var(--ghc-muted); font-size: 10.5px; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -561,6 +593,7 @@ window.__ModuleLoader__.load({
 
     function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, extraActions, onBack }) {
       const scrollRef = useRef(null)
+      const draftRef = useRef(null)
       const messageCount = detail ? detail.comments.length : 0
       useEffect(() => {
         const el = scrollRef.current
@@ -568,6 +601,23 @@ window.__ModuleLoader__.load({
         if (typeof el.scrollTo === 'function') el.scrollTo(0, el.scrollHeight)
         else el.scrollTop = el.scrollHeight
       }, [messageCount])
+      // Grow the composer textarea like Slack's.
+      useEffect(() => {
+        const el = draftRef.current
+        if (!el || !el.style) return
+        el.style.height = 'auto'
+        el.style.height = Math.min(200, Math.max(44, el.scrollHeight || 44)) + 'px'
+      }, [draft])
+      const wrapSelection = (marker) => {
+        const el = draftRef.current
+        const value = draft || ''
+        const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : value.length
+        const end = el && typeof el.selectionEnd === 'number' ? Math.max(start, el.selectionEnd) : value.length
+        const picked = value.slice(start, end) || '文本'
+        const next = value.slice(0, start) + marker + picked + marker + value.slice(end)
+        if (typeof setDraft === 'function') setDraft(next)
+        if (el && typeof el.focus === 'function') el.focus()
+      }
       const backButton = onBack ? h('button', { type: 'button', className: 'ghc-back', onClick: onBack }, '← 返回') : null
       if (loading && !detail) return h('div', { className: 'ghc-main' }, backButton, h(SkeletonList))
       if (error) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty ghc-error' }, error))
@@ -613,21 +663,28 @@ window.__ModuleLoader__.load({
           }),
         ),
         h('div', { className: 'ghc-composer' },
-          h('div', { className: 'ghc-composer-head' },
-            h('span', { className: 'ghc-label' }, '写评论'),
-            h('span', { className: 'ghc-composer-hint' }, '⌘ / Ctrl + Enter'),
+          h('div', { className: 'ghc-composer-box' },
+            h('textarea', {
+              ref: draftRef, rows: 1,
+              className: 'ghc-textarea', value: draft, placeholder: '发消息到 ' + t.title, 'aria-label': '写评论',
+              onChange: (e) => setDraft(e.target.value),
+              onKeyDown: (e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onSend() }
+              },
+            }),
+            h('div', { className: 'ghc-composer-toolbar' },
+              h('div', { className: 'ghc-composer-tools' },
+                h('button', { type: 'button', className: 'ghc-tool', title: '加粗', 'aria-label': '加粗', onClick: () => wrapSelection('**') }, h('span', { className: 'ghc-tool-b' }, 'B')),
+                h('button', { type: 'button', className: 'ghc-tool', title: '斜体', 'aria-label': '斜体', onClick: () => wrapSelection('*') }, h('span', { className: 'ghc-tool-i' }, 'I')),
+                h('button', { type: 'button', className: 'ghc-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h('span', { className: 'ghc-tool-code' }, '</>')),
+              ),
+              h('div', { className: 'ghc-composer-actions' },
+                sending ? h('span', { className: 'ghc-meta' }, '发送中…') : null,
+                h('button', { type: 'button', className: 'ghc-send', disabled: sending || !draft.trim(), onClick: onSend, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
+              ),
+            ),
           ),
-          h('textarea', {
-            className: 'ghc-textarea', value: draft, placeholder: '写评论…', 'aria-label': '写评论',
-            onChange: (e) => setDraft(e.target.value),
-            onKeyDown: (e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onSend() }
-            },
-          }),
-          h('div', { className: 'ghc-composer-row' },
-            sending ? h('span', { className: 'ghc-meta' }, '发送中…') : null,
-            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: sending || !draft.trim(), onClick: onSend }, '发送'),
-          ),
+          h('div', { className: 'ghc-composer-foot' }, 'Enter 换行 · ⌘/Ctrl + Enter 发送 · 支持 Markdown'),
         ),
       )
     }
