@@ -272,6 +272,32 @@ await t('relativeWhen: empty and garbage input render as empty, never "Invalid D
 
 // ---- day dividers (pure) ---------------------------------------------------
 
+// ---- user card (pure) ---------------------------------------------------------
+
+await t('userCardFacts: counts a member\'s messages in the current thread and resolves their profile', () => {
+  const comments = [
+    { author: 'whbpt', body: 'a' }, { author: 'alice', body: 'b' }, { author: 'whbpt', body: 'c' },
+  ]
+  const members = [{ login: 'whbpt', name: 'Wen', avatarUrl: 'https://a/x.png', url: 'https://github.com/whbpt' }]
+  const f = mod.userCardFacts('whbpt', comments, members)
+  assert.equal(f.login, 'whbpt')
+  assert.equal(f.displayName, 'Wen')
+  assert.equal(f.avatarUrl, 'https://a/x.png')
+  assert.equal(f.profileUrl, 'https://github.com/whbpt')
+  assert.equal(f.messageCount, 2)
+})
+await t('userCardFacts: a non-collaborator still gets a profile URL from the provider base, never an avatar', () => {
+  const f = mod.userCardFacts('bob', [{ author: 'bob' }], [], 'https://gitee.com')
+  assert.equal(f.avatarUrl, '')
+  assert.equal(f.displayName, 'bob')
+  assert.equal(f.profileUrl, 'https://gitee.com/bob')
+  assert.equal(f.messageCount, 1)
+})
+await t('userCardFacts: an empty or missing login yields null so no card is shown', () => {
+  assert.equal(mod.userCardFacts('', [], []), null)
+  assert.equal(mod.userCardFacts(null, [], []), null)
+})
+
 // ---- thread actions (pure) --------------------------------------------------
 
 await t('threadActions: a channel gets edit/pin/subscribe and NO archive — closing an issue is not a channel op', () => {

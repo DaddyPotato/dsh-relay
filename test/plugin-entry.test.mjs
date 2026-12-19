@@ -223,6 +223,8 @@ await t('module metadata + Config defaults', () => {
   assert.equal(c.chatRepo, '')
   assert.equal(c.channelLabel, 'channel')
   assert.equal(c.memoryFile, '')
+  assert.equal(c.mem0Url, '')
+  assert.equal(c.mem0Model, 'gpt-4o-mini')
 })
 
 const mock = await startMockGitHub()
@@ -466,6 +468,13 @@ await t('wake messages carry the local memory digest plus the update-memory inst
   assert.match(text, /用中文回复/)
   assert.match(text, /gh_memory_write/)
   assert.match(text, /status \/ open_questions \/ next_steps/)
+})
+
+await t('GET /mem0 reports disabled when mem0Url is not configured', async () => {
+  const r = await getJson('/mem0?repo=acme/pair-mesh')
+  assert.equal(r.status, 200)
+  assert.equal(r.body.enabled, false)
+  assert.deepEqual(r.body.memories, [])
 })
 
 await t('HTTP memory routes read, write, restore and reject bad input', async () => {
