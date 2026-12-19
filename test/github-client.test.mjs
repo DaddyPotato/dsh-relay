@@ -152,7 +152,7 @@ await t('getThread, listComments and postComment hit the right endpoints', async
   const cs = await client.listComments('acme/pair-mesh', 12)
   assert.equal(cs.length, 1)
   assert.equal(cs[0].author, 'xiaoli')
-  assert.match(calls[1].url, /\/repos\/acme\/pair-mesh\/issues\/12\/comments\?per_page=100&sort=created&direction=desc/)
+  assert.match(calls[1].url, /\/repos\/acme\/pair-mesh\/issues\/12\/comments\?per_page=100&page=1/)
 
   const posted = await client.postComment('acme/pair-mesh', 12, 'a reply')
   assert.equal(posted.id, 900)
