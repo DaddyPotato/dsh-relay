@@ -272,6 +272,23 @@ await t('relativeWhen: empty and garbage input render as empty, never "Invalid D
 
 // ---- day dividers (pure) ---------------------------------------------------
 
+// ---- reply banner (pure) ---------------------------------------------------
+
+await t('replyBannerLabel: names the author AND the message being answered, not the author alone', () => {
+  assert.equal(mod.replyBannerLabel({ author: 'octocat', body: 'i2' }), 'octocat：i2')
+})
+await t('replyBannerLabel: collapses whitespace and clips long bodies to one line', () => {
+  assert.equal(mod.replyBannerLabel({ author: 'a', body: '  first\n  second   line  ' }), 'a：first second line')
+  const long = 'x'.repeat(200)
+  const label = mod.replyBannerLabel({ author: 'a', body: long })
+  assert.ok(label.length < 100, 'clipped: ' + label.length)
+  assert.ok(label.endsWith('…'))
+})
+await t('replyBannerLabel: an empty body still names the author', () => {
+  assert.equal(mod.replyBannerLabel({ author: 'a', body: '' }), '回复 a')
+  assert.equal(mod.replyBannerLabel({ author: 'a' }), '回复 a')
+})
+
 await t('dayDividers: a pill sits before the first root of each new day, but never before the very first root', () => {
   const now = Date.parse('2026-12-19T21:30:00+08:00')
   const roots = [

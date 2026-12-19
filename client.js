@@ -346,6 +346,27 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function PinIcon({ size = 15 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+      },
+        h('path', { d: 'M12 17v5' }),
+        h('path', { d: 'M9 10.76V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v5.76a4 4 0 0 0 1.47 3.11l.53.38V16H5v-1.75l.53-.38A4 4 0 0 0 9 10.76Z' }),
+      )
+    }
+
+    function ArchiveIcon({ size = 15 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+      },
+        h('rect', { x: 3, y: 4, width: 18, height: 4, rx: 1 }),
+        h('path', { d: 'M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8' }),
+        h('path', { d: 'M10 12h4' }),
+      )
+    }
+
     function ChatIcon({ size }) {
       const s = size || 18
       return h('svg', {
@@ -465,6 +486,20 @@ window.__ModuleLoader__.load({
      * with the year only when it differs from now. Roots with an unusable
      * date are skipped (no pill) rather than crashing the timeline.
      */
+    /**
+     * Text for the composer's reply banner. A channel has many messages per
+     * author, so the author alone does not say what is being answered — show
+     * the message itself (one line, clipped), like Slack quotes the parent.
+     */
+    function replyBannerLabel(target) {
+      const author = String((target && target.author) || '').trim()
+      const body = String((target && target.body) || '').replace(/\s+/g, ' ').trim()
+      if (!body) return author ? '回复 ' + author : '回复'
+      const MAX = 80
+      const clipped = body.length > MAX ? body.slice(0, MAX - 1).trimEnd() + '…' : body
+      return (author ? author + '：' : '') + clipped
+    }
+
     /**
      * Day separators between root messages. Like Slack, a pill only marks a
      * transition: never before the first message, and never between two
@@ -914,7 +949,10 @@ window.__ModuleLoader__.load({
 .ghc-thread-replies .ghc-author { font-size: 12px; }
 .ghc-thread-replies .ghc-msg-actions { top: -10px; right: 0; }
 .ghc-reply-banner { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11.5px; font-weight: 600; }
-.ghc-reply-banner .ghc-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; }
+.ghc-reply-banner { max-width: 100%; color: var(--ghc-ink); font-weight: 500; }
+.ghc-reply-banner > svg { flex: 0 0 auto; color: var(--ghc-accent); }
+.ghc-reply-banner-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghc-reply-banner .ghc-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; flex: 0 0 auto; }
 .ghc-reply-banner .ghc-msg-act:hover { background: var(--ghc-bg); color: var(--ghc-accent); }
 
 /* ---- day dividers (Slack-style floating pill) ---- */
@@ -969,6 +1007,15 @@ window.__ModuleLoader__.load({
 .ghc-show-closed { align-self: flex-start; margin: 4px 10px 0; appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font-size: 11px; font-weight: 600; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
 .ghc-show-closed:hover { color: var(--ghc-accent); background: var(--ghc-tint); }
 .ghc-show-closed:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+
+.ghc-item-title { display: flex; align-items: center; gap: 4px; }
+.ghc-item-title > .ghc-grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghc-row-act { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--ghc-muted); cursor: pointer; opacity: 0; transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out; }
+.ghc-item:hover .ghc-row-act, .ghc-item:focus-within .ghc-row-act { opacity: 1; }
+.ghc-row-act:hover { background: var(--ghc-bg); color: var(--ghc-accent); }
+.ghc-row-act.is-on { color: var(--ghc-accent); }
+.ghc-row-act:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+@media (hover: none) { .ghc-row-act { opacity: 1; } }
 
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
@@ -1280,7 +1327,7 @@ window.__ModuleLoader__.load({
               }, h(SmilePlusIcon)) : null,
               h('button', { type: 'button', className: 'ghc-msg-act ghc-msg-act-reply', onClick: () => {
                 const rid = rootIdOf.get(c.id) || c.id
-                setReplyTarget({ id: rid, author: c.author })
+                setReplyTarget({ id: rid, author: c.author, body: String(c.body || '') })
                 if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
               } }, h(ReplyIcon), h('span', null, '回复')),
               h('span', { className: 'ghc-msg-actions-sep', 'aria-hidden': 'true' }),
@@ -1408,8 +1455,9 @@ window.__ModuleLoader__.load({
           ]),
         ),
         h('div', { className: 'ghc-composer' },
-          replyTarget ? h('div', { className: 'ghc-reply-banner' },
-            h('span', null, '回复 @' + replyTarget.author),
+          replyTarget ? h('div', { className: 'ghc-reply-banner', title: replyTarget.body },
+            h(ReplyIcon),
+            h('span', { className: 'ghc-reply-banner-text' }, replyBannerLabel(replyTarget)),
             h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => setReplyTarget(null) }, '取消'),
           ) : null,
           flash ? h('div', { className: 'ghc-composer-flash' }, flash) : null,
@@ -1499,7 +1547,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Slack-style channel list: each row is a channel issue in the chat repo. */
-    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub }) {
+    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onArchive, onPin }) {
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'ghc-empty ghc-error' }, error)
       if (!channels.length) return h('div', { className: 'ghc-empty' }, '还没有频道')
@@ -1530,6 +1578,23 @@ window.__ModuleLoader__.load({
               onClick: (e) => { e.stopPropagation(); onToggleSub(c) },
               onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onToggleSub(c) } },
             }, c.subscribed ? '★' : '☆') : null,
+            onPin ? h('span', {
+              role: 'button', tabIndex: 0,
+              className: 'ghc-row-act' + (c.pinned ? ' is-on' : ''),
+              title: c.pinned ? '取消置顶' : '置顶',
+              'aria-label': (c.pinned ? '取消置顶 ' : '置顶 ') + c.title,
+              'aria-pressed': c.pinned ? 'true' : 'false',
+              onClick: (e) => { e.stopPropagation(); onPin(c) },
+              onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onPin(c) } },
+            }, h(PinIcon)) : null,
+            onArchive ? h('span', {
+              role: 'button', tabIndex: 0,
+              className: 'ghc-row-act',
+              title: (c.state === 'closed' || c.state === 'rejected') ? '重新打开频道' : '归档频道',
+              'aria-label': ((c.state === 'closed' || c.state === 'rejected') ? '重新打开频道 ' : '归档频道 ') + c.title,
+              onClick: (e) => { e.stopPropagation(); onArchive(c) },
+              onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onArchive(c) } },
+            }, h(ArchiveIcon)) : null,
           ),
         )),
       )
@@ -2154,6 +2219,17 @@ window.__ModuleLoader__.load({
           .catch((e) => setSendError(String((e && e.message) || e)))
       }
 
+      const toggleChannelArchived = (c) => {
+        const archived = c.state === 'closed' || c.state === 'rejected'
+        api('/channel/update', { method: 'POST', body: { repo, number: c.number, state: archived ? 'open' : 'closed' } })
+          .then(() => api('/channels?repo=' + encodeURIComponent(repo)))
+          .then((d) => setChannels(d.channels || []))
+          .then(() => {
+            if (selected === c.number) return api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + c.number).then((d) => setDetail(d))
+          })
+          .catch((e) => setSendError(String((e && e.message) || e)))
+      }
+
       const changeIssueState = (state) => {
         if (!detail) return
         api('/issue/state', { method: 'POST', body: { repo, number: detail.number, state } })
@@ -2347,7 +2423,7 @@ window.__ModuleLoader__.load({
                       h('h3', { className: 'ghc-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
                       h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
                     ),
-                    h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError }),
+                    h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError, onArchive: toggleChannelArchived, onPin: (c) => togglePin(channelKey(c.number)) }),
                     closedChannelCount ? h('button', { type: 'button', className: 'ghc-show-closed', onClick: () => setShowClosedChannels((v) => !v) }, showClosedChannels ? '隐藏已归档' : '已归档 · ' + closedChannelCount) : null,
                   ),
                   h('section', { className: 'ghc-section' },
@@ -2502,6 +2578,7 @@ window.__ModuleLoader__.load({
       repoStatus,
       repoStore,
       togglePinned,
+      replyBannerLabel,
       // Exported for the visual harness (docs/preview) so the real component
       // renders against the real stylesheet. Not part of the plugin surface.
       CSS,
