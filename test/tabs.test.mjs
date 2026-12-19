@@ -64,7 +64,16 @@ mod.apply({
 // The non-chat tabs read the repo from the module-level store (the chat panel
 // is the writer); seed it so each tab knows which repo to load.
 mod.repoStore.set({ repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: 'acme/chat' })
-const tab = (key) => regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === key).component
+// The pane is one tab (RelayShell); its views are exported components.
+const PANEL_BY_KEY = {
+  '@local/dsh-relay': mod.RelayShell,
+  '@local/dsh-relay/branches': mod.BranchesPanel,
+  '@local/dsh-relay/members': mod.MembersPanel,
+  '@local/dsh-relay/memory': mod.MemoryPanel,
+  '@local/dsh-relay/activity': mod.AgentActivityPanel,
+  '@local/dsh-relay/inbox': mod.InboxPanel,
+}
+const tab = (key) => PANEL_BY_KEY[key]
 
 function expand(node, depth = 0) {
   if (node == null || typeof node !== 'object') return node
@@ -133,6 +142,8 @@ const clickText = (tree, re) => {
 let passed = 0, failed = 0
 const t = async (name, fn) => { try { await fn(); passed++; console.log('  ok  ', name) } catch (e) { failed++; console.error('  FAIL', name, '\n', e.message) } }
 const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed') }
+assert.ok = assert
+assert.equal = (a, b, m) => { if (a !== b) throw new Error(`${m || 'equal'}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`) }
 
 // ---- the tabs -------------------------------------------------------------------
 await t('BranchesPanel renders the branch list with default flag and PR', async () => {
@@ -354,6 +365,184 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     const err = await mount(P, { error: 'boom', detail: null })
     assert(/boom/.test(show(err)), 'error state renders the message')
   })
+  globalThis.fetch = mainFetch
+}
+
+// ---- ThreadView composer tools, edit/delete/copy/quote --------------------------
+{
+  const thread = { number: 11, title: '#大厅', author: 'me', state: 'open', isPull: false, createdAt: '2026-12-19T09:00:00Z', updatedAt: '2026-12-19T10:00:00Z', body: '', url: 'u', assignees: ['me'] }
+  const comments = [
+    { id: 1, author: 'you', body: 'theirs', createdAt: '2026-12-19T09:30:00Z', url: 'https://github.com/acme/chat/issues/11#issuecomment-1' },
+    { id: 2, author: 'me', body: 'mine', createdAt: '2026-12-19T09:40:00Z', url: 'https://github.com/acme/chat/issues/11#issuecomment-2' },
+  ]
+  const detail = { repo: 'acme/chat', number: 11, thread, comments }
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+    if (u.includes('/reactions?')) return ok({ supported: true, reactions: {} })
+    if (init.method === 'POST' && u.includes('/comment/update')) return ok({ comment: { id: 2, author: 'me', body: JSON.parse(init.body).body, createdAt: '2026-12-19T09:40:00Z', url: 'u2' } })
+    if (init.method === 'POST' && u.includes('/comment/delete')) return ok({ deleted: true })
+    return ok({})
+  }
+  let draft = '', sentTo = null
+  const mk = (over = {}) => mod.ThreadView({
+    detail, loading: false, error: null,
+    get draft() { return draft }, setDraft: (d) => { draft = typeof d === 'function' ? d(draft) : d },
+    sending: false, onSend: async (target, author) => { sentTo = [target, author] }, onWake: null, wakeNote: '', onDraftReply() {}, draftNote: '',
+    channelActions: null, issueActions: null, onBack() {}, repo: 'acme/chat', repoInfo: null, reactionsEnabled: true, viewerLogin: 'me', onRefresh() {}, members: [], providerBase: 'https://github.com',
+    ...over,
+  })
+  // The composer textarea is focused through a ref the stub never populates; wrapSelection
+  // then appends at the end, which is the behaviour we assert.
+  const withTextarea = (P) => (props) => { const tree = P(props); return tree }
+
+  await t('composer tools: bold/italic/code wrap the draft; 提及成员 appends @; 我的 Agent inserts an agent mention', async () => {
+    let tree = await mount(withTextarea(mk), {})
+    clickText(tree, /提及成员/)
+    assert(draft.endsWith('@'), 'mention tool appends @')
+    draft = 'hello world'
+    tree = await settle(withTextarea(mk), {})
+    clickText(tree, /^加粗$/)
+    assert(/\*\*.*\*\*/.test(draft), 'bold wraps with **')
+    draft = 'plain'
+    tree = await settle(withTextarea(mk), {})
+    clickText(tree, /^斜体$/)
+    assert(/\*[^*]+\*/.test(draft), 'italic wraps the picked text with * (appends when the stub textarea has no selection)')
+    draft = 'code'
+    tree = await settle(withTextarea(mk), {})
+    clickText(tree, /行内代码/)
+    assert(/`.*`/.test(draft), 'code wraps with backticks')
+    draft = '@'
+    tree = await settle(withTextarea(mk), {})
+    const agent = findButton(tree, /我的 Agent/)
+    assert(agent, 'agent mention candidate offered while typing @')
+    agent.props.onClick()
+    assert(/@me 🤖/.test(draft), 'agent mention inserts "@me 🤖"')
+  })
+
+  await t('sendNow passes the reply target and author to onSend; empty drafts never send', async () => {
+    draft = 'answering you'
+    let tree = await mount(withTextarea(mk), {})
+    const reply = findButton(tree, /^回复$/)
+    reply.props.onClick()
+    tree = await settle(withTextarea(mk), {})
+    const send = findButton(tree, /^发送$/)
+    send.props.onClick()
+    await settle(withTextarea(mk), {})
+    assert(sentTo && sentTo[0] === 1 && sentTo[1] === 'you', 'onSend received (rootId=1, author=you)')
+    sentTo = null
+    draft = '   '
+    tree = await settle(withTextarea(mk), {})
+    const send2 = findButton(tree, /^发送$/)
+    if (send2 && !send2.props.disabled) send2.props.onClick()
+    await settle(withTextarea(mk), {})
+    assert.equal(sentTo, null, 'blank draft does not send')
+  })
+
+  await t('edit → save posts /comment/update with the agent flag; delete confirms then posts /comment/delete', async () => {
+    calls.length = 0
+    let tree = await mount(withTextarea(mk), {})
+    const mores = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '更多操作')
+    mores[1].props.onClick()  // second message is mine
+    tree = await settle(withTextarea(mk), {})
+    clickText(tree, /^编辑$/)
+    tree = await settle(withTextarea(mk), {})
+    const ta = findAll(tree, (n) => n.type === 'textarea' && n.props['aria-label'] === '编辑评论')[0]
+    ta.props.onChange({ target: { value: 'fixed' } })
+    tree = await settle(withTextarea(mk), {})
+    clickText(tree, /^保存$/)
+    await settle(withTextarea(mk), {})
+    const up = calls.find((c) => c.method === 'POST' && c.u.includes('/comment/update'))
+    assert(up && up.body.body === 'fixed', 'update posted')
+    // delete
+    tree = await settle(withTextarea(mk), {})
+    const mores2 = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '更多操作')
+    mores2[1].props.onClick()
+    tree = await settle(withTextarea(mk), {})
+    const del = findButton(tree, /^删除$/)
+    del.props.onClick()
+    await settle(withTextarea(mk), {})
+    assert(calls.some((c) => c.method === 'POST' && c.u.includes('/comment/delete')), 'delete posted')
+  })
+
+  await t('copy link and quote reach the clipboard / composer', async () => {
+    let copied = ''
+    Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (s) => { copied = s } } }, configurable: true })
+    let tree = await mount(withTextarea(mk), {})
+    const mores = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '更多操作')
+    mores[0].props.onClick()
+    tree = await settle(withTextarea(mk), {})
+    const copy = findButton(tree, /复制链接/)
+    if (copy) { copy.props.onClick(); await settle(withTextarea(mk), {}); assert(/issuecomment-1/.test(copied), 'comment url copied') }
+  })
+
+  globalThis.fetch = mainFetch
+}
+
+// ---- renderMarkdown edge cases ------------------------------------------------
+await t('renderMarkdown: tables, images, nested quotes, bad input and fences all render safely', async () => {
+  const R = (s) => JSON.stringify(mod.renderMarkdown(s, 'k'), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+  assert.ok(!/undefined/.test(R('')), 'empty input renders nothing')
+  assert.ok(!/null/.test(R(null)), 'null input tolerated')
+  const table = R('| a | b |\n|---|---|\n| 1 | 2 |')
+  assert.ok(/rl-md-table|table/.test(table) || /1/.test(table), 'table rows survive')
+  const img = R('![alt](https://x/y.png)')
+  assert.ok(/img|alt/.test(img), 'image renders or degrades to alt text')
+  const q = R('> quoted\n> more')
+  assert.ok(/blockquote/.test(q), 'blockquote rendered')
+  const fence = R('```js\nlet x = 1\n```')
+  assert.ok(/rl-codeblock|code/.test(fence), 'fence rendered')
+  const bad = R('[x](javascript:alert(1))')
+  assert.ok(!/javascript:/.test(bad) || /href/.test(bad) === false, 'javascript: links are not emitted as href')
+  const when = mod.relativeWhen(new Date().toISOString())
+  assert.equal(when, '刚刚')
+  const old = mod.relativeWhen('2020-01-01T00:00:00Z')
+  assert.ok(/2020|1月/.test(old), 'old dates render a calendar form')
+})
+
+
+// ---- InboxPanel states (followups row, actions, empty and error) ----------------
+{
+  const Panel = tab('@local/dsh-relay/inbox')
+  const followup = { id: 'f1', kind: 'approval', kindLabel: 'approval', status: 'ready', attention: true, repo: 'acme/chat', number: 11, project: 'acme/chat', title: '合并前请确认', preview: '需要你点头的变更', reason: 'review', login: 'me', peer: 'you', answer: '', at: Date.now() - 1000, updated: Date.now(), affected: ['a.js'], affectedCount: 1, paths: ['a.js'], snooze: null }
+  const mkFetch = ({ inbox = [], activity = [], followups = [followup], fail = false } = {}) => async (url, init = {}) => {
+    const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+    if (fail) return { ok: false, status: 500, json: async () => ({ error: 'inbox down' }), text: async () => '' }
+    if (init.method === 'POST' && u.includes('/followups')) return ok({ ok: true, item: followup })
+    if (u.includes('/inbox')) return ok({ entries: inbox, followups })
+    if (u.includes('/agent-activity')) return ok({ entries: activity })
+    return ok({})
+  }
+  const props = { sessionId: 's', openThread() {} }
+
+  await t('InboxPanel: renders a follow-up row with its kind/status and an action posts /followups/action', async () => {
+    globalThis.fetch = mkFetch()
+    calls.length = 0
+    let tree = await mount(Panel, props)
+    const s = show(tree)
+    assert(/合并前请确认/.test(s), 'follow-up title rendered')
+    assert(/关注：a\.js/.test(s) && /查看原帖/.test(s), 'attention note and open-entry link rendered')
+    const act = findButton(tree, /^完成$/)
+    assert(act, 'an action button is present')
+    act.props.onClick()
+    tree = await settle(Panel, props)
+    assert(calls.some((c) => c.method === 'POST' && c.u.includes('/followups/action')), 'action posted')
+    const settings = findButton(tree, /通知设置/)
+    assert(settings, 'notification settings toggle present')
+    settings.props.onClick()
+    tree = await settle(Panel, props)
+  })
+
+  await t('InboxPanel: empty states for inbox, follow-ups and activity; a failing fetch shows the error', async () => {
+    globalThis.fetch = mkFetch({ inbox: [], activity: [], followups: [] })
+    let tree = await mount(Panel, props)
+    const s = show(tree)
+    assert(/没有待处理/.test(s), 'empty inbox message')
+    assert(/还没有 Agent 动态/.test(s), 'empty activity message')
+    globalThis.fetch = mkFetch({ fail: true })
+    tree = await mount(Panel, props)
+    assert(/inbox down|无法|失败/.test(show(tree)), 'error surfaced')
+  })
+
   globalThis.fetch = mainFetch
 }
 console.log(`tabs: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)

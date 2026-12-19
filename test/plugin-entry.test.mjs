@@ -15,7 +15,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { apply, Config, inject, name, pickMemoryPath, resolveSecret } from '../index.js'
+import { apply, Config, inject, name, pickMemoryPath, resolveSecret, reasonLabel } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let passed = 0
@@ -66,6 +66,10 @@ async function startMockGitHub() {
     const p = u.pathname
 
     if (req.method === 'GET' && p === '/user') return send(200, { id: 123, login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
+    if (req.method === 'GET' && p === '/user/repos') return send(200, [
+      { full_name: 'tester/hot', private: true, pushed_at: '2026-12-19T10:00:00Z', description: 'recent', html_url: 'https://github.com/tester/hot' },
+      { full_name: 'tester/cold', private: false, pushed_at: '2026-01-01T00:00:00Z', description: '', html_url: 'https://github.com/tester/cold' },
+    ])
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
     // Repository metadata: pair-mesh is private and the viewer may push;
     // chat is public and read-only for the viewer.
@@ -849,6 +853,40 @@ await t('wake messages carry the local memory digest plus the update-memory inst
   assert.match(text, /status \/ open_questions \/ next_steps/)
 })
 
+await t('POST /inbox/accept admits a parked entry into a Session, consumes it, and reports the target', async () => {
+  // Park one entry.
+  world.ctx.relay.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
+  const before = await getJson('/inbox')
+  const parked = before.body.entries.find((e) => e.reason === 'assigned')
+  assert.ok(parked, 'entry is parked')
+
+  const steered = []
+  const agent = { id: 'sess-inbox-accept-1', session: { header: {} }, steer: (m) => steered.push(m) }
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+
+  const r = await getJson('/inbox/accept', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ seq: parked.seq }),
+  })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(r.body.ok, true)
+  assert.equal(r.body.seq, parked.seq)
+  assert.equal(r.body.sessionId, agent.id, 'reports which Session took it')
+  assert.equal(steered.length, 1, 'delivered exactly once')
+  assert.match(steered[0].content[0].text, /acme\/pair-mesh#12/)
+
+  const after = await getJson('/inbox')
+  assert.ok(!after.body.entries.some((e) => e.seq === parked.seq), 'consumed: no longer parked')
+})
+
+await t('POST /inbox/accept with an unknown seq is a 404 and touches nothing', async () => {
+  const r = await getJson('/inbox/accept', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ seq: 999999 }),
+  })
+  assert.equal(r.status, 404)
+})
+
 await t('HTTP memory routes read, write, restore and reject bad input', async () => {
   const g = await getJson('/memory?repo=acme/pair-mesh&number=12')
   assert.equal(g.status, 200)
@@ -1071,6 +1109,18 @@ await t('POST /setup/repo appends to config.repos through the config editor', as
   assert.match(String(r3.error), /owner\/name/)
 })
 
+await t('GET /setup/repos returns the viewer repositories newest-first with refs', async () => {
+  const w = makeCtx()
+  apply(w.ctx, { repos: ['tester/hot'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
+  await waitFor(() => w.ctx.relay && w.ctx.relay.state.viewers && w.ctx.relay.state.viewers.github)
+  const route = w.routes.find((r) => r.path === '/api/relay')
+  const { req, res } = mockReqRes('/setup/repos')
+  await route.handler(req, res)
+  assert.deepEqual(res.__body.repos.map((r) => r.ref), ['tester/hot', 'tester/cold'])
+  assert.deepEqual(res.__body.repos.map((r) => r.configured), [true, false])
+  assert.equal(res.__body.repos[0].private, true)
+})
+
 await t('GET /setup/status reports which providers are connected', async () => {
   const w = makeCtx()
   apply(w.ctx, { repos: ['acme/pair-mesh'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
@@ -1092,6 +1142,18 @@ await t('cleanup: close servers and dispose effects', async () => {
 })
 
 // ---- secrets come from the credential store or the environment, never config ---
+
+await t('reasonLabel: turns GitHub notification codes into words an Agent can read', () => {
+  // The raw code ("GitHub mention in o/r#3") reads as if someone were @-named "mention".
+  assert.equal(reasonLabel('mention'), '你被 @ 了')
+  assert.equal(reasonLabel('team_mention'), '你的团队被 @ 了')
+  assert.equal(reasonLabel('review_requested'), '请你评审')
+  assert.equal(reasonLabel('assigned'), '指派给了你')
+  assert.equal(reasonLabel('manual'), '用户点名让你看')
+  // Anything else (future GitHub reasons) degrades to a neutral phrase, never a bare code.
+  assert.equal(reasonLabel('ci_activity'), '有新动态')
+  assert.equal(reasonLabel(undefined), '有新动态')
+})
 
 await t('resolveSecret prefers the Harness credential store over the environment', async () => {
   const prev = process.env.GITEE_TOKEN

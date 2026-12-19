@@ -10,7 +10,7 @@ import { SessionRegistry } from '../lib/sessions.js'
 import { Watcher, toNotifyEvent } from '../lib/watcher.js'
 import { Inbox, formatEntry, INBOX_LIMIT } from '../lib/inbox.js'
 import { AgentActivity } from '../lib/agent-activity.js'
-import { readJsonBody } from '../lib/http-api.js'
+import { readJsonBody, createApiHandler } from '../lib/http-api.js'
 
 let passed = 0
 const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
@@ -180,4 +180,113 @@ await t('readJsonBody: parses JSON, returns {} for empty, rejects bad JSON and o
   await assert.rejects(() => readJsonBody(req(['x'.repeat(20)]), 10), /too large/)
 })
 
+
+// ---- http-api handler branches (built directly, no server) ---------------------
+const mkRes = () => ({ headersSent: false, status: 0, __body: undefined, __chunks: [], writeHead(st, h) { this.status = st; this.headers = h; this.headersSent = true }, end(c) { this.__body = c ? JSON.parse(c) : undefined; this.ended = true }, write(c) { this.__chunks.push(c) }, on() {} })
+const mkReq = (path, method = 'GET', body = '') => Object.assign({ method, url: '/api/relay' + path, headers: {}, on() {} }, { async *[Symbol.asyncIterator]() { if (body) yield Buffer.from(body) } })
+const handlerFor = (over = {}) => createApiHandler({
+  getService: () => ({ viewer: async () => ({ login: 'live' }), repos: () => ['o/r'], getThread: async () => ({ repo: 'o/r', number: 1, thread: {}, comments: [] }) }),
+  getRepos: () => ['o/r'],
+  inbox: { list: () => [] },
+  activity: { list: () => [], forget: () => false },
+  deliverEvent: () => ({ messageId: 'm' }),
+  watchHub: null,
+  ...over,
+})
+
+await t('/me: with precomputed viewers it never touches the service; without them it asks the service', async () => {
+  let touched = 0
+  const h = handlerFor({ getService: () => { touched++; throw new Error('should not be called') }, getChatConfig: () => ({ provider: 'github', viewers: { gitee: { login: 'ge' } } }) })
+  const res = mkRes(); await h(mkReq('/me'), res)
+  assert.equal(res.__body.connected, true); assert.equal(res.__body.viewer.login, 'ge', 'falls back to gitee viewer when github is absent'); assert.equal(touched, 0)
+  const h2 = handlerFor({ getChatConfig: () => ({ provider: 'github', viewers: {} }) })
+  const res2 = mkRes(); await h2(mkReq('/me'), res2)
+  assert.equal(res2.__body.connected, false); assert.match(res2.__body.error, /no connected provider/)
+  const h3 = handlerFor({ getChatConfig: () => ({ provider: 'github' }) })
+  const res3 = mkRes(); await h3(mkReq('/me'), res3)
+  assert.equal(res3.__body.viewer.login, 'live')
+  const h4 = handlerFor({ getService: () => { throw new Error('down') }, getChatConfig: () => ({}) })
+  const res4 = mkRes(); await h4(mkReq('/me'), res4)
+  assert.equal(res4.__body.connected, false); assert.equal(res4.__body.error, 'down')
+})
+
+await t('/events: 503 without a watch hub; with one it opens a stream, writes events and cleans up on close', async () => {
+  const noHub = handlerFor({ watchHub: null })
+  const r0 = mkRes(); await noHub(mkReq('/events?repo=o/r&number=1'), r0)
+  assert.equal(r0.status, 503)
+  let listener = null, offCalls = 0
+  const hub = { watch: (_k, fn) => { listener = fn; return () => { offCalls++ } } }
+  const h = handlerFor({ watchHub: hub })
+  const res = mkRes(); const req = mkReq('/events?repo=o/r&number=1')
+  let closeFn = null
+  req.on = (ev, fn) => { if (ev === 'close') closeFn = fn }
+  await h(req, res)
+  assert.equal(res.status, 200, 'stream opened')
+  assert.match(res.headers['content-type'], /event-stream/)
+  assert.equal(typeof listener, 'function', 'hub subscription registered')
+  listener({ repo: 'o/r', number: 1 })
+  assert.match(res.__chunks.join(''), /event: thread/, 'thread event written')
+  closeFn()
+  assert.equal(offCalls, 1, 'close unsubscribes')
+  listener({})  // after close: ignored
+  assert.equal(res.__chunks.length, 2, 'no write after close (connected + one event)')
+})
+
+await t('a handler that already sent headers never sends twice; unknown method+path is 404', async () => {
+  const h = handlerFor()
+  const res = mkRes(); res.headersSent = true
+  await h(mkReq('/nope', 'DELETE'), res)
+  assert.equal(res.__body, undefined, 'nothing written when headers already sent')
+  const res2 = mkRes(); await h(mkReq('/nope', 'DELETE'), res2)
+  assert.equal(res2.status, 404)
+})
+
+await t('optional deps: /setup/*, /project, /agent-activity degrade with 503/404 when the Host did not wire them', async () => {
+  const h = handlerFor({ getProject: undefined, activity: undefined })
+  let r = mkRes(); await h(mkReq('/setup/token', 'POST', '{"provider":"github","token":"x"}'), r); assert.equal(r.status, 503)
+  r = mkRes(); await h(mkReq('/setup/repo', 'POST', '{"repo":"o/r"}'), r); assert.equal(r.status, 503)
+  r = mkRes(); await h(mkReq('/project?sessionId=s'), r); assert.equal(r.status, 503)
+  r = mkRes(); await h(mkReq('/agent-activity'), r); assert.deepEqual(r.__body, { entries: [] })
+  r = mkRes(); await h(mkReq('/agent-activity/forget', 'POST', '{"id":"x"}'), r); assert.equal(r.status, 404)
+})
+
+await t('/wake: a refused delivery is 409; a missing thread surfaces as 502/400, not a hang', async () => {
+  const svc = (over) => ({ viewer: async () => ({ login: 'me' }), repos: () => ['o/r'], getThread: async () => ({ repo: 'o/r', number: 1, thread: { title: 'T', isPull: true, url: 'u', updatedAt: '' }, comments: [] }), ...over })
+  const h = handlerFor({ getService: () => svc({}), deliverEvent: () => ({ error: 'no addressable Session on this Host' }) })
+  let r = mkRes(); await h(mkReq('/wake', 'POST', '{"repo":"o/r","number":1}'), r)
+  assert.equal(r.status, 409); assert.match(r.__body.error, /no addressable/)
+  const h2 = handlerFor({ getService: () => svc({ getThread: async () => { throw new Error('GitHub 404: Not Found') } }), deliverEvent: () => ({ messageId: 'm' }) })
+  r = mkRes(); await h(mkReq('/wake', 'POST', '{"repo":"o/r","number":999}'), r)
+  assert.ok(r.status >= 400, 'missing thread → error status')
+})
+
+await t('error mapping: GitHubError→502, config/argument problems→400, anything else→500; a non-JSON body is 400', async () => {
+  const mk = (msg, name) => ({ viewer: async () => ({ login: 'me' }), repos: () => [], getThread: async () => { const e = new Error(msg); if (name) e.name = name; throw e } })
+  let r = mkRes(); await handlerFor({ getService: () => mk('GitHub 404: Not Found', 'GitHubError') })(mkReq('/thread?repo=o/r&number=1'), r)
+  assert.equal(r.status, 502)
+  r = mkRes(); await handlerFor({ getService: () => mk('repo is required') })(mkReq('/thread?repo=o/r&number=1'), r)
+  assert.equal(r.status, 400)
+  r = mkRes(); await handlerFor({ getService: () => mk('something exploded') })(mkReq('/thread?repo=o/r&number=1'), r)
+  assert.equal(r.status, 500)
+  r = mkRes(); await handlerFor()(mkReq('/comment', 'POST', 'not json'), r)
+  assert.equal(r.status, 400)
+})
+
+await t('/comment with an @me 🤖 self-mention attaches wake info; a plain comment does not', async () => {
+  const posts = []
+  const svc = (me) => ({
+    viewer: async () => ({ login: me }), repos: () => ['o/r'],
+    postComment: async ({ body }) => { posts.push(body); return { repo: 'o/r', number: 1, comment: { id: 1, author: me, body, createdAt: '', url: '' } } },
+    getThread: async () => ({ repo: 'o/r', number: 1, thread: { title: 'T', isPull: false, url: 'u', updatedAt: '' }, comments: [] }),
+  })
+  const h = handlerFor({ getService: () => svc('me'), deliverEvent: () => ({ messageId: 'm' }) })
+  let r = mkRes(); await h(mkReq('/comment', 'POST', JSON.stringify({ repo: 'o/r', number: 1, body: '@me 🤖 do it' })), r)
+  assert.equal(r.__body.woke, true, 'self-mention wakes')
+  const h2 = handlerFor({ getService: () => svc('me'), deliverEvent: () => ({ messageId: 'm' }) })
+  r = mkRes(); await h2(mkReq('/comment', 'POST', JSON.stringify({ repo: 'o/r', number: 1, body: 'just talking' })), r)
+  assert.equal(r.__body.woke, undefined, 'plain comment does not wake')
+  const h3 = handlerFor({ getService: () => svc('me'), deliverEvent: () => ({ error: 'nope' }) })
+  r = mkRes(); await h3(mkReq('/comment', 'POST', JSON.stringify({ repo: 'o/r', number: 1, body: '@me 🤖 again' })), r)
+  assert.equal(r.__body.woke, false); assert.equal(r.__body.wakeError, 'nope')
+})
 console.log(`lib edges: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
