@@ -211,6 +211,20 @@ window.__ModuleLoader__.load({
       }
     })()
 
+    /** Cross-view jump channel: the left-panel inbox asks the chat panel to open a repo#number. */
+    const inboxJumpStore = (() => {
+      let target = null
+      const listeners = new Set()
+      return {
+        get: () => target,
+        set(next) {
+          target = next || null
+          for (const l of listeners) { try { l(target) } catch { /* ignore */ } }
+        },
+        subscribe(l) { listeners.add(l); return () => { listeners.delete(l) } },
+      }
+    })()
+
     /** Provider of a repo ref: explicit prefix wins, otherwise the configured default. */
     function repoProvider(repo, fallback) {
       const s = String(repo || '')
@@ -1226,6 +1240,19 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
 
 
 
+.ghc-inbox-page { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--ghc-bg); }
+.ghc-inbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 24px; display: flex; flex-direction: column; gap: 18px; }
+.ghc-inbox-section { display: flex; flex-direction: column; gap: 8px; }
+.ghc-inbox-list { display: flex; flex-direction: column; gap: 6px; }
+.ghc-inbox-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--ghc-rule); border-radius: 12px; background: var(--ghc-surface); }
+.ghc-inbox-kind { flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); }
+.ghc-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; appearance: none; border: 0; background: transparent; padding: 0; text-align: left; color: inherit; font: inherit; border-radius: 6px; }
+.ghc-inbox-main-button { cursor: pointer; }
+.ghc-inbox-main-button:hover .ghc-inbox-title { color: var(--ghc-accent); }
+.ghc-inbox-title { font-size: 12.5px; font-weight: 600; color: var(--ghc-ink); overflow-wrap: anywhere; }
+.ghc-inbox-meta { font-size: 11px; color: var(--ghc-muted); }
+.ghc-inbox-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #3f66f0); color: var(--dsw-alias-label-primary-foreground, #fff); font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -1307,7 +1334,11 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
             t.state && t.state !== 'open' ? h('span', { className: 'ghc-badge' }, t.state) : null,
           ),
           h('div', { className: 'ghc-item-title' }, t.title),
-          h('div', { className: 'ghc-meta' }, '@' + t.author + ' · ' + (t.comments || 0) + ' 条评论 · ' + when(t.updatedAt)),
+          // Author + relative time, nothing else: the comment count is only
+          // interesting once you are inside, and a wall-clock timestamp is the
+          // noisiest way to say "recent". Full time stays on hover.
+          h('div', { className: 'ghc-meta', title: t.updatedAt ? when(t.updatedAt) : undefined },
+            '@' + t.author + (t.updatedAt ? ' · ' + relativeWhen(t.updatedAt) : '')),
         )),
       )
     }
@@ -1659,7 +1690,6 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
                   onClick: () => { setPickerId(null); setMenuId((cur) => (cur === c.id ? null : c.id)) },
                 }, h(MoreIcon)),
                 menuId === c.id ? h('div', { className: 'ghc-menu ghc-msg-menu', role: 'menu', 'aria-label': '更多操作' },
-                  h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); quoteComment(c) } }, h(QuoteIcon), '引用'),
                   h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); copyLink(c) } }, h(LinkIcon), '复制链接'),
                   isMine ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
                   isMine ? h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); startEdit(c) } }, h(EditIcon), '编辑') : null,
@@ -2609,6 +2639,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const [showArchivedChannels, setShowArchivedChannels] = useState(false)
       const [showArchivedThreads, setShowArchivedThreads] = useState(false)
       const [showClosedThreads, setShowClosedThreads] = useState(false)
+      const [inboxJump, setInboxJump] = useState(null)
       modeRef.current = mode
 
       // Initial handshake: who am I, which repos. With a dedicated chatRepo the
@@ -2853,6 +2884,34 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         const firstThread = threads.find((x) => !channelNums.has(String(x.number)) && isOpen(x))
         if (firstThread) selectIssue(firstThread.number)
       }, [repo, selected, newOpen, newChannelOpen, editingChannel, channelsLoading, threadsLoading, channels, threads, selectChannel, selectIssue, restoreKey])
+
+      // Left-sidebar inbox → open the target repo/thread in this panel.
+      useEffect(() => {
+        setInboxJump(inboxJumpStore.get())
+        return inboxJumpStore.subscribe((target) => setInboxJump(target))
+      }, [])
+
+      useEffect(() => {
+        if (!inboxJump || !inboxJump.repo) return
+        if (inboxJump.repo !== repo) {
+          if (inboxJump._applied) return
+          inboxJumpStore.set({ ...inboxJump, _applied: true })
+          setOtherRepo(false)
+          setThreadRepo(inboxJump.repo)
+          setRepo(inboxJump.repo)
+          setRepoSource('manual')
+          setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false)
+          return
+        }
+        if (channelsLoading || threadsLoading) return
+        if (listsForRef.current.threads !== repo || listsForRef.current.channels !== repo) return
+        const nstr = String(inboxJump.number)
+        const c = channels.find((x) => String(x.number) === nstr)
+        const t = threads.find((x) => String(x.number) === nstr)
+        if (c) selectChannel(c.number)
+        else if (t) selectIssue(t.number)
+        inboxJumpStore.set(null)
+      }, [inboxJump, repo, channelsLoading, threadsLoading, channels, threads, selectChannel, selectIssue])
 
       const send = useCallback(async (replyTo, replyAuthor) => {
         if (sending || !detail || !draft.trim()) return
@@ -3281,6 +3340,107 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       )
     }
 
+    const INBOX_PANEL_ID = 'github-chat-inbox'
+    const INBOX_REASONS = { mention: '提及', team_mention: '提及团队', review_requested: '请求 review', assigned: '指派' }
+
+    function InboxIcon({ size = 18 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+      },
+        h('path', { d: 'M4 13l2.2-6.6A2 2 0 0 1 8.1 5h7.8a2 2 0 0 1 1.9 1.4L20 13' }),
+        h('path', { d: 'M4 13h4l1.5 2.5h5L16 13h4v4.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V13Z' }),
+      )
+    }
+
+    /** Non-interactive unread count shown in the sidebar row (sidebar.panellist.trailing). */
+    function InboxBadge() {
+      const [count, setCount] = useState(0)
+      useEffect(() => {
+        let cancelled = false
+        const load = () => api('/inbox').then((d) => { if (!cancelled) setCount((d && d.entries && d.entries.length) || 0) }).catch(() => {})
+        load()
+        const timer = setInterval(load, 12000)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [])
+      if (!count) return null
+      return h('span', { className: 'ghc-inbox-badge', 'aria-label': count + ' 条待处理' }, count > 99 ? '99+' : String(count))
+    }
+
+    /** Left-sidebar Agent inbox: pending GitHub notifications + recent Agent activity. */
+    function InboxPanel({ openThread }) {
+      const [inbox, setInbox] = useState([])
+      const [activity, setActivity] = useState([])
+      const [loading, setLoading] = useState(true)
+      const [error, setError] = useState('')
+      const [tick, setTick] = useState(0)
+      useEffect(() => {
+        let cancelled = false
+        Promise.all([api('/inbox'), api('/agent-activity')])
+          .then(([ib, act]) => {
+            if (cancelled) return
+            setInbox((ib && ib.entries) || [])
+            setActivity((act && act.entries) || [])
+            setError(''); setLoading(false)
+          })
+          .catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
+        return () => { cancelled = true }
+      }, [tick])
+      const openEntry = (e) => {
+        if (!e || !e.repo || e.number == null) return
+        if (typeof openThread === 'function') openThread({ repo: e.repo, number: e.number, title: e.title || '' })
+      }
+      const ago = (iso) => relativeWhen(iso)
+      const memLabel = (e) => (MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot || ''
+
+      return h('div', { className: 'ghc-root ghc-inbox-page' },
+        h('div', { className: 'ghc-header' },
+          h(InboxIcon, { size: 20 }),
+          h('h2', { className: 'ghc-title' }, '收件箱' + (inbox.length ? ' · ' + inbox.length : '')),
+          h('span', { className: 'ghc-grow' }),
+          h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', onClick: () => setTick((v) => v + 1) }, '刷新'),
+        ),
+        error ? h('div', { className: 'ghc-notice' }, error) : null,
+        h('div', { className: 'ghc-inbox-body' },
+          h('section', { className: 'ghc-inbox-section' },
+            h('h3', { className: 'ghc-section-title' }, '待处理' + (inbox.length ? ' · ' + inbox.length : '')),
+            loading
+              ? h('div', { className: 'ghc-empty' }, '正在读取…')
+              : inbox.length === 0
+                ? h('div', { className: 'ghc-empty' }, '没有待处理的通知。')
+                : h('div', { className: 'ghc-inbox-list' }, inbox.map((e) => h('div', { key: e.seq, className: 'ghc-inbox-row' },
+                    h('span', { className: 'ghc-inbox-kind' }, INBOX_REASONS[e.reason] || e.reason || '通知'),
+                    h('button', { type: 'button', className: 'ghc-inbox-main', onClick: () => openEntry(e) },
+                      h('span', { className: 'ghc-inbox-title' }, e.title || (e.repo + '#' + e.number)),
+                      h('span', { className: 'ghc-inbox-meta' }, e.repo + ' #' + e.number + (e.receivedAt ? ' · ' + ago(new Date(e.receivedAt).toISOString()) : '')),
+                    ),
+                  ))),
+          ),
+          h('section', { className: 'ghc-inbox-section' },
+            h('h3', { className: 'ghc-section-title' }, 'Agent 动态' + (activity.length ? ' · ' + activity.length : '')),
+            loading
+              ? null
+              : activity.length === 0
+                ? h('div', { className: 'ghc-empty' }, '还没有 Agent 动态。')
+                : h('div', { className: 'ghc-inbox-list' }, activity.slice(0, 20).map((e) => {
+                    const canOpen = e.repo && e.number && e.kind !== 'memory'
+                    const title = e.kind === 'memory'
+                      ? '更新了记忆 · ' + (MEMORY_SCOPE_NAMES[e.scope] || e.scope) + ' · ' + memLabel(e)
+                      : (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number + (e.title ? '「' + e.title + '」' : '')
+                    const body = h('div', { className: 'ghc-inbox-main' },
+                      h('span', { className: 'ghc-inbox-title' }, title),
+                      h('span', { className: 'ghc-inbox-meta' }, ago(new Date(e.at).toISOString())),
+                    )
+                    return h('div', { key: e.id, className: 'ghc-inbox-row' },
+                      h('span', { className: 'ghc-inbox-kind' }, e.kind === 'memory' ? '记忆' : e.kind === 'reply' ? 'AGENT' : '唤醒'),
+                      canOpen ? h('button', { type: 'button', className: 'ghc-inbox-main ghc-inbox-main-button', onClick: () => openEntry(e) }, body.props.children) : body,
+                    )
+                  })),
+          ),
+        ),
+      )
+    }
+
     const TAB_ID = '@local/dsh-github-chat'
     const TAB_KIND = 'github-chat'
     const BRANCH_ID = '@local/dsh-github-chat/branches'
@@ -3327,12 +3487,13 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       // renders against the real stylesheet. Not part of the plugin surface.
       CSS,
       ThreadContextPanel,
+      ThreadList,
       ThreadView,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the
       // DSH composer stays visible while you read GitHub threads.
-      inject: ['slots', 'sidebarRightTabs', 'sidebarRight'],
+      inject: ['slots', 'sidebarRightTabs', 'sidebarRight', 'layout'],
       apply(ctx) {
         // Scoped stylesheet for this plugin's UI (tokens from the host theme).
         ctx.effect(() => {
@@ -3426,6 +3587,22 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           label: '仓库聊天',
           inject: () => ({ open: () => ctx.sidebarRight.openTab(TAB_KIND) }),
         }, HeaderOpenButton)))
+        const openInboxThread = (target) => {
+          if (!target || !target.repo) return
+          inboxJumpStore.set({ repo: target.repo, number: target.number })
+          try { ctx.layout.selectPanel('conversation') } catch { /* layout may be unavailable */ }
+          try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ }
+        }
+        ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main', key: INBOX_PANEL_ID,
+          inject: () => ({ openThread: openInboxThread }),
+        }, InboxPanel)))
+        ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist', id: INBOX_PANEL_ID, order: 1, label: () => '收件箱',
+        }, InboxIcon)))
+        ctx.effect(() => ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+          name: 'sidebar.panellist.trailing', id: INBOX_PANEL_ID, order: 0,
+        }, InboxBadge)))
       },
     }
   },
