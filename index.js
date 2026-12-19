@@ -35,7 +35,7 @@ import { Inbox, formatEntry } from './lib/inbox.js'
 import { AgentActivity } from './lib/agent-activity.js'
 import { mentionRoute } from './lib/mentions.js'
 import { createApiHandler } from './lib/http-api.js'
-import { detectRepoRef , scanLocalRepos , gitRemoteReachable } from './lib/project.js'
+import { detectRepoRef , scanLocalRepos  } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
 import { MemoryStore, SCOPE_SLOTS, SCOPE_LABELS, scopeKey, MAX_SLOT_CHARS } from './lib/memory-store.js'
 import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS } from './lib/memory-context.js'
@@ -1077,15 +1077,10 @@ export function apply(ctx, config) {
         const info = await service.repoInfo({ repo: item.repo })
         return { ...item, online: true, private: Boolean(info && info.private), viewerCanWrite: Boolean(info && info.viewerCanWrite), url: String((info && info.url) || '') }
       } catch (e) {
-        if (await gitRemoteReachable(item.path)) {
-          const pref = /^(github|gitee):/i.exec(item.repo)
-          const provider = pref ? pref[1].toLowerCase() : (state.provider || config.provider || 'github')
-          const bare = item.repo.replace(/^(github|gitee):/i, '')
-          return {
-            ...item, online: true, verifiedByGit: true,
-            url: provider === 'gitee' ? 'https://gitee.com/' + bare : 'https://github.com/' + bare,
-          }
-        }
+        // Only the provider API result counts as usable: a local git remote
+        // may reach the repo through the OS git credential helper while the
+        // plugin's API token cannot read its issues. Do not offer that false
+        // positive in the Add project dropdown.
         return { ...item, online: false, onlineError: String((e && e.message) || e) }
       }
     }))
@@ -1147,6 +1142,8 @@ export function apply(ctx, config) {
       },
       getChatConfig: () => ({ chatRepo: String(config.chatRepo ?? '').trim(), channelLabel: String(config.channelLabel ?? 'channel').trim() || 'channel', provider: state.provider || 'github', viewers: state.viewers || {} }),
       tasksList: async ({ repo, project } = {}) => tasksFor().list({ repo: repo || undefined, project: project || undefined }),
+      taskClaim: (repo, number) => tasksFor().claim(repo, number, selfLogin()),
+      taskAccept: (repo, number) => tasksFor().acceptHandoff(repo, number, selfLogin()),
       requestsList: async ({ repo } = {}) => requestBook.list({ repo: repo || undefined }),
       workDigest: async ({ repo, project } = {}) => buildWorkDigest({
         tasks: await tasksFor().list({ repo: repo || undefined, project: project || undefined }).catch(() => []),
