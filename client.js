@@ -882,6 +882,10 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 .rl-shell-sep { width: 1px; align-self: stretch; margin: 4px 6px 6px; background: var(--rl-rule); }
 .rl-shell-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .rl-shell { position: relative; }
+.rl-shell-more { margin-left: auto; flex: 0 0 auto; }
+.rl-shell-more .rl-menu { top: calc(100% + 4px); right: 0; min-width: 112px; }
+.rl-shell-more-btn { display: inline-flex; align-items: center; gap: 3px; }
+.rl-shell-more-caret { font-size: 9px; opacity: 0.7; }
 .rl-settings-fab { position: absolute; left: 10px; bottom: 10px; z-index: 7; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-panel); color: var(--rl-muted); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); transition: color 120ms ease-out, border-color 120ms ease-out; }
 .rl-settings-fab:hover, .rl-settings-fab.is-active { color: var(--rl-accent); border-color: var(--rl-accent); }
 .rl-settings-fab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
@@ -2999,7 +3003,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       activity: { label: '动态', group: 3 },
       settings: { label: '设置', group: 4 },
     }
-    const RELAY_VIEW_ORDER = ['chat', 'branches', 'members', 'inbox', 'memory', 'activity']
+    const RELAY_VIEW_ORDER = ['chat', 'inbox']
+    const RELAY_MORE_VIEWS = ['branches', 'members', 'memory', 'activity']
 
     const USAGE_LABELS = {
       'comment.send': '发送评论', 'comment.reply': '回复评论', 'comment.edit.start': '开始编辑', 'comment.edit.save': '保存编辑', 'comment.delete': '删除评论',
@@ -3112,23 +3117,38 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       useEffect(() => { try { localStorage.setItem(RELAY_VIEW_STORAGE, view) } catch { /* private mode */ } }, [view])
       // Other parts of the plugin (alerts, inbox jumps) ask for a view through the store.
       useEffect(() => viewRequestStore.subscribe((v) => { if (RELAY_VIEWS[v]) setView(v) }), [])
-      const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
-      let lastGroup = null
+      const [moreOpen, setMoreOpen] = useState(false)
+      const moreRef = useRef(null)
+      useEffect(() => {
+        if (!moreOpen || typeof document === 'undefined') return undefined
+        const onDown = (e) => { if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false) }
+        const onKey = (e) => { if (e.key === 'Escape') setMoreOpen(false) }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [moreOpen])
+      const go = (v) => { if (v !== view) track('view.' + v); setMoreOpen(false); setView(v) }
+      const inMore = RELAY_MORE_VIEWS.includes(view)
       return h('div', { className: 'rl-shell' },
         h('nav', { className: 'rl-shell-nav', role: 'tablist', 'aria-label': '接力视图' },
-          RELAY_VIEW_ORDER.map((key) => {
-            const v = RELAY_VIEWS[key]
-            const sep = lastGroup !== null && v.group !== lastGroup ? h('span', { key: 'sep-' + key, className: 'rl-shell-sep', role: 'separator', 'aria-hidden': 'true' }) : null
-            lastGroup = v.group
-            return [
-              sep,
-              h('button', {
-                key, type: 'button', role: 'tab', 'aria-selected': view === key ? 'true' : 'false',
-                className: 'rl-shell-tab' + (view === key ? ' is-active' : ''),
-                onClick: () => go(key),
-              }, v.label),
-            ]
-          }),
+          RELAY_VIEW_ORDER.map((key) => h('button', {
+            key, type: 'button', role: 'tab', 'aria-selected': view === key ? 'true' : 'false',
+            className: 'rl-shell-tab' + (view === key ? ' is-active' : ''),
+            onClick: () => go(key),
+          }, RELAY_VIEWS[key].label, key === 'inbox' ? h(InboxBadge) : null)),
+          h('span', { className: 'rl-grow' }),
+          h('div', { className: 'rl-menu-wrap rl-shell-more', ref: moreRef },
+            h('button', {
+              type: 'button', className: 'rl-shell-tab rl-shell-more-btn' + (inMore ? ' is-active' : ''),
+              'aria-haspopup': 'menu', 'aria-expanded': moreOpen ? 'true' : 'false', 'aria-label': '更多视图',
+              onClick: () => setMoreOpen((v) => !v),
+            }, '更多', h('span', { className: 'rl-shell-more-caret', 'aria-hidden': 'true' }, moreOpen ? '▴' : '▾')),
+            moreOpen ? h('div', { className: 'rl-menu rl-shell-more-menu', role: 'menu', 'aria-label': '更多视图' },
+              RELAY_MORE_VIEWS.map((key) => h('button', {
+                key, type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => go(key),
+              }, RELAY_VIEWS[key].label)),
+            ) : null,
+          ),
         ),
         h('div', { className: 'rl-shell-body', role: 'tabpanel' },
           view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openInbox: () => { track('view.inbox'); setView('inbox') } })
@@ -4111,7 +4131,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     }
 
     /** Personal follow-ups and repository notifications share the sidebar, not the Agent queue. */
-    function InboxPanel({ openThread }) {
+    function InboxPanel({ openThread, sessionId }) {
       const [inbox, setInbox] = useState([])
       const [followups, setFollowups] = useState([])
       const [section, setSection] = useState('')
@@ -4121,6 +4141,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
       const [tick, setTick] = useState(0)
+      const [accepting, setAccepting] = useState(0)
       const save = async data => {
         setBusy(true); setActionError('')
         try {
@@ -4137,6 +4158,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           track('followup.action')
           setTick(v => v + 1)
         } catch (e) { setActionError(e.message) } finally { setBusy(false) }
+      }
+      // Admit one parked entry into the Agent from the panel — what
+      // /relay-accept does, without leaving the sidebar. On success it jumps
+      // to the thread; the server consumed the entry, so the refreshed list
+      // no longer has it. A failed delivery leaves it parked (server-side).
+      const accept = async (e) => {
+        if (!e || accepting) return
+        setAccepting(e.seq); setActionError('')
+        try {
+          await api('/inbox/accept', { method: 'POST', body: { seq: e.seq, sessionId } })
+          track('inbox.accept')
+          setTick((v) => v + 1)
+          openThread(e)
+        } catch (err) { setActionError(String((err && err.message) || err)) } finally { setAccepting(0) }
       }
       useEffect(() => {
         const timer = setInterval(() => setTick(v => v + 1), 12000)
@@ -4198,6 +4233,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                       h('span', { className: 'rl-inbox-title' }, e.title || (e.repo + '#' + e.number)),
                       h('span', { className: 'rl-inbox-meta' }, e.repo + ' #' + e.number + (e.receivedAt ? ' · ' + ago(new Date(e.receivedAt).toISOString()) : '')),
                     ),
+                    h('button', {
+                      type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary rl-inbox-accept',
+                      disabled: accepting !== 0, 'aria-busy': accepting === e.seq ? 'true' : 'false',
+                      title: '放行给 Agent：送进对话处理，并跳到这条线程',
+                      onClick: () => accept(e),
+                    }, accepting === e.seq ? '放行中…' : '放行'),
                   ))),
           ),
           h('section', { className: 'rl-inbox-section' },
