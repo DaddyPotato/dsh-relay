@@ -799,6 +799,7 @@ window.__ModuleLoader__.load({
     function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, channelActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
+      const menuRef = useRef(null)
       const [reactions, setReactions] = useState({})
       const [editingId, setEditingId] = useState(null)
       const [editDraft, setEditDraft] = useState('')
@@ -806,6 +807,18 @@ window.__ModuleLoader__.load({
       const [flash, setFlash] = useState('')
       const [replyTarget, setReplyTarget] = useState(null)
       const [collapsedThreads, setCollapsedThreads] = useState({})
+      const [channelMenuOpen, setChannelMenuOpen] = useState(false)
+      // Close the channel menu on outside click or Escape, like a native menu.
+      useEffect(() => {
+        if (!channelMenuOpen) return undefined
+        const onDown = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setChannelMenuOpen(false) }
+        const onKey = (e) => { if (e.key === 'Escape') setChannelMenuOpen(false) }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [channelMenuOpen])
+      // Close it when switching to another thread too.
+      useEffect(() => { setChannelMenuOpen(false) }, [detail ? detail.number : null])
       const messageCount = detail ? detail.comments.length : 0
       useEffect(() => {
         const el = scrollRef.current
@@ -1018,7 +1031,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ghc-thread-actions' },
             h('button', { type: 'button', className: 'ghc-btn', onClick: onWake, disabled: !onWake }, '让我的 Agent 看这条'),
             wakeNote ? h('span', { className: 'ghc-meta' }, wakeNote) : null,
-            channelActions ? h('div', { className: 'ghc-menu-wrap' },
+            channelActions ? h('div', { className: 'ghc-menu-wrap', ref: menuRef },
               h('button', {
                 type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn',
                 'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '频道设置',
