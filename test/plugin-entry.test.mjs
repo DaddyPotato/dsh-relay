@@ -65,6 +65,10 @@ async function startMockGitHub() {
 
     if (req.method === 'GET' && p === '/user') return send(200, { login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
+    // Repository metadata: pair-mesh is private and the viewer may push;
+    // chat is public and read-only for the viewer.
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh') { state.repoMeta = (state.repoMeta || 0) + 1; return send(200, { full_name: 'acme/pair-mesh', private: true, html_url: 'https://github.com/acme/pair-mesh', permissions: { admin: false, push: true, pull: true } }) }
+    if (req.method === 'GET' && p === '/repos/acme/chat') return send(200, { full_name: 'acme/chat', private: false, html_url: 'https://github.com/acme/chat', permissions: { admin: false, push: false, pull: true } })
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
     if (req.method === 'GET' && p === '/repos/acme/chat/issues') return send(200, [channelIssue])
     if (req.method === 'GET' && p === '/repos/acme/chat/issues/11') return send(200, channelIssue)
@@ -366,6 +370,30 @@ await t('GET /me, /threads, /thread, /inbox return panel data', async () => {
   const inbox = await getJson('/inbox')
   assert.equal(inbox.body.entries.length, 1)
   assert.equal(inbox.body.entries[0].number, 12)
+})
+
+await t('GET /repo reports visibility, web URL and the viewer\'s write permission (one upstream call, then cached)', async () => {
+  const priv = await getJson('/repo?repo=acme%2Fpair-mesh')
+  assert.equal(priv.status, 200)
+  assert.deepEqual(priv.body, { repo: 'acme/pair-mesh', private: true, url: 'https://github.com/acme/pair-mesh', viewerCanWrite: true })
+  const pub = await getJson('/repo?repo=acme%2Fchat')
+  assert.deepEqual(pub.body, { repo: 'acme/chat', private: false, url: 'https://github.com/acme/chat', viewerCanWrite: false })
+  // A second ask for the same repo is served from the read cache: the mock's
+  // repo-metadata counter does not move. (Global auth counts would be noisy:
+  // background pollers hit other paths.)
+  assert.equal(mock.state.repoMeta, 1)
+  await getJson('/repo?repo=acme%2Fpair-mesh')
+  assert.equal(mock.state.repoMeta, 1, 'cached: no extra upstream call')
+})
+
+await t('GET /repo without a repo falls back to chatRepo; unknown repos surface the upstream error', async () => {
+  const r = await getJson('/repo')
+  assert.equal(r.status, 200)
+  assert.equal(r.body.repo, 'acme/chat')
+  assert.equal(r.body.private, false)
+  const missing = await getJson('/repo?repo=acme%2Fnope')
+  assert.equal(missing.status, 502, 'GitHub 404 is reported as 502 with the message, not swallowed')
+  assert.match(missing.body.error, /404/)
 })
 
 await t('GET /project resolves the active Session cwd git remote to a GitHub repo', async () => {

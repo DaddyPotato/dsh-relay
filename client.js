@@ -122,18 +122,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function draftTarget(detail) {
-      const thread = (detail && detail.thread) || {}
-      const comments = detail && Array.isArray(detail.comments) ? detail.comments : []
-      const asker = comments.length ? comments[comments.length - 1] : null
-      return {
-        repo: detail ? detail.repo : '',
-        number: detail ? detail.number : '',
-        title: thread.title,
-        author: (asker && asker.author) || thread.author,
-      }
-    }
-
     function draftPrompt({ repo, number, title, author }) {
       const who = author ? '@' + author : '对方'
       return [
@@ -1231,6 +1219,24 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
 .ghc-thread-context .ghc-memory-slot { padding: 10px 12px; border-radius: 12px; }
 
 
+.ghc-draft-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ghc-draft-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.ghc-draft-empty { margin: auto; color: var(--ghc-muted); font-size: 12.5px; text-align: center; }
+.ghc-draft-msg { display: flex; flex-direction: column; gap: 6px; max-width: 92%; }
+.ghc-draft-msg.is-user { align-self: flex-end; }
+.ghc-draft-msg.is-assistant { align-self: flex-start; }
+.ghc-draft-bubble { padding: 9px 12px; border-radius: 14px; font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.ghc-draft-msg.is-user .ghc-draft-bubble { background: var(--ghc-accent); color: var(--ghc-on-accent, #fff); border-bottom-right-radius: 4px; white-space: pre-wrap; }
+.ghc-draft-msg.is-assistant .ghc-draft-bubble { background: var(--ghc-surface); border: 1px solid var(--ghc-rule); border-bottom-left-radius: 4px; }
+.ghc-draft-plain { white-space: pre-wrap; }
+.ghc-draft-thinking { font-size: 11.5px; color: var(--ghc-muted); }
+.ghc-draft-reasoning { align-self: flex-start; width: 100%; border: 1px solid var(--ghc-rule); border-radius: 10px; background: var(--ghc-bg); font-size: 11.5px; }
+.ghc-draft-reasoning > summary { cursor: pointer; padding: 5px 9px; color: var(--ghc-muted); font-weight: 600; }
+.ghc-draft-reasoning-text { padding: 0 9px 8px; color: var(--ghc-muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; line-height: 1.5; }
+.ghc-draft-actions { display: flex; gap: 6px; }
+.ghc-draft-composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--ghc-rule); flex-shrink: 0; }
+.ghc-draft-input { flex: 1; min-height: 44px; resize: vertical; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -1398,6 +1404,120 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       )
     }
 
+    /** Right-sidebar temp draft chat: sees only this thread, streams via DSH's default model. */
+    function DraftChat({ repo, number, title, onBack, onUseReply }) {
+      const [messages, setMessages] = useState([])
+      const [input, setInput] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const listRef = useRef(null)
+
+      useEffect(() => {
+        const el = listRef.current
+        if (el && typeof el.scrollTo === 'function') el.scrollTo(0, el.scrollHeight)
+        else if (el) el.scrollTop = el.scrollHeight
+      }, [messages])
+
+      const send = async () => {
+        const text = input.trim()
+        if (!text || busy) return
+        const history = messages
+          .filter((m) => !m.streaming && m.text)
+          .map((m) => ({ role: m.role, text: m.text }))
+        const outgoing = [...history, { role: 'user', text }]
+        setMessages((prev) => [...prev, { role: 'user', text }, { role: 'assistant', text: '', reasoning: '', streaming: true }])
+        setInput(''); setError(''); setBusy(true)
+        const patchLast = (fn) => setMessages((prev) => {
+          const i = prev.length - 1
+          if (i < 0 || prev[i].role !== 'assistant') return prev
+          const next = prev.slice()
+          next[i] = fn(next[i])
+          return next
+        })
+        try {
+          const res = await fetch(API + '/draft/chat', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ repo, number, messages: outgoing }),
+          })
+          if (!res.ok) {
+            let msg = 'HTTP ' + res.status
+            try { const j = await res.json(); if (j && j.error) msg = j.error } catch { /* ignore */ }
+            throw new Error(msg)
+          }
+          const reader = res.body && res.body.getReader ? res.body.getReader() : null
+          if (!reader) throw new Error('streaming response is unavailable')
+          const dec = new TextDecoder()
+          let buf = ''
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            buf += dec.decode(value, { stream: true })
+            let cut
+            while ((cut = buf.indexOf('\n\n')) >= 0) {
+              const raw = buf.slice(0, cut); buf = buf.slice(cut + 2)
+              let event = 'message'; let data = ''
+              for (const line of raw.split('\n')) {
+                if (line.startsWith('event: ')) event = line.slice(7)
+                else if (line.startsWith('data: ')) data += line.slice(6)
+              }
+              let payload = {}
+              try { payload = JSON.parse(data || '{}') } catch { /* ignore */ }
+              if (event === 'reasoning' || event === 'text') patchLast((m) => ({ ...m, [event]: (m[event] || '') + String(payload.text || '') }))
+              else if (event === 'error') throw new Error(payload.error || 'draft failed')
+            }
+          }
+          patchLast((m) => ({ ...m, streaming: false }))
+        } catch (e) {
+          setError(String((e && e.message) || e))
+          patchLast((m) => ({ ...m, streaming: false }))
+        } finally { setBusy(false) }
+      }
+
+      const copy = (text) => { try { navigator.clipboard.writeText(text) } catch { /* ignore */ } }
+
+      return h('div', { className: 'ghc-main ghc-draft-chat' },
+        h('div', { className: 'ghc-thread-head' },
+          h('button', { type: 'button', className: 'ghc-back', onClick: onBack }, '← 返回'),
+          h('div', { className: 'ghc-thread-title' },
+            h('span', { className: 'ghc-grow' }, '起草回复 · #' + number + ' ' + (title || '')),
+          ),
+        ),
+        error ? h('div', { className: 'ghc-notice' }, error) : null,
+        h('div', { className: 'ghc-draft-scroll', ref: listRef },
+          messages.length === 0
+            ? h('div', { className: 'ghc-draft-empty' }, '想怎么回？我可以帮你想措辞、改短、换个语气。')
+            : messages.map((m, i) => m.role === 'user'
+              ? h('div', { key: i, className: 'ghc-draft-msg is-user' }, h('div', { className: 'ghc-draft-bubble' }, m.text))
+              : h('div', { key: i, className: 'ghc-draft-msg is-assistant' },
+                  m.reasoning ? h('details', { className: 'ghc-draft-reasoning', open: m.streaming ? true : undefined },
+                    h('summary', null, m.streaming ? '思考中…' : '思考过程'),
+                    h('div', { className: 'ghc-draft-reasoning-text' }, m.reasoning),
+                  ) : null,
+                  m.text
+                    ? h('div', { className: 'ghc-draft-bubble' }, m.streaming
+                        ? h('div', { className: 'ghc-draft-plain' }, m.text)
+                        : h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(m.text, 'draft' + i + '-')))
+                    : (m.streaming ? h('div', { className: 'ghc-draft-thinking' }, '正在思考…') : null),
+                  !m.streaming && m.text ? h('div', { className: 'ghc-draft-actions' },
+                    h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', onClick: () => copy(m.text) }, '复制'),
+                    h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-primary', onClick: () => onUseReply && onUseReply(m.text) }, '用作回复'),
+                  ) : null,
+                ),
+            ),
+        ),
+        h('div', { className: 'ghc-draft-composer' },
+          h('textarea', {
+            className: 'ghc-textarea ghc-draft-input', rows: 2, placeholder: '想怎么回？',
+            'aria-label': '临时起草对话输入', value: input,
+            onChange: (e) => setInput(e.target.value),
+            onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !(e.nativeEvent && e.nativeEvent.isComposing)) { e.preventDefault(); send() } },
+          }),
+          h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !input.trim(), onClick: send }, busy ? '思考中…' : '发送'),
+        ),
+      )
+    }
+
     function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
@@ -1429,6 +1549,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       }, [menuId, pickerId])
       const [cardId, setCardId] = useState(null)
       const [channelMenuOpen, setChannelMenuOpen] = useState(false)
+      const [draftChatOpen, setDraftChatOpen] = useState(false)
       // Close the channel menu on outside click or Escape, like a native menu.
       useEffect(() => {
         if (!channelMenuOpen) return undefined
@@ -1554,6 +1675,20 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       if (error) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty ghc-error' }, error))
       if (!detail) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty' }, '选择一个频道'))
       const t = detail.thread
+      if (draftChatOpen) {
+        return h(DraftChat, {
+          key: 'draft-' + (repo || '') + '#' + detail.number,
+          repo: (detail.repo && String(detail.repo)) || repo,
+          number: detail.number,
+          title: t.title,
+          onBack: () => setDraftChatOpen(false),
+          onUseReply: (text) => {
+            if (typeof setDraft === 'function') setDraft(text)
+            setFlash('已填入回复框，请检查后发送')
+            setDraftChatOpen(false)
+          },
+        })
+      }
       const mentionMatch = /(?:^|\s)@([A-Za-z0-9_.-]*)$/.exec(draft || '')
       const people = Array.from(new Set([viewerLogin, t.author, ...detail.comments.map((c) => c.author)])).filter(Boolean)
       const mentionCandidates = mentionMatch
@@ -1830,8 +1965,8 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
                 // Drafting is a way to write a reply, so it belongs beside the
                 // send button, not as a page-level action in the header.
                 onDraftReply ? h('button', {
-                  type: 'button', className: 'ghc-tool ghc-draft-btn', title: '让 Agent 起草回复', 'aria-label': '让 Agent 起草回复',
-                  onClick: onDraftReply,
+                  type: 'button', className: 'ghc-tool ghc-draft-btn', title: '临时起草对话', 'aria-label': '临时起草对话',
+                  onClick: () => setDraftChatOpen(true),
                 }, h(SparkIcon, { size: 15 })) : null,
                 h('button', { type: 'button', className: 'ghc-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
