@@ -27,7 +27,7 @@ import { ChatService, MAX_COMMENT_CHARS } from './lib/chat-service.js'
 import { SessionRegistry } from './lib/sessions.js'
 import { Inbox, formatEntry } from './lib/inbox.js'
 import { createApiHandler } from './lib/http-api.js'
-import { detectGitHubRepo } from './lib/project.js'
+import { detectGitHubRepo, detectGiteeRepo } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
 
 const execFileAsync = promisify(execFile)
@@ -360,7 +360,8 @@ export function apply(ctx, config) {
     if (!agent) throw new Error('unknown or inactive Session')
     const cwd = agent.session?.header?.cwd ?? null
     if (!cwd) return { sessionId, cwd: null, repo: null }
-    return { sessionId, cwd, repo: await detectGitHubRepo(cwd) }
+    const repo = state.provider === 'gitee' ? await detectGiteeRepo(cwd) : await detectGitHubRepo(cwd)
+    return { sessionId, cwd, repo }
   }
 
   const watchHub = new WatchHub({

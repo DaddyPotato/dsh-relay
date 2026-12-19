@@ -115,7 +115,9 @@
 - 没有 GraphQL：分支列表只有分支名/短 SHA（没有最近提交标题、作者、时间，也不标默认分支）。
 - **通知轮询 watcher 在 Gitee 下关闭**：Gitee 通知载荷不同，`/gh-inbox` 的 @ 通知只对 GitHub 生效；聊天面板本身可用
   （当前线程的 WatchHub 用内容的 SHA1 当 ETag 轮询，非 GitHub 的 304 免费配额）。
-- 搜索走 Gitee `/search/issues`（拼了 `关键词 owner/repo` 并尽量按仓库过滤；实际行为需真实令牌验证）。
+- 搜索走仓库级 `GET /repos/{owner}/{repo}/issues?q=…&state=all`（Gitee 全局 `/search/issues` 需要额外令牌权限，实测 403）；
+  已用真实令牌验证 q 搜索能返回匹配的 issue。
+- 项目关联支持 gitee.com remote（https / git@ / ssh），按 provider 选择 GitHub 或 Gitee 的 remote 解析。
 - 表情回应没有做（Gitee 也没接）；成员/参与者、频道编辑、评论、新建 issue 已按同一套方法映射到 Gitee 接口。
 - Gitee 的 state 还可能是 progressing/rejected，面板按原样显示。
 
