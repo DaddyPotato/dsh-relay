@@ -431,6 +431,25 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function CloseIcon({ size = 15 }) {
+      return h(LineIcon, { size },
+        h('circle', { cx: 12, cy: 12, r: 8 }),
+        h('path', { d: 'M9 9l6 6M15 9l-6 6' }),
+      )
+    }
+    function ReopenIcon({ size = 15 }) {
+      return h(LineIcon, { size },
+        h('path', { d: 'M4 12a8 8 0 1 0 2.4-5.7' }),
+        h('path', { d: 'M4 4v4h4' }),
+      )
+    }
+    function ArchiveIcon({ size = 15 }) {
+      return h(LineIcon, { size },
+        h('rect', { x: 3, y: 4, width: 18, height: 4, rx: 1 }),
+        h('path', { d: 'M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M9 12h6' }),
+      )
+    }
+
     function ChatIcon({ size }) {
       const s = size || 18
       return h('svg', {
@@ -563,6 +582,16 @@ window.__ModuleLoader__.load({
       if (r.startsWith('gitee:')) { host = 'https://gitee.com'; path = r.slice('gitee:'.length) }
       else if (r.startsWith('github:')) { path = r.slice('github:'.length) }
       return host + '/' + path.replace(/^\/+/, '')
+    }
+
+    /**
+     * Authorship marks for one message. An Agent-drafted reply is posted
+     * under the user's own account (their token), so the name and avatar
+     * stay theirs; the row only gains an "Agent" mark. Grouping never hides
+     * the mark — it moves to the row when the head is collapsed.
+     */
+    function messageMarks(c, { grouped = false } = {}) {
+      return { author: c && c.author, agent: Boolean(c && c.agent), grouped }
     }
 
     /**
@@ -1006,6 +1035,11 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 .rl-msg:hover, .rl-msg:focus-within { background: var(--rl-surface); }
 .rl-msg::before { display: none; }
 .rl-msg-avatar { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+/* Agent-drafted: the avatar is still the user's; a small spark sits in its corner. */
+.rl-msg-avatar { position: relative; }
+.rl-avatar-spark { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--rl-accent); color: #fff; font-size: 8px; line-height: 1; box-shadow: 0 0 0 2px var(--rl-bg); }
+/* Grouped Agent follow-up: a slim head with only the mark and the time. */
+.rl-msg-head-grouped { min-height: 0; padding: 0 0 2px; gap: 6px; }
 .rl-msg-body { flex: 1; min-width: 0; }
 .rl-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
 .rl-author { font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1115,6 +1149,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-msg-actions .rl-menu-wrap { position: static; }
 .rl-msg-menu { top: calc(100% + 6px); right: 0; left: auto; min-width: 150px; }
 .rl-menu-item svg { flex: 0 0 auto; color: var(--rl-muted); }
+.rl-thread-menu { min-width: 224px; }
+.rl-menu-item-rich { flex-wrap: wrap; row-gap: 1px; align-items: flex-start; }
+.rl-menu-item-rich > svg { margin-top: 1px; }
+.rl-menu-item-sub { flex: 0 0 100%; padding-left: 23px; color: var(--rl-muted); font-size: 10.5px; font-weight: 500; line-height: 1.4; }
+.rl-menu-item-rich:hover .rl-menu-item-sub { color: var(--rl-muted); }
 .rl-menu-item:hover svg { color: inherit; }
 .rl-menu-item-danger { color: var(--rl-danger); }
 .rl-menu-item-danger svg { color: var(--rl-danger); }
@@ -1727,11 +1766,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         const isMine = Boolean(viewerLogin && c.author === viewerLogin)
         const editing = editingId === c.id
         const items = reactions[c.id] || []
-        return h('div', { key: c.id, className: 'rl-msg' + (grouped ? ' is-grouped' : '') },
+        const marks = messageMarks(c, { grouped })
+        return h('div', { key: c.id, className: 'rl-msg' + (grouped ? ' is-grouped' : '') + (marks.agent ? ' is-agent' : '') },
           grouped
             ? h('span', { className: 'rl-msg-avatar rl-msg-avatar-empty', 'aria-hidden': 'true' })
-            : h('span', { className: 'rl-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
+            : h('span', { className: 'rl-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } },
+                String(c.author || '?').slice(0, 1).toUpperCase(),
+                marks.agent ? h('span', { className: 'rl-avatar-spark', title: 'Agent 起草' }, '✦') : null,
+              ),
           h('div', { className: 'rl-msg-body' },
+            // A grouped follow-up hides the whole head; keep the Agent mark visible on the row.
+            grouped && marks.agent ? h('div', { className: 'rl-msg-head rl-msg-head-grouped' },
+              h('span', { className: 'rl-agent-badge', title: 'Agent 起草' }, 'AGENT'),
+              c.createdAt ? h('time', { className: 'rl-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
+            ) : null,
             grouped ? null : h('div', { className: 'rl-msg-head' },
               h(AuthorButton, {
                 id: 'h:' + c.id,
@@ -1740,7 +1788,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 cardId, setCardId,
                 onMention: mentionSomeone,
               }),
-              c.agent ? h('span', { className: 'rl-agent-badge' }, 'AGENT') : null,
+              c.agent ? h('span', { className: 'rl-agent-badge', title: 'Agent 起草，由你确认后发出' }, 'AGENT') : null,
               /\[bot\]$/.test(c.author) ? h('span', { className: 'rl-bot-badge' }, 'BOT') : null,
               c.createdAt ? h('time', { className: 'rl-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
             ),
@@ -1869,27 +1917,37 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多',
                 onClick: () => setChannelMenuOpen((v) => !v),
               }, '⋯'),
-              channelMenuOpen ? h('div', { className: 'rl-menu', role: 'menu' },
-                onWake ? h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setChannelMenuOpen(false); onWake() } }, '让 Agent 直接处理（不经审核）') : null,
-                issueActions && issueActions.canClose ? h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setChannelMenuOpen(false); issueActions.onToggle() } }, issueActions.closed ? '重新打开' : (issueActions.isPull ? '关闭 PR' : '关闭 Issue')) : null,
-                onWake && (channelActions || issueActions) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
+              channelMenuOpen ? h('div', { className: 'rl-menu rl-thread-menu', role: 'menu' },
+                onWake ? h('button', {
+                  type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
+                  onClick: () => { setChannelMenuOpen(false); onWake() },
+                }, h(SparkIcon, { size: 15 }), '让 Agent 处理', h('span', { className: 'rl-menu-item-sub' }, '立即唤醒 · 跳过收件箱审核')) : null,
+                onWake && (channelActions || (issueActions && issueActions.canClose)) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 channelActions ? [
-                  h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
+                  h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } },
+                    h(EditIcon, { size: 15 }), '编辑频道', h('span', { className: 'rl-menu-item-sub' }, '修改名称和话题')),
                   h('button', {
                     key: 'pin',
                     type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
-                    className: 'rl-menu-item' + (channelActions.pinned ? ' is-checked' : ''),
+                    className: 'rl-menu-item rl-menu-item-rich' + (channelActions.pinned ? ' is-checked' : ''),
                     onClick: () => { setChannelMenuOpen(false); channelActions.onTogglePin() },
-                  }, h('span', { className: 'rl-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : ''), '置顶'),
+                  }, h(PinIcon, { size: 15 }), '置顶',
+                    h('span', { className: 'rl-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : ''),
+                    h('span', { className: 'rl-menu-item-sub' }, channelActions.pinned ? '已置顶 · 仅自己可见' : '显示在列表顶部 · 仅自己可见')),
                 ] : null,
-                // Archive is personal and local, so it is the one list action
-                // every thread has — even where closing is not permitted.
-                (channelActions || issueActions) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
+                channelActions && issueActions && issueActions.canClose ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
+                issueActions && issueActions.canClose ? h('button', {
+                  type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
+                  onClick: () => { setChannelMenuOpen(false); issueActions.onToggle() },
+                }, issueActions.closed ? h(ReopenIcon, { size: 15 }) : h(CloseIcon, { size: 15 }),
+                  issueActions.closed ? '重新打开' : (issueActions.isPull ? '关闭 PR' : '关闭 Issue'),
+                  h('span', { className: 'rl-menu-item-sub' }, issueActions.closed ? '对所有人可见' : '对所有人可见 · 可重新打开')) : null,
+                (onWake || channelActions || (issueActions && issueActions.canClose)) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 (channelActions || issueActions) ? h('button', {
-                  type: 'button', role: 'menuitem',
-                  className: 'rl-menu-item',
+                  type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
                   onClick: () => { setChannelMenuOpen(false); (channelActions || issueActions).onArchive() },
-                }, (channelActions || issueActions).archived ? '取消归档' : '归档') : null,
+                }, h(ArchiveIcon, { size: 15 }), (channelActions || issueActions).archived ? '取消归档' : '归档',
+                  h('span', { className: 'rl-menu-item-sub' }, (channelActions || issueActions).archived ? '恢复显示在列表中' : '仅自己可见 · 可在已归档中找回')) : null,
               ) : null,
             ) : null,
           ),
@@ -3865,6 +3923,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       migrateStoragePrefix,
       threadActions,
       userCardFacts,
+      messageMarks,
       userCardAnchor,
       USER_CARD_H,
       repoWebUrl,
