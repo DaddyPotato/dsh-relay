@@ -11,7 +11,9 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   that repo carrying the label is a channel (title = name, body = topic, its comments
   are the timeline). The panel opens in `频道` mode with a channel list, `＋ 新建频道`,
   and can switch to `项目线程` (repo/project issue threads). Defaults: `octocat/team-chat`
-  with channels #大厅 / #后端 / #产品.
+  with channels #大厅 / #后端 / #产品. Channels can be renamed / topic-edited / archived.
+- **Members tab** — repository collaborators (login + role) and per-channel participants
+  (issue author + comment authors; a “who spoke here” list, not a membership table).
 - **Branches tab** — a read-only `GitHub 分支` tab: branches newest-commit first
   with last commit message/author/time, default flag, short SHA, and the open PR
   for that head branch (GraphQL). No checkout, no ahead/behind yet.
