@@ -309,21 +309,53 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const TAB_ID = '@local/dsh-github-chat'
+    const TAB_KIND = 'github-chat'
+
+    /** Compact button shown in the Session title row; opens the right-sidebar tab. */
+    function HeaderOpenButton(props) {
+      return h('button', {
+        type: 'button',
+        title: '在右侧栏打开 GitHub 聊天（对话与输入框保持可见）',
+        onClick: () => { if (props && typeof props.open === 'function') props.open() },
+        style: {
+          display: 'inline-flex', alignItems: 'center', gap: 6,
+          padding: '4px 8px', borderRadius: 6, border: '1px solid ' + C.border,
+          background: 'transparent', color: 'inherit', cursor: 'pointer',
+          fontSize: 12, lineHeight: 1.4,
+        },
+      }, h(ChatIcon, { size: 15 }), h('span', null, 'GitHub 聊天'))
+    }
+
     return {
-      inject: ['slots'],
+      // The tab itself is contributed through the right-sidebar registry; the
+      // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
+      // chat then sits BESIDE the conversation instead of replacing it, so the
+      // DSH composer stays visible while you read GitHub threads.
+      inject: ['slots', 'sidebarRightTabs', 'sidebarRight'],
       apply(ctx) {
-        ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: 'github-chat',
-        }, ChatPanel))
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: 'github-chat',
-          order: 40,
-          label: 'GitHub 聊天',
-        }, function GitHubPanelIcon(props) {
-          return h(ChatIcon, { size: props && props.size })
+        ctx.effect(() => ctx.sidebarRightTabs.register({
+          id: TAB_ID,
+          kind: TAB_KIND,
+          title: () => 'GitHub 聊天',
+          guide: [{
+            id: TAB_KIND,
+            order: 50,
+            title: () => 'GitHub 聊天',
+            description: () => '把 GitHub 的 issue / PR 线程当作聊天频道，和当前对话并排看',
+          }],
         }))
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: TAB_ID,
+        }, ChatPanel)))
+        ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+          name: 'conversation.session.header.actions',
+          id: 'github-chat-open',
+          order: 50,
+          label: 'GitHub 聊天',
+          inject: () => ({ open: () => ctx.sidebarRight.openTab(TAB_KIND) }),
+        }, HeaderOpenButton)))
       },
     }
   },

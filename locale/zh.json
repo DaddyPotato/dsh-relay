@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "GitHub 聊天",
-    "description": "把 GitHub 仓库的 issue / PR 线程当作聊天频道：在 DSH 左侧栏打开面板查看讨论、直接发表评论；有人 @ 你、请求你评审或给你指派时，把这条通知送进 DSH 会话（默认需人工放行）。身份与访问权限沿用你的 GitHub 账号与 gh CLI 登录；代码仍在 Git 里。",
+    "description": "把 GitHub 仓库的 issue / PR 线程当作聊天频道：在 DSH 对话旁的右侧栏打开面板查看讨论、直接发表评论；有人 @ 你、请求你评审或给你指派时，把这条通知送进 DSH 会话（默认需人工放行）。身份与访问权限沿用你的 GitHub 账号与 gh CLI 登录；代码仍在 Git 里。",
     "detail": "docs/DETAIL.md"
   }
 }
