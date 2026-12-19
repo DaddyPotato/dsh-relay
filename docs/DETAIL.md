@@ -28,6 +28,19 @@
 
    把 `inbound` 设为 `steer` 可跳过收件箱直接投递——只建议在完全信任的环境用。
 
+## 与项目关联
+
+打开某个会话的「GitHub 聊天」标签页时，面板会带着当前 Session 的 id 问 Host：
+这个会话的工作目录是哪个 git 检出？它的 GitHub remote 是哪个仓库？
+
+- 有结果时，仓库下拉会**自动选中当前项目的仓库**（`origin` 优先，其次其他 GitHub remote；
+  支持 `https://github.com/o/r.git`、`git@github.com:o/r.git`、`ssh://…` 等写法）。
+- 工作目录不是 git 仓库、或没有指向 github.com 的 remote 时，回退到配置里的 `repos`
+  （或让你手输 `owner/name`）。
+- `repos` 只是**默认列表**，不是白名单：你的 gh 账号能访问的任意 `owner/name` 都能在面板里输入使用。
+
+相关接口：`GET /api/github-chat/project?sessionId=<id>` → `{ sessionId, cwd, repo }`。
+
 ## Agent 工具
 
 | 工具 | 作用 |
@@ -42,7 +55,7 @@
 - id: github-chat
   name: '@local/dsh-github-chat'
   config:
-    repos: []              # owner/name 列表；留空则面板内输入
+    repos: []              # 默认/常用仓库（owner/name）；打开会话时会优先跟随该会话项目的 git remote
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
     apiBase: https://api.github.com
@@ -54,7 +67,8 @@
 
 ## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
 
-- `GET /api/github-chat/me` → 当前登录用户 + 已配置仓库
+- `GET /api/github-chat/me` → 当前登录用户 + 默认仓库列表
+- `GET /api/github-chat/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库
 - `GET /api/github-chat/threads?repo=owner/name&state=all`
 - `GET /api/github-chat/thread?repo=…&number=12`
 - `POST /api/github-chat/comment` `{repo, number, body}`

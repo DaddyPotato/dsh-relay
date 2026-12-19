@@ -8,6 +8,10 @@
 //   - dedupe on a second poll
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { apply, Config, inject, name } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -77,18 +81,19 @@ function makeCtx() {
   const effects = []
   const logs = []
   const routes = []
+  const agentMap = new Map()
   const ctx = {
     logger: { info: (...a) => logs.push(['info', ...a]), warn: (...a) => logs.push(['warn', ...a]) },
     tools: { register: (tool) => { tools.push(tool); return () => {} } },
     commands: { register: (def) => { commands.set(def.name, def); return () => commands.delete(def.name) } },
-    agents: { list: () => [] },
+    agents: { list: () => [...agentMap.values()], get: (id) => agentMap.get(id) },
     on: (ev, fn) => { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); return () => {} },
     effect: (fn) => { const dispose = fn(); effects.push(dispose); return dispose },
     inject: (_names, fn) => fn(ctx),
     provide: (n, v) => { ctx[n] = v; return () => {} },
     webServer: { register: (route) => { routes.push(route); return () => {} } },
   }
-  return { ctx, tools, commands, handlers, effects, logs, routes }
+  return { ctx, tools, commands, handlers, effects, logs, routes, agentMap }
 }
 
 const waitFor = async (fn, ms = 2000) => {
@@ -176,9 +181,9 @@ await t('gh_chat_reply posts a real comment through the mock API', async () => {
   assert.deepEqual(mock.state.posts, [{ body: '来自测试的回复' }])
 })
 
-await t('gh_chat_reply rejects blank bodies and calls for unconfigured repos', async () => {
+await t('gh_chat_reply rejects blank bodies and malformed repo slugs', async () => {
   await assert.rejects(() => tool('gh_chat_reply').execute({ number: 12, body: '   ' }, {}), /non-whitespace/)
-  await assert.rejects(() => tool('gh_chat_list').execute({ repo: 'other/repo' }, {}), /not configured/)
+  await assert.rejects(() => tool('gh_chat_list').execute({ repo: 'not-a-repo' }, {}), /invalid repository/)
 })
 
 await t('registers the /api/github-chat route on webServer', () => {
@@ -216,6 +221,31 @@ await t('GET /me, /threads, /thread, /inbox return panel data', async () => {
   const inbox = await getJson('/inbox')
   assert.equal(inbox.body.entries.length, 1)
   assert.equal(inbox.body.entries[0].number, 12)
+})
+
+await t('GET /project resolves the active Session cwd git remote to a GitHub repo', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-chat-proj-'))
+  execFileSync('git', ['-C', dir, 'init', '-q'])
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'git@github.com:acme/pair-mesh.git'])
+  world.agentMap.set('sess-proj-1', { id: 'sess-proj-1', session: { header: { cwd: dir } } })
+  const r = await getJson('/project?sessionId=sess-proj-1')
+  assert.equal(r.status, 200)
+  assert.equal(r.body.repo, 'acme/pair-mesh')
+  assert.equal(r.body.cwd, dir)
+
+  // A directory with no git remote resolves to null, not an error.
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-chat-plain-'))
+  world.agentMap.set('sess-plain-1', { id: 'sess-plain-1', session: { header: { cwd: plain } } })
+  const p = await getJson('/project?sessionId=sess-plain-1')
+  assert.equal(p.status, 200)
+  assert.equal(p.body.repo, null)
+
+  const bad = await getJson('/project?sessionId=does-not-exist')
+  assert.equal(bad.status, 400)
+  assert.match(bad.body.error, /unknown or inactive Session/)
+
+  fs.rmSync(dir, { recursive: true, force: true })
+  fs.rmSync(plain, { recursive: true, force: true })
 })
 
 await t('POST /comment publishes through the same ChatService as the tool', async () => {

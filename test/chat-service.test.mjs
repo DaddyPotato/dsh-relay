@@ -42,10 +42,12 @@ await t('listThreads uses the single configured repo and strips bodies', async (
   assert.deepEqual(calls[0], ['listThreads', 'acme/pair-mesh', { state: 'all' }])
 })
 
-await t('repo validation: unconfigured rejected, multiple require explicit, empty allows any', async () => {
+await t('repo resolution: explicit repo is always allowed (project repo), multiple require explicit, empty allows any', async () => {
   const { github } = makeStub()
   const single = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
-  await assert.rejects(() => single.listThreads({ repo: 'other/repo' }), /not configured/)
+  // A repo detected from the project's git remote works without editing config.repos.
+  const other = await single.listThreads({ repo: 'other/repo' })
+  assert.equal(other.repo, 'other/repo')
 
   const many = new ChatService({ github, config: { repos: ['a/b', 'c/d'] } })
   await assert.rejects(() => many.listThreads({}), /repo is required/)

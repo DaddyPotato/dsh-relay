@@ -6,6 +6,9 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
   button or the right-bar guide: repository picker, issue/PR thread list, comment
   stream, composer. It sits BESIDE the conversation so the DSH chat composer stays
   visible. Sending posts a real GitHub comment as the user signed in to `gh`.
+- **Project association** — opening the tab in a Session asks the Host for that
+  Session's working directory, resolves its GitHub git remote (origin first), and
+  preselects that repo. `repos` is just the default list, not an allow-list.
 - **Wakeups** — the Host polls GitHub notifications; mentions, review requests
   and assignments are parked in an inbox (default) and a human admits one into
   a Session with `/gh-accept <n>` (or the panel's "让我的 Agent 看这条").
@@ -31,6 +34,7 @@ lib/github.js       GitHub REST subset (fetch)
 lib/watcher.js      notification polling + dedupe -> events
 lib/chat-service.js single business implementation (panel + tools)
 lib/http-api.js     JSON API handler registered on ctx.webServer
+lib/project.js      Session cwd -> git remote -> GitHub owner/name
 lib/inbox.js        parked notifications awaiting human approval
 lib/sessions.js     which DSH Sessions are addressable + delivery
 test/               Node test suite with a mock GitHub API server
