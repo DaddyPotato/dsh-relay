@@ -1193,7 +1193,6 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-members' },
           h('section', { className: 'ghc-col' },
             h('h3', { className: 'ghc-section-title' }, '仓库成员' + (data ? ' · ' + data.members.length : '')),
-            h('div', { className: 'ghc-meta' }, '来自仓库协作者（collaborators）；与企业/组织成员不是同一份名单'),
             !data
               ? h(SkeletonList)
               : data.members.length === 0
@@ -1210,12 +1209,11 @@ window.__ModuleLoader__.load({
           channels.length ? h('section', { className: 'ghc-col' },
             h('h3', { className: 'ghc-section-title' }, '频道参与者'),
             h('select', { className: 'ghc-select', value: channelNumber, 'aria-label': '频道', onChange: (e) => setChannelNumber(e.target.value) },
-              h('option', { value: '' }, '选一个频道，看谁在这里说过话…'),
+              h('option', { value: '' }, '选择频道'),
               channels.map((c) => h('option', { key: c.number, value: String(c.number) }, c.title)),
             ),
             channelNumber && data && data.participants
               ? h('div', { className: 'ghc-col' },
-                  h('div', { className: 'ghc-meta' }, '按 issue 作者和评论作者统计的“参与过的人”，不是成员表'),
                   h('div', { className: 'ghc-member-list' },
                     data.participants.map((p) => h('div', { key: p.login, className: 'ghc-member' },
                       h('span', { className: 'ghc-member-name' }, '@' + p.login),
@@ -1867,6 +1865,7 @@ window.__ModuleLoader__.load({
     return {
       // Pure decision helpers, exported for tests.
       chooseRepo,
+      renderMarkdown,
       repoStatus,
       repoStore,
       // The tab itself is contributed through the right-sidebar registry; the

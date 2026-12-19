@@ -221,6 +221,18 @@ await t('chooseRepo is exported for the derived effect', () => {
   assert.equal(typeof mod.chooseRepo, 'function')
 })
 
+await t('renderMarkdown renders headings, bold, code, lists, fences, quotes and mentions', () => {
+  const tree = mod.renderMarkdown('## 标题\n\n**bold** and `code` @bob\n\n- one\n- two\n\n```js\nlet x = 1\n```\n\n> quote')
+  const json = JSON.stringify(tree)
+  assert.ok(json.includes('strong'))
+  assert.ok(json.includes('ghc-codeblock'))
+  assert.ok(json.includes('blockquote'))
+  assert.ok(json.includes('ul'))
+  assert.ok(json.includes('ghc-mention'))
+  assert.ok(json.includes('ghc-md-heading'))
+  assert.ok(json.includes('标题'))
+})
+
 // ---- repo status strip (pure) ---------------------------------------------
 
 await t('repoStatus: following the project is the anchor — accent tone, project label', () => {
