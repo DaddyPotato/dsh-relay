@@ -740,6 +740,33 @@ window.__ModuleLoader__.load({
       return rows.map((r, i) => [r, i]).sort((a, b) => tier(a[0]) - tier(b[0]) || a[1] - b[1]).map(([r]) => r)
     }
 
+    /**
+     * Project sidebar order: known refs first in the saved order, unknown refs
+     * keep their original relative order afterwards. Stable and pure.
+     */
+    function orderProjects(list, order) {
+      const rows = Array.isArray(list) ? list : []
+      const pos = new Map((Array.isArray(order) ? order : []).map((r, i) => [r, i]))
+      return rows.map((r, i) => [r, i])
+        .sort((a, b) => {
+          const ai = pos.has(a[0]) ? pos.get(a[0]) : Infinity
+          const bi = pos.has(b[0]) ? pos.get(b[0]) : Infinity
+          return ai === bi ? a[1] - b[1] : ai - bi
+        })
+        .map(([r]) => r)
+    }
+
+    /** Move `from` so it occupies `to`'s position in the list (the others shift). */
+    function moveProjectInOrder(list, from, to) {
+      const current = Array.isArray(list) ? list : []
+      if (!from || !to || from === to) return current.slice()
+      const target = current.indexOf(to)
+      if (target < 0 || current.indexOf(from) < 0) return current.slice()
+      const next = current.filter((r) => r !== from)
+      next.splice(target, 0, from)
+      return next
+    }
+
     /** Split rows into what the list shows now and what the "已归档 · N" toggle hides. */
     function partitionByArchive(rows, isArchived) {
       const visible = []
@@ -2166,6 +2193,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-projects-head .rl-identity { display: inline-flex; align-items: center; flex: 0 1 auto; max-width: 46%; padding: 2px 7px; border-radius: 999px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rl-project-row { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--rl-ink); font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; transition: background-color 140ms ease-out, color 140ms ease-out; }
 .rl-project-row:hover { background: var(--rl-hover); }
+.rl-project-row[draggable="true"] { cursor: grab; }
+.rl-project-row[draggable="true"]:active { cursor: grabbing; }
+.rl-project-row.is-dragging { opacity: 0.45; }
+.rl-project-row.is-drop-target { background: var(--rl-tint); box-shadow: inset 0 2px 0 var(--rl-accent); }
 .rl-project-row.is-active { background: var(--rl-tint); color: var(--rl-accent); }
 .rl-project-row:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
 .rl-project-caret { width: 12px; flex: 0 0 12px; text-align: center; font-size: 10px; color: var(--rl-muted); }
@@ -4214,6 +4245,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [showClosedThreads, setShowClosedThreads] = useState(false)
       const [inboxJump, setInboxJump] = useState(null)
       const [collapsedProject, setCollapsedProject] = useState('')
+      const [projectOrder, setProjectOrder] = useState(() => {
+        try {
+          const raw = JSON.parse(localStorage.getItem('dsh-relay/project-order') || '[]')
+          return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string') : []
+        } catch { return [] }
+      })
+      const [draggingProject, setDraggingProject] = useState('')
+      const [dropTarget, setDropTarget] = useState('')
       modeRef.current = mode
       selectedRef.current = selected
 
@@ -4818,6 +4857,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (!accountQueryText) return true
         return String(r.name || r.ref || '').toLowerCase().includes(accountQueryText)
       })
+      const orderedWorkspaceList = orderProjects(workspaceList, projectOrder)
+      const moveProject = (from, to) => {
+        const next = moveProjectInOrder(orderedWorkspaceList, from, to)
+        if (next.join('\n') === orderedWorkspaceList.join('\n')) return
+        setProjectOrder(next)
+        try { localStorage.setItem('dsh-relay/project-order', JSON.stringify(next)) } catch { /* private mode */ }
+      }
       const switchRepo = (nr) => {
         if (!nr) return
         track('repo.switch')
@@ -4913,15 +4959,37 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   h('h3', { className: 'rl-projects-title' }, '项目'),
                   connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
                 ),
-                workspaceList.map((r) => {
+                orderedWorkspaceList.map((r) => {
                   const active = r === repo
                   const open = active && collapsedProject !== r
+                  const dragging = draggingProject === r
+                  const dropping = dropTarget === r && Boolean(draggingProject) && draggingProject !== r
                   return [
                     h('button', {
                       key: 'project:' + r, type: 'button',
-                      className: 'rl-project-row' + (active ? ' is-active' : ''),
+                      className: 'rl-project-row' + (active ? ' is-active' : '') + (dragging ? ' is-dragging' : '') + (dropping ? ' is-drop-target' : ''),
                       'aria-expanded': active ? (open ? 'true' : 'false') : 'false',
                       title: r.replace(/^(?:github|gitee):/i, ''),
+                      draggable: true,
+                      onDragStart: (e) => {
+                        setDraggingProject(r)
+                        try { if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r) } } catch { /* ignore */ }
+                      },
+                      onDragEnd: () => { setDraggingProject(''); setDropTarget('') },
+                      onDragOver: (e) => {
+                        if (!draggingProject || draggingProject === r) return
+                        try { e.preventDefault() } catch { /* ignore */ }
+                        try { if (e.dataTransfer) e.dataTransfer.dropEffect = 'move' } catch { /* ignore */ }
+                        if (dropTarget !== r) setDropTarget(r)
+                      },
+                      onDragLeave: (e) => { const rt = e.relatedTarget; if (rt && e.currentTarget && typeof e.currentTarget.contains === 'function' && e.currentTarget.contains(rt)) return; if (dropTarget === r) setDropTarget('') },
+                      onDrop: (e) => {
+                        try { e.preventDefault() } catch { /* ignore */ }
+                        let from = draggingProject
+                        if (!from) { try { from = e.dataTransfer && e.dataTransfer.getData ? e.dataTransfer.getData('text/plain') : '' } catch { from = '' } }
+                        if (from && from !== r) moveProject(from, r)
+                        setDraggingProject(''); setDropTarget('')
+                      },
                       onClick: () => { if (active) setCollapsedProject(open ? r : ''); else switchRepo(r) },
                     },
                       h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
@@ -5360,11 +5428,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               h('span', { className: 'rl-inbox-title' }, b.label),
               h('span', { className: 'rl-inbox-meta' }, b.behaviour + (b.grantedUntil ? ' · 授权至 ' + relativeWhen(new Date(b.grantedUntil).toISOString()) : '')),
             ),
+            // deny: nothing to decide. allow without a grant: always-on, nothing to do.
+            // allow with a grant: it can be revoked. ask: the human can allow it for a while.
             b.level === 'deny' ? null
-              : b.level === 'allow' && !b.grantedUntil && b.behaviour !== 'read.public' && b.behaviour !== 'read.task'
-                ? null
-                : b.grantedUntil
-                  ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => revoke(b.behaviour) }, '撤销')
+              : b.grantedUntil
+                ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => revoke(b.behaviour) }, '撤销')
+                : b.level === 'allow' ? null
                   : h('span', { className: 'rl-row-act' },
                       h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', title: '一小时内不再询问', onClick: () => grant(b.behaviour, 3600) }, '允许 1 小时'),
                       h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', title: '直到重启', onClick: () => grant(b.behaviour) }, '允许到重启'),
@@ -5560,6 +5629,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       repoStatus,
       repoStore,
       sortForList,
+      orderProjects,
+      moveProjectInOrder,
       toggleArchived,
       togglePinned,
       replyBannerLabel,

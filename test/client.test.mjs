@@ -133,6 +133,22 @@ await t('the Session-header action opens the one tab', () => {
   assert.deepEqual(c.opened, ['relay'])
 })
 
+// ---- channel name vs. channel label (pure) --------------------------------------
+
+await t('channelName strips the leading # the user typed, so storage never carries the UI symbol', () => {
+  assert.equal(mod.channelName('#后端'), '后端')
+  assert.equal(mod.channelName('  ##大厅  '), '大厅')
+  assert.equal(mod.channelName('产品'), '产品')
+  assert.equal(mod.channelName('#'), '')
+  assert.equal(mod.channelName('C#'), 'C#', 'a # inside the name is part of the name')
+  assert.equal(mod.channelName('issue #12 修复'), 'issue #12 修复')
+})
+await t('channelLabel adds the # back for display, and never doubles it on legacy titles', () => {
+  assert.equal(mod.channelLabel('后端'), '#后端')
+  assert.equal(mod.channelLabel('#后端'), '#后端', 'titles stored with a # before this change still render once')
+  assert.equal(mod.channelLabel(''), '')
+})
+
 // ---- repository selection precedence (pure) --------------------------------
 
 await t('chooseRepo: a manual pick wins over everything and sticks', () => {
@@ -189,6 +205,34 @@ await t('renderMarkdown: with a mention renderer, @names become whatever it retu
 await t('renderMarkdown: without a mention renderer, @names stay the plain span (other callers unchanged)', () => {
   const tree = mod.renderMarkdown('hi @alice', 'k')
   assert.ok(JSON.stringify(tree).includes('rl-mention'))
+})
+await t('agentMention: @login followed by an Agent mark is one token; the renderer gets agent:true and the mark never renders', () => {
+  const made = []
+  // renderInline calls mention(login, key, agent).
+  const r = (login, _key, agent) => { made.push([login, agent]); return { type: 'Chip', props: { login, agent } } }
+  // /agent is what we write; 🤖 and :robot: are still read for history.
+  for (const body of ['@octocat /agent 看一下', '@octocat 🤖 看一下', '@octocat :robot: 看一下', '/agent @octocat 看一下', '🤖 @octocat 看一下']) {
+    made.length = 0
+    const tree = mod.renderMarkdown(body, 'k', { mention: r })
+    const json = JSON.stringify(tree)
+    assert.deepEqual(made, [['octocat', true]], 'one agent mention in: ' + body)
+    assert.ok(json.includes('"agent":true'), 'renderer output carries agent:true')
+    assert.ok(!json.includes('🤖') && !json.includes(':robot:') && !json.includes('/agent'), 'the routing mark is consumed, not shown: ' + json)
+    assert.ok(json.includes('看一下'), 'the rest of the text stays')
+  }
+  // A bare @login is still a plain person mention.
+  made.length = 0
+  mod.renderMarkdown('问 @octocat 一下', 'k', { mention: r })
+  assert.deepEqual(made, [['octocat', false]], 'bare mention → agent:false')
+  // The word "agent" after a mention is NOT a mark (only the slash form is).
+  made.length = 0
+  mod.renderMarkdown('@octocat agent 请看', 'k', { mention: r })
+  assert.deepEqual(made, [['octocat', false]], 'the bare word "agent" does not trigger the agent route')
+})
+await t('agentMentionBody: the text we POST uses the slash route — never a robot emoji', () => {
+  assert.equal(mod.agentMentionBody('octocat'), '@octocat /agent ')
+  assert.equal(mod.agentMentionBody('  octocat  '), '@octocat /agent ', 'login is trimmed')
+  assert.equal(mod.agentMentionBody('octocat').includes('🤖'), false, 'no emoji in what we write')
 })
 
 await t('renderMarkdown renders headings, bold, code, lists, fences, quotes and mentions', () => {
@@ -410,6 +454,14 @@ await t('sortForList: pinned first, then subscribed, then the rest; archived las
   const sorted = mod.sortForList(rows, isPinned, isArchived).map((r) => r.number)
   assert.deepEqual(sorted, [4, 3, 1, 2])
 })
+await t('project drag order: saved order wins, new refs stay at the end, move lands on target position', () => {
+  assert.deepEqual(mod.orderProjects(['a', 'b', 'c'], ['c', 'a']), ['c', 'a', 'b'])
+  assert.deepEqual(mod.orderProjects(['a', 'b', 'c'], []), ['a', 'b', 'c'])
+  assert.deepEqual(mod.moveProjectInOrder(['a', 'b', 'c'], 'a', 'c'), ['b', 'c', 'a'])
+  assert.deepEqual(mod.moveProjectInOrder(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b'])
+  assert.deepEqual(mod.moveProjectInOrder(['a', 'b', 'c'], 'a', 'a'), ['a', 'b', 'c'])
+})
+
 await t('partitionByArchive: hidden archive count is reported so the list can offer "已归档 · N"', () => {
   const rows = [{ number: 1 }, { number: 2 }, { number: 3 }]
   const isArchived = (n) => n !== 1
@@ -664,6 +716,32 @@ await t('repoStore: back() prefers the chat panel\'s registered handler', () => 
 })
 
 // ---- draft-a-reply prompt (pure) ---------------------------------------------
+
+await t('repoStatus: the team is an anchor in its own right, not a deviation, with the way back to the project', () => {
+  const s = mod.repoStatus({ repo: 'acme/team', repoSource: 'team', projectRepo: 'x/y', chatRepo: 'acme/team' })
+  assert.equal(s.tone, 'anchor', 'team reads as an anchor, not 已切换')
+  assert.equal(s.label, '团队')
+  assert.equal(s.showBack, true, 'offers the way back to the project')
+  assert.equal(s.backTo, 'x/y')
+  assert.match(s.backLabel, /回到当前项目/)
+  // In a Session without a project, the team is simply the anchor — no back.
+  const s2 = mod.repoStatus({ repo: 'acme/team', repoSource: 'team', projectRepo: '', chatRepo: 'acme/team' })
+  assert.equal(s2.tone, 'anchor'); assert.equal(s2.showBack, false)
+})
+
+await t('chooseRepo: a team pick is a deliberate choice that outranks project and default, and sticks', () => {
+  // Clicking a team channel is "take me to the team repo"; it must win over
+  // the project anchor for that Session and survive re-renders, but the
+  // anchor itself is unchanged so "back" still returns to the project.
+  const r = mod.chooseRepo({ chatRepo: 'acme/team', repos: ['a/b'], projectRepo: 'x/y', manual: '', team: true, hasSession: true })
+  assert.deepEqual(r, { repo: 'acme/team', source: 'team' })
+  // Without a team pick nothing changes: project still wins over chatRepo.
+  assert.deepEqual(mod.chooseRepo({ chatRepo: 'acme/team', repos: [], projectRepo: 'x/y', manual: '', team: false, hasSession: true }), { repo: 'x/y', source: 'project' })
+  // A manual pick still outranks the team flag (user typed a repo).
+  assert.deepEqual(mod.chooseRepo({ chatRepo: 'acme/team', repos: [], projectRepo: 'x/y', manual: 'me/picked', team: true, hasSession: true }), { repo: 'me/picked', source: 'manual' })
+  // team without chatRepo is a no-op, never a blank repo.
+  assert.deepEqual(mod.chooseRepo({ chatRepo: '', repos: [], projectRepo: 'x/y', manual: '', team: true, hasSession: true }), { repo: 'x/y', source: 'project' })
+})
 
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
