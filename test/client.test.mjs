@@ -64,7 +64,7 @@ await t('factory returns a Cordis client plugin injecting the right-sidebar serv
     if (name === 'react') return makeReact()
     throw new Error('unexpected require: ' + name)
   })
-  assert.deepEqual([...mod.inject].sort(), ['sidebarRight', 'sidebarRightTabs', 'slots'])
+  assert.deepEqual([...mod.inject].sort(), ['layout', 'sidebarRight', 'sidebarRightTabs', 'slots'])
   assert.equal(typeof mod.apply, 'function')
 })
 
@@ -108,11 +108,13 @@ await t('adds a Session-header action button that opens the tab via sidebarRight
   assert.equal(clicks, 1)
 })
 
-await t('does NOT take over the main panel or the left sidebar (conversation stays visible)', () => {
+await t('contributes an inbox entry + main panel to the left sidebar without replacing the chat tab', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.equal(c.regs.some((r) => r.opts.name === 'main'), false)
-  assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.panellist'), false)
+  assert.ok(c.regs.some((r) => r.opts.name === 'main' && r.opts.key === 'github-chat-inbox'))
+  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'github-chat-inbox'))
+  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'github-chat-inbox'))
+  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat'))
 })
 
 await t('ChatPanel initial render produces a loading element (hooks discipline)', () => {
@@ -473,6 +475,62 @@ await t('replyBannerLabel: an empty body still names the author', () => {
   assert.equal(mod.replyBannerLabel({ author: 'a' }), '回复 a')
 })
 
+await t('replyBody: a reply opens with "@author" so GitHub notifies them; nothing else changes', () => {
+  assert.equal(mod.replyBody('这个不对', 1, 'sergey'), '@sergey 这个不对')
+  // Not a reply → untouched.
+  assert.equal(mod.replyBody('这个不对', undefined, 'sergey'), '这个不对')
+  // Reply but author unknown → untouched (never invent a mention).
+  assert.equal(mod.replyBody('这个不对', 1, ''), '这个不对')
+  assert.equal(mod.replyBody('这个不对', 1, undefined), '这个不对')
+  // Already opens with that mention → not doubled.
+  assert.equal(mod.replyBody('@sergey 这个不对', 1, 'sergey'), '@sergey 这个不对')
+  // A different leading mention is the user's and stays; ours goes in front.
+  assert.equal(mod.replyBody('@mira 看', 1, 'sergey'), '@sergey @mira 看')
+  // A quote seeded by "引用原文" still gets the mention first so the strip
+  // on read keeps working.
+  assert.equal(mod.replyBody('> huh\n\n嗯', 1, 'sergey'), '@sergey > huh\n\n嗯')
+})
+
+await t('replyBody ⇄ parseReplyMarker round-trip: the mention is write-only', async () => {
+  const { parseReplyMarker } = await import('../lib/chat-service.js')
+  const marker = '\n\n<!-- dsh-reply-to:9 -->'
+  const cases = ['这个不对', '> huh\n\n嗯', '@mira 看', '👍']
+  for (const text of cases) {
+    const stored = mod.replyBody(text, 9, 'sergey') + marker
+    const back = parseReplyMarker({ id: 1, body: stored })
+    assert.equal(back.replyTo, 9, 'replyTo survives: ' + JSON.stringify(stored))
+    assert.equal(back.body, text, 'body round-trips: ' + JSON.stringify(stored))
+  }
+})
+
+await t('ThreadList meta: author + relative time only — no comment count, no wall-clock timestamp', () => {
+  const threads = [
+    { number: 12, title: '重设计消息行', author: 'octocat', comments: 3, updatedAt: '2026-12-19T21:12:00+08:00', state: 'open' },
+    { number: 7, title: '另一个', author: 'mira', comments: 0, updatedAt: '2026-12-19T21:31:00+08:00', state: 'open', isPull: true },
+  ]
+  const tree = mod.ThreadList({ threads, selected: 12, onSelect() {}, loading: false, error: null })
+  const s = JSON.stringify(tree)
+  assert.ok(!s.includes('条评论'), 'comment count is gone from the row')
+  assert.ok(!/\d{4}\/\d{1,2}\/\d{1,2}, \d{2}:\d{2}:\d{2}/.test(s), 'no toLocaleString wall-clock timestamp')
+  assert.ok(s.includes('@octocat') && s.includes('@mira'), 'author stays')
+  // Time is relative, like the message rows. Patch Date.now so the fixture
+  // is deterministic: 21:12 is 18 min before "now".
+  const realNow = Date.now
+  Date.now = () => Date.parse('2026-12-19T21:30:00+08:00')
+  try {
+    const s2 = JSON.stringify(mod.ThreadList({ threads, selected: 12, onSelect() {}, loading: false, error: null }))
+    assert.ok(s2.includes('18 分钟前'), 'relative time reads like the message rows: ' + s2.slice(0, 200))
+    assert.ok(s2.includes('刚刚'), 'a just-updated thread reads 刚刚')
+    // Full timestamp is still available on hover.
+    assert.ok(s2.includes('2026'), 'absolute time kept as a hover title')
+  } finally {
+    Date.now = realNow
+  }
+  // Bad/missing dates never crash the list.
+  const s3 = JSON.stringify(mod.ThreadList({ threads: [{ number: 1, title: 'x', author: 'a', comments: 1 }], selected: 0, onSelect() {}, loading: false, error: null }))
+  assert.ok(!s3.includes('Invalid Date'), 'missing updatedAt renders no garbage')
+})
+
 await t('dayDividers: a pill sits before the first root of each new day, but never before the very first root', () => {
   const now = Date.parse('2026-12-19T21:30:00+08:00')
   const roots = [
@@ -627,7 +685,7 @@ await t('repoStore: back() prefers the chat panel\'s registered handler', () => 
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.equal(c.effects.length, 12)
+  assert.equal(c.effects.length, 15)
   for (const d of c.effects) if (typeof d === 'function') d()
 })
 
