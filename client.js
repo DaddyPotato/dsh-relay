@@ -3108,7 +3108,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setSending(true); setSendError('')
         try {
           const body = replyBody(draft, replyTo, replyAuthor)
-          const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body, replyTo } })
+          const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body, replyTo, sessionId: props && props.sessionId } })
           setDraft('')
           if (r && r.woke === false) setDraftNote('已发送，但没能唤醒 Agent：' + (r.wakeError || '没有活跃的 Session'))
           else if (r && r.woke === true) setDraftNote('已发送，已唤醒 Agent 处理')
@@ -3142,7 +3142,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (!detail) return
         setWakeNote('')
         try {
-          const r = await api('/wake', { method: 'POST', body: { repo, number: detail.number } })
+          const r = await api('/wake', { method: 'POST', body: { repo, number: detail.number, sessionId: props && props.sessionId } })
           setWakeNote(r && r.ok ? '已交给当前 Session 的 Agent' : '')
         } catch (e) {
           setWakeNote('失败：' + String((e && e.message) || e))
