@@ -97,6 +97,23 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The composer text for "draft a reply to this thread". Written as an
+     * instruction from the user to the Agent in THIS Session, so the Agent
+     * answers with everything the two of them have discussed here — that is
+     * the whole point: the other side's question is isolated, this Agent is
+     * not. The text itself bounds the task: draft only, no file edits, the
+     * human sends. Nothing is relayed or woken; the user presses Enter.
+     */
+    function draftPrompt({ repo, number, title, author }) {
+      const who = author ? '@' + author : '对方'
+      return [
+        `帮我看一下 ${repo}#${number}「${title}」，${who} 在这里问了一个问题。`,
+        '先用 gh_chat_read 读完整条线程，再结合我们这边讨论过的上下文和当前代码，起草一条回复。',
+        '只起草，不要改任何文件，也不要直接发出去——我确认后再用 gh_chat_reply 发。',
+      ].join('\n')
+    }
+
+    /**
      * Shared repo facts for the three tabs (chat, branches, members). The
      * chat panel is the only writer; the other two subscribe so a deviation
      * made in the chat reads the same everywhere. Module-level so it survives
@@ -340,6 +357,64 @@ window.__ModuleLoader__.load({
       return d.toLocaleString()
     }
 
+    /**
+     * Compact time for the message author row. Under an hour reads relative
+     * ("刚刚" / "N 分钟前"); earlier today reads as clock time; yesterday or
+     * older within 24h reads "N 小时前"; beyond that adds the date (year
+     * only when it differs). Calendar day wins over the hour bucket, as in
+     * Slack — a 13-hour-old 08:05 this morning still reads "08:05".
+     * Invalid or missing input renders as empty — never "Invalid Date".
+     */
+    function relativeWhen(iso, now = Date.now()) {
+      if (!iso) return ''
+      const d = new Date(iso)
+      const t = d.getTime()
+      if (Number.isNaN(t)) return ''
+      const diff = Math.max(0, now - t)
+      const min = Math.floor(diff / 60000)
+      if (min < 1) return '刚刚'
+      if (min < 60) return min + ' 分钟前'
+      const pad = (n) => String(n).padStart(2, '0')
+      const n = new Date(now)
+      if (d.toDateString() === n.toDateString()) return pad(d.getHours()) + ':' + pad(d.getMinutes())
+      const hr = Math.floor(min / 60)
+      if (hr < 24) return hr + ' 小时前'
+      const clock = pad(d.getHours()) + ':' + pad(d.getMinutes())
+      const md = pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+      if (d.getFullYear() === n.getFullYear()) return md + ' ' + clock
+      return d.getFullYear() + '-' + md + ' ' + clock
+    }
+
+    const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六']
+
+    /**
+     * Where day pills go in the root-message list: Map<rootIndex, label> for
+     * the first root of each calendar day. Labels: 今天 / 昨天 / M月D日 周X,
+     * with the year only when it differs from now. Roots with an unusable
+     * date are skipped (no pill) rather than crashing the timeline.
+     */
+    function dayDividers(roots, now = Date.now()) {
+       const out = new Map()
+       const n = new Date(now)
+       const today = new Date(n.getFullYear(), n.getMonth(), n.getDate())
+       let prevKey = null
+       for (let i = 0; i < (roots ? roots.length : 0); i++) {
+         const d = new Date(roots[i] && roots[i].createdAt)
+         if (Number.isNaN(d.getTime())) continue
+         const key = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()
+         if (key === prevKey) continue
+         prevKey = key
+         const day = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+        const diffDays = Math.round((today - day) / 86400000)
+         if (diffDays === 0) { out.set(i, '今天'); continue }
+         if (diffDays === 1) { out.set(i, '昨天'); continue }
+         const md = (d.getMonth() + 1) + '月' + d.getDate() + '日'
+         const wd = '周' + WEEKDAY[d.getDay()]
+         out.set(i, d.getFullYear() === n.getFullYear() ? md + ' ' + wd : d.getFullYear() + '年' + md + ' ' + wd)
+       }
+       return out
+    }
+
     const CSS = `
 .ghc-root {
   --ghc-paper: var(--dsw-alias-bg-base);
@@ -429,6 +504,18 @@ window.__ModuleLoader__.load({
 .ghc-repo-strip.ghc-repo-strip--inline { flex: 0 1 auto; min-width: 0; max-width: 50%; }
 .ghc-repo-strip--inline .ghc-repo-name { font-size: 11px; font-weight: 500; }
 
+/* ---- workspace picker (the single switcher in the chat sidebar) ----
+   Select carries the strip's look: solid dot = anchor, hollow = manual. */
+.ghc-workspace { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ghc-workspace .ghc-row { gap: 8px; }
+.ghc-workspace .ghc-repo-dot { margin-left: 2px; }
+.ghc-workspace-select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 100%; padding: 6px 9px; font-family: var(--ghc-mono); font-size: 11.5px; font-weight: 600; }
+.ghc-workspace.is-deviated .ghc-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ghc-muted); }
+.ghc-workspace.is-deviated .ghc-workspace-select { color: var(--ghc-muted); font-weight: 500; }
+.ghc-workspace-note { padding-left: 16px; display: flex; align-items: center; gap: 4px; min-height: 16px; }
+.ghc-workspace-note .ghc-repo-back { padding: 0 4px; min-height: 0; font-size: inherit; }
+.ghc-workspace-manual .ghc-input { flex: 1 1 auto; min-width: 0; font-family: var(--ghc-mono); font-size: 11px; }
+
 /* ---- ledger rows ---- */
 .ghc-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
 .ghc-item { appearance: none; display: flex; flex-direction: column; align-items: stretch; width: 100%; text-align: left; gap: 3px; padding: 10px 14px 10px 12px; border: 0; border-bottom: 1px solid var(--ghc-rule); border-left: 3px solid transparent; border-radius: 0; background: transparent; color: var(--ghc-ink); font-size: 13px; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
@@ -439,13 +526,13 @@ window.__ModuleLoader__.load({
 .ghc-num { color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .ghc-badge { display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--ghc-rule-strong); border-radius: 3px; color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 9.5px; font-weight: 500; line-height: 1.6; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.04em; }
 .ghc-item-title { font-weight: 600; font-size: 13px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-item-topic { color: var(--ghc-muted); font-size: 11.5px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- transcript ---- */
 .ghc-main-slot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .ghc-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .ghc-thread-head { display: flex; flex-direction: column; gap: 5px; padding: 14px 18px 12px; border-bottom: 1px solid var(--ghc-rule-strong); flex-shrink: 0; background: var(--ghc-paper); }
-.ghc-thread-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
+.ghc-thread-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
+.ghc-thread-title .ghc-grow { min-width: 0; }
 .ghc-thread-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .ghc-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; scroll-behavior: smooth; }
 .ghc-topic { padding: 12px 14px; margin: 14px 0 4px; border: 1px solid var(--ghc-rule); border-left: 2px solid var(--ghc-accent); border-radius: 0 8px 8px 0; background: var(--ghc-panel); }
@@ -453,10 +540,8 @@ window.__ModuleLoader__.load({
 .ghc-divider::before, .ghc-divider::after { content: ""; flex: 1; height: 1px; background: var(--ghc-rule); }
 .ghc-msg { position: relative; padding: 12px 0 12px 14px; border-bottom: 1px solid var(--ghc-rule); }
 .ghc-msg::before { content: ""; position: absolute; left: 0; top: 17px; width: 4px; height: 4px; border-radius: 50%; background: var(--ghc-rule-strong); }
-.ghc-msg:last-child { border-bottom: 0; }
 .ghc-msg-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .ghc-author { font-family: var(--ghc-mono); font-weight: 600; font-size: 11.5px; letter-spacing: -0.01em; }
-.ghc-msg-head .ghc-meta { margin-left: auto; font-size: 10px; flex-shrink: 0; }
 .ghc-body-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 13px; }
 .ghc-msg .ghc-body-text { margin-top: 3px; }
 
@@ -498,18 +583,24 @@ window.__ModuleLoader__.load({
 .ghc-avatar { width: 22px; height: 22px; border-radius: 50%; flex: 0 0 22px; background: var(--ghc-wash); object-fit: cover; }
 .ghc-member-name { font-family: var(--ghc-mono); font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ghc-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ghc-accent); margin-left: 6px; vertical-align: middle; }
+.ghc-sub { flex: 0 0 auto; appearance: none; border: 0; background: transparent; margin: 0 2px 0 -4px; cursor: pointer; color: var(--ghc-muted); font-size: 15px; line-height: 1; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; transition: color 120ms ease-out, background-color 120ms ease-out; }
+.ghc-sub:hover, .ghc-sub:focus-visible { color: var(--ghc-ink); outline: none; background: var(--ghc-hover); }
+.ghc-sub:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.ghc-sub.is-on { color: var(--ghc-accent); }
+/* Channels the viewer has not subscribed to stay visible but recede. */
+.ghc-item.is-unsubscribed .ghc-item-title { color: var(--ghc-muted); }
 
 /* ---- workspace header ---- */
 .ghc-header .ghc-title { flex: 0 0 auto; }
-.ghc-workspace-select { width: auto; flex: 0 1 auto; min-width: 0; max-width: 220px; padding: 5px 8px; font-family: var(--ghc-mono); font-size: 11px; font-weight: 600; background: var(--ghc-panel); }
-.ghc-workspace-manual { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 320px; }
-.ghc-workspace-manual .ghc-input { min-width: 0; padding: 5px 8px; font-family: var(--ghc-mono); font-size: 11px; }
 .ghc-menu-wrap { position: relative; flex: 0 0 auto; }
 .ghc-menu-btn { min-width: 28px; padding: 2px 8px; font-size: 16px; font-weight: 600; line-height: 1.1; }
 .ghc-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 176px; display: flex; flex-direction: column; gap: 2px; padding: 5px; background: var(--ghc-panel); border: 1px solid var(--ghc-rule-strong); border-radius: 8px; }
 .ghc-menu-item { appearance: none; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ghc-ink); padding: 7px 9px; border-radius: 5px; font-size: 12px; font-weight: 500; cursor: pointer; }
+.ghc-menu-item { display: flex; align-items: center; gap: 8px; }
+.ghc-menu-sep { height: 1px; margin: 4px 6px; background: var(--ghc-rule); }
 .ghc-menu-item:hover { background: var(--ghc-hover); }
 .ghc-menu-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: -2px; }
+.ghc-menu-check { width: 14px; flex: 0 0 14px; text-align: center; color: var(--ghc-accent); font-weight: 700; font-size: 12px; }
 .ghc-menu-note { margin-top: 3px; padding: 7px 9px 5px; border-top: 1px solid var(--ghc-rule); color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- sectioned sidebar: channels + threads ---- */
@@ -545,10 +636,6 @@ window.__ModuleLoader__.load({
 /* The picker is an action, so it stays neutral: the brand tint belongs to the
    anchor strip alone, otherwise a deviation shows a LOUDER blue pill than the
    strip that says you have switched away. */
-.ghc-workspace-select { width: auto; flex: 0 1 auto; min-width: 0; max-width: 220px; padding: 6px 22px 6px 12px; border-radius: 999px; border-color: transparent; background-color: var(--ghc-surface-2); color: var(--ghc-muted); font-family: inherit; font-size: 12px; font-weight: 500; }
-.ghc-workspace-select:hover { color: var(--ghc-ink); background-color: var(--ghc-tint-strong); }
-.ghc-workspace-select:focus-visible { color: var(--ghc-ink); }
-.ghc-workspace-manual .ghc-input { border-radius: 999px; }
 .ghc-menu-btn { border-radius: 999px; min-height: 30px; padding: 0 9px; font-size: 18px; color: var(--ghc-muted); }
 .ghc-menu-btn:hover { color: var(--ghc-ink); }
 .ghc-menu { border-radius: 14px; padding: 6px; border: 1px solid var(--ghc-rule); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12); }
@@ -589,7 +676,6 @@ window.__ModuleLoader__.load({
 .ghc-item.is-active .ghc-item-title { color: var(--ghc-accent); }
 .ghc-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: -2px; border-radius: 10px; }
 .ghc-item-title { font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; }
-.ghc-item-topic { font-size: 11.5px; line-height: 1.45; }
 .ghc-item .ghc-meta { font-size: 11px; }
 .ghc-num { font-family: inherit; font-size: 11px; font-weight: 600; color: var(--ghc-accent); }
 .ghc-badge { border: 0; border-radius: 999px; padding: 2px 7px; background: var(--ghc-surface-2); color: var(--ghc-muted); font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0.02em; }
@@ -606,20 +692,22 @@ window.__ModuleLoader__.load({
 .ghc-btn-ghost { border-color: transparent; background: transparent; }
 .ghc-btn-primary { border: 0; border-radius: 999px; background: var(--ghc-accent); color: #fff; font-weight: 700; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.32); }
 .ghc-btn-primary:hover:not(:disabled) { background: var(--ghc-accent-hover); border-color: transparent; }
-.ghc-scroll { padding: 0 20px 16px; }
-.ghc-topic { margin-top: 14px; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--ghc-tint); }
+/* 14px top room: the floating action bar of the first message overhangs its
+   row by 12px and must not be clipped by the scroll container's top edge. */
+.ghc-scroll { padding: 14px 20px 16px; }
+.ghc-topic { margin-top: 0; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--ghc-tint); }
 .ghc-topic .ghc-meta { color: var(--ghc-accent); font-weight: 600; }
 .ghc-divider { justify-content: center; margin: 16px 0 4px; border: 0; font-family: inherit; font-size: 10.5px; letter-spacing: 0.02em; text-transform: none; color: var(--ghc-muted); }
 .ghc-divider::before, .ghc-divider::after { display: none; }
-.ghc-msg { display: flex; gap: 10px; padding: 10px 6px; margin: 0 -6px; border-bottom: 0; border-radius: 12px; }
-.ghc-msg:hover { background: var(--ghc-surface); }
+.ghc-msg { position: relative; display: flex; gap: 10px; padding: 8px 6px; margin: 0 -6px; border-radius: 12px; transition: background-color 140ms ease-out; }
+.ghc-msg:hover, .ghc-msg:focus-within { background: var(--ghc-surface); }
 .ghc-msg::before { display: none; }
 .ghc-msg-avatar { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
 .ghc-msg-body { flex: 1; min-width: 0; }
-.ghc-msg-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.ghc-author { font-family: inherit; font-size: 12.5px; font-weight: 700; }
-.ghc-msg-head .ghc-meta { margin-left: auto; font-size: 10.5px; flex-shrink: 0; }
-.ghc-msg .ghc-body-text { margin-top: 2px; font-size: 13px; line-height: 1.55; }
+.ghc-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
+.ghc-author { font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ghc-msg-time { flex-shrink: 0; font-family: inherit; font-size: 11px; color: var(--ghc-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ghc-msg .ghc-body-text { margin-top: 1px; font-size: 13px; line-height: 1.55; }
 .ghc-composer { padding: 12px 20px 16px; gap: 6px; border-top: 1px solid var(--ghc-rule); background: var(--ghc-bg); }
 .ghc-composer-head { padding: 0 2px; }
 .ghc-label { font-family: inherit; text-transform: none; letter-spacing: 0.01em; font-size: 11.5px; font-weight: 600; }
@@ -679,20 +767,33 @@ window.__ModuleLoader__.load({
 .ghc-md-list { margin: 4px 0; padding-left: 20px; }
 .ghc-md-list li { margin: 2px 0; }
 .ghc-md-heading { margin: 6px 0 2px; font-weight: 700; font-size: 14px; }
-.ghc-msg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 4px; opacity: 0; transition: opacity 120ms ease-out; }
-.ghc-msg:hover .ghc-msg-actions, .ghc-msg:focus-within .ghc-msg-actions { opacity: 1; }
-.ghc-msg-act { appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font-size: 11px; font-weight: 600; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
-.ghc-msg-act:hover { background: var(--ghc-hover); color: var(--ghc-ink); }
-.ghc-msg-act-danger:hover { color: var(--ghc-danger); }
+/* Action bar floats over the message's top-right corner when the row is
+   hovered or focused (Slack/Linear pattern), so the resting row carries
+   only author + body + reactions. Emoji quick-reactions and text actions
+   sit in one grouped pill separated by a hairline. */
+.ghc-msg-actions { position: absolute; top: -12px; right: 0; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; max-width: 100%; padding: 3px 4px; border: 1px solid var(--ghc-rule-strong); border-radius: 10px; background: var(--ghc-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); opacity: 0; transform: translateY(3px); pointer-events: none; transition: opacity 140ms ease-out, transform 140ms ease-out; }
+.ghc-msg:hover .ghc-msg-actions, .ghc-msg:focus-within .ghc-msg-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.ghc-msg-act, .ghc-react-btn { appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font-family: inherit; line-height: 1; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease-out, color 120ms ease-out; }
+.ghc-msg-act { font-size: 11px; font-weight: 600; padding: 5px 7px; border-radius: 6px; }
+.ghc-react-btn { font-size: 13px; padding: 4px 5px; border-radius: 6px; }
+.ghc-msg-act:hover, .ghc-react-btn:hover { background: var(--ghc-hover); color: var(--ghc-ink); }
+.ghc-msg-act:active, .ghc-react-btn:active { background: var(--ghc-active); }
+.ghc-msg-act:disabled, .ghc-react-btn:disabled { opacity: 0.45; cursor: default; }
+.ghc-msg-act-danger:hover { background: color-mix(in srgb, var(--ghc-danger) 12%, var(--ghc-bg)); color: var(--ghc-danger); }
+.ghc-msg-actions-sep { width: 1px; height: 14px; margin: 0 3px; background: var(--ghc-rule); flex: 0 0 1px; }
 .ghc-msg-act:focus-visible, .ghc-react-btn:focus-visible, .ghc-reaction:focus-visible, .ghc-mention-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-react-btn { appearance: none; border: 0; background: transparent; font-size: 13px; line-height: 1; padding: 3px 5px; border-radius: 6px; cursor: pointer; opacity: 0.8; }
-.ghc-react-btn:hover { background: var(--ghc-hover); opacity: 1; }
-.ghc-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
-.ghc-reaction { appearance: none; border: 1px solid var(--ghc-rule); background: var(--ghc-surface); color: var(--ghc-ink); border-radius: 999px; padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
+/* Reaction pills: emoji is the signal, count is tabular. */
+.ghc-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ghc-reaction { appearance: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--ghc-rule); background: var(--ghc-surface); color: var(--ghc-ink); border-radius: 999px; padding: 2px 8px 2px 6px; font-family: inherit; font-size: 11px; line-height: 1.4; cursor: pointer; transition: border-color 120ms ease-out, background-color 120ms ease-out; }
 .ghc-reaction:hover { border-color: var(--ghc-accent); background: var(--ghc-tint); }
+.ghc-reaction:active { background: var(--ghc-tint-strong); }
+.ghc-reaction:disabled { opacity: 0.6; cursor: default; }
+.ghc-reaction-emoji { font-size: 13px; line-height: 1; }
+.ghc-reaction-count { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ghc-muted); }
+.ghc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ghc-msg-avatar-empty { visibility: hidden; }
 .ghc-bot-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: var(--ghc-tint); color: var(--ghc-accent); padding: 1px 5px; border-radius: 999px; }
-.ghc-msg.is-grouped { padding-top: 4px; }
+.ghc-msg.is-grouped { padding-top: 2px; }
 .ghc-msg-edit { margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
 .ghc-edit-textarea { min-height: 64px; border: 1px solid var(--ghc-rule-strong); background: var(--ghc-bg); border-radius: 10px; padding: 8px 10px; resize: vertical; }
 .ghc-msg-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
@@ -701,7 +802,10 @@ window.__ModuleLoader__.load({
 .ghc-mention-item { appearance: none; border: 0; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11px; font-weight: 600; padding: 3px 8px; cursor: pointer; }
 .ghc-mention-item:hover { background: var(--ghc-tint-strong); }
 .ghc-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--ghc-accent); background: var(--ghc-tint); border-radius: 999px; padding: 3px 10px; }
-@media (hover: none) { .ghc-msg-actions { opacity: 1; } }
+/* Touch devices have no hover: the bar rests open in flow beneath the body,
+   so it never covers text and can wrap at narrow widths. */
+@media (hover: none) { .ghc-msg-actions { position: static; opacity: 1; transform: none; pointer-events: auto; margin-top: 4px; justify-content: flex-start; padding: 0; border-color: transparent; background: transparent; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .ghc-msg-actions, .ghc-msg, .ghc-msg-act, .ghc-react-btn, .ghc-reaction { transition: none; } }
 
 /* ---- Slack-like threads ---- */
 .ghc-thread-replies { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--ghc-rule); display: flex; flex-direction: column; gap: 2px; }
@@ -711,9 +815,9 @@ window.__ModuleLoader__.load({
 .ghc-thread-replies .ghc-msg { padding: 6px 4px; margin: 0; border-radius: 10px; }
 .ghc-thread-replies .ghc-msg-avatar { flex-basis: 24px; width: 24px; height: 24px; font-size: 11px; }
 .ghc-thread-replies .ghc-author { font-size: 12px; }
-.ghc-thread-replies .ghc-msg-actions { opacity: 1; }
+.ghc-thread-replies .ghc-msg-actions { top: -10px; right: 0; }
 .ghc-reply-banner { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11.5px; font-weight: 600; }
-.ghc-reply-banner .ghc-msg-act { color: inherit; padding: 1px 4px; opacity: 0.85; }
+.ghc-reply-banner .ghc-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; }
 .ghc-reply-banner .ghc-msg-act:hover { background: var(--ghc-bg); color: var(--ghc-accent); }
 
 @container ghc (max-width: 560px) {
@@ -796,7 +900,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, channelActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const menuRef = useRef(null)
@@ -807,6 +911,9 @@ window.__ModuleLoader__.load({
       const [flash, setFlash] = useState('')
       const [replyTarget, setReplyTarget] = useState(null)
       const [collapsedThreads, setCollapsedThreads] = useState({})
+      // Which message's reaction picker is open (one at a time). The standing
+      // "＋" pill opens this; choosing an emoji calls doReact and closes it.
+      const [pickerId, setPickerId] = useState(null)
       const [channelMenuOpen, setChannelMenuOpen] = useState(false)
       // Close the channel menu on outside click or Escape, like a native menu.
       useEffect(() => {
@@ -961,7 +1068,10 @@ window.__ModuleLoader__.load({
       }
 
       const renderMessage = (c, idx, depth = 0) => {
-        const prev = idx > 0 ? detail.comments[idx - 1] : null
+        // Group against the previous ROOT, looked up by roots index. Reading
+        // detail.comments[idx-1] here silently misattributed `prev` whenever a
+        // reply sat in the flat list, since roots and comments then diverge.
+        const prev = depth === 0 && idx > 0 ? roots[idx - 1] : null
         const t1 = prev ? Date.parse(prev.createdAt) : NaN
         const t2 = Date.parse(c.createdAt)
         const grouped = Boolean(depth === 0 && prev && prev.author === c.author && Number.isFinite(t1) && Number.isFinite(t2) && (t2 - t1) < 5 * 60 * 1000)
@@ -977,7 +1087,7 @@ window.__ModuleLoader__.load({
             grouped ? null : h('div', { className: 'ghc-msg-head' },
               h('span', { className: 'ghc-author' }, '@' + c.author),
               /\[bot\]$/.test(c.author) ? h('span', { className: 'ghc-bot-badge' }, 'BOT') : null,
-              h('span', { className: 'ghc-meta' }, when(c.createdAt)),
+              c.createdAt ? h('time', { className: 'ghc-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
             ),
             editing
               ? h('div', { className: 'ghc-msg-edit' },
@@ -988,11 +1098,12 @@ window.__ModuleLoader__.load({
                   ),
                 )
               : h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(c.body, 'm' + c.id + '-')),
-            h('div', { className: 'ghc-msg-actions' },
+            h('div', { className: 'ghc-msg-actions', role: 'toolbar', 'aria-label': '消息操作' },
               reactionsEnabled ? QUICK_REACTIONS.map((content) => h('button', {
                 key: content, type: 'button', className: 'ghc-react-btn', title: '表情回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
                 disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, content),
               }, REACTION_EMOJI[content])) : null,
+              reactionsEnabled ? h('span', { className: 'ghc-msg-actions-sep', 'aria-hidden': 'true' }) : null,
               h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => {
                 const rid = rootIdOf.get(c.id) || c.id
                 setReplyTarget({ id: rid, author: c.author })
@@ -1003,15 +1114,46 @@ window.__ModuleLoader__.load({
               isMine ? h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => startEdit(c) }, '编辑') : null,
               isMine ? h('button', { type: 'button', className: 'ghc-msg-act ghc-msg-act-danger', disabled: busyId === 'del:' + c.id, onClick: () => removeComment(c) }, '删除') : null,
             ),
-            items.length ? h('div', { className: 'ghc-reactions' },
+            reactionsEnabled ? h('div', { className: 'ghc-reactions' + (items.length ? '' : ' is-empty') },
               items.map((r) => h('button', {
                 key: r.content, type: 'button', className: 'ghc-reaction', title: '切换 ' + (REACTION_EMOJI[r.content] || r.content),
                 disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, r.content),
-              }, (REACTION_EMOJI[r.content] || r.content) + ' ' + r.count)),
+              },
+                h('span', { className: 'ghc-reaction-emoji', 'aria-hidden': 'true' }, REACTION_EMOJI[r.content] || r.content),
+                h('span', { className: 'ghc-reaction-count' }, r.count),
+                h('span', { className: 'ghc-sr' }, (REACTION_EMOJI[r.content] || r.content) + ' ' + r.count),
+              )),
+              // Standing entry point beside the pills: the row itself is the
+              // affordance, so adding a reaction needs no hover discovery.
+              h('button', {
+                type: 'button', className: 'ghc-reaction ghc-reaction-add', title: '添加表情回应', 'aria-label': '添加表情回应',
+                'aria-expanded': pickerId === c.id ? 'true' : 'false',
+                disabled: busyId === 'react:' + c.id, onClick: () => setPickerId((cur) => (cur === c.id ? null : c.id)),
+              }, h('span', { className: 'ghc-reaction-emoji', 'aria-hidden': 'true' }, '+')),
+              pickerId === c.id ? h('div', { className: 'ghc-reaction-picker', role: 'group', 'aria-label': '选择表情' },
+                Object.keys(REACTION_EMOJI).map((content) => h('button', {
+                  key: content, type: 'button', className: 'ghc-reaction-option', title: '用 ' + REACTION_EMOJI[content] + ' 回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
+                  onClick: () => { setPickerId(null); doReact(c.id, content) },
+                }, REACTION_EMOJI[content])),
+                h('button', { type: 'button', className: 'ghc-reaction-option ghc-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, '×'),
+              ) : null,
             ) : null,
             depth === 0 && (childrenOf.get(c.id) || []).length ? h('div', { className: 'ghc-thread-replies' },
               h('button', { type: 'button', className: 'ghc-thread-toggle', 'aria-expanded': collapsedThreads[c.id] ? 'false' : 'true', onClick: () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] })) },
-                (collapsedThreads[c.id] ? '▸ ' : '▾ ') + (childrenOf.get(c.id) || []).length + ' 条回复'),
+                h(ThreadIcon, { size: 13, className: 'ghc-thread-icon' }),
+                h('span', { className: 'ghc-thread-label' }, (childrenOf.get(c.id) || []).length + ' 条回复'),
+                (() => {
+                  const kids = childrenOf.get(c.id) || []
+                  const last = kids[kids.length - 1]
+                  if (!last) return null
+                  const tone = avatarTone(last.author)
+                  return h('span', { className: 'ghc-thread-last', title: '最后回复 @' + last.author + ' · ' + when(last.createdAt) },
+                    h('span', { className: 'ghc-msg-avatar ghc-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
+                    h('span', { className: 'ghc-thread-when' }, relativeWhen(last.createdAt)),
+                  )
+                })(),
+                h('span', { className: 'ghc-thread-caret', 'aria-hidden': 'true' }, collapsedThreads[c.id] ? '▸' : '▾'),
+              ),
               collapsedThreads[c.id] ? null : (childrenOf.get(c.id) || []).map((r, ri) => renderMessage(r, ri, 1)),
             ) : null,
           ),
@@ -1022,28 +1164,48 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-thread-head' },
           backButton,
           h('div', { className: 'ghc-thread-title' },
-            '#' + t.number + ' · ' + t.title,
+            // Channel star: subscription = "I am an assignee" on the provider.
+            // Lives here, beside the title, instead of on every list row.
+            channelActions && channelActions.onToggleSub ? h('button', {
+              type: 'button',
+              className: 'ghc-sub ' + (channelActions.subscribed ? 'is-on' : ''),
+              title: channelActions.subscribed ? '取消订阅这个频道' : '订阅这个频道',
+              'aria-label': (channelActions.subscribed ? '取消订阅 ' : '订阅 ') + t.title,
+              'aria-pressed': channelActions.subscribed ? 'true' : 'false',
+              onClick: channelActions.onToggleSub,
+            }, channelActions.subscribed ? '★' : '☆') : null,
+            h('span', { className: 'ghc-grow' }, '#' + t.number + ' · ' + t.title),
             t.state !== 'open' ? h('span', { className: 'ghc-badge', style: { marginLeft: 8 } }, t.state) : null,
           ),
           h('div', { className: 'ghc-meta' },
             (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt),
           ),
           h('div', { className: 'ghc-thread-actions' },
-            h('button', { type: 'button', className: 'ghc-btn', onClick: onWake, disabled: !onWake }, '让我的 Agent 看这条'),
-            wakeNote ? h('span', { className: 'ghc-meta' }, wakeNote) : null,
-            channelActions ? h('div', { className: 'ghc-menu-wrap', ref: menuRef },
+            // Primary: put a bounded drafting task into THIS Session's composer.
+            // The Agent answers with the context of this conversation; the
+            // human reads the draft and sends it. Nothing is woken.
+            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', onClick: onDraftReply, disabled: !onDraftReply }, '让 Agent 起草回复'),
+            draftNote ? h('span', { className: 'ghc-meta', role: 'status' }, draftNote) : null,
+            // The ⋯ menu holds the explicit, heavier path (wake the Agent with
+            // the thread) plus channel settings when in a channel.
+            onWake || channelActions ? h('div', { className: 'ghc-menu-wrap', ref: menuRef },
               h('button', {
                 type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn',
-                'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '频道设置',
+                'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多操作',
                 onClick: () => setChannelMenuOpen((v) => !v),
               }, '⋯'),
               channelMenuOpen ? h('div', { className: 'ghc-menu', role: 'menu' },
-                h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
-                h('button', {
-                  type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
-                  className: 'ghc-menu-item' + (channelActions.pinned ? ' is-checked' : ''),
-                  onClick: () => { setChannelMenuOpen(false); channelActions.onTogglePin() },
-                }, h('span', { className: 'ghc-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : ''), '置顶'),
+                onWake ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); onWake() } }, '让 Agent 直接处理这条（不带审核）') : null,
+                onWake && channelActions ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
+                channelActions ? [
+                  h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
+                  h('button', {
+                    key: 'pin',
+                    type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
+                    className: 'ghc-menu-item' + (channelActions.pinned ? ' is-checked' : ''),
+                    onClick: () => { setChannelMenuOpen(false); channelActions.onTogglePin() },
+                  }, h('span', { className: 'ghc-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : ''), '置顶'),
+                ] : null,
               ) : null,
             ) : null,
           ),
@@ -1052,7 +1214,12 @@ window.__ModuleLoader__.load({
           t.body ? h('div', { className: 'ghc-topic' },
             h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(t.body, 'topic-')),
           ) : null,
-          roots.map((c, idx) => renderMessage(c, idx, 0)),
+          roots.map((c, idx) => [
+            dividers.has(idx) ? h('div', { key: 'd' + idx, className: 'ghc-day', role: 'separator', 'aria-label': dividers.get(idx) },
+              h('span', { className: 'ghc-day-pill' }, dividers.get(idx)),
+            ) : null,
+            renderMessage(c, idx, 0),
+          ]),
         ),
         h('div', { className: 'ghc-composer' },
           replyTarget ? h('div', { className: 'ghc-reply-banner' },
@@ -1144,17 +1311,19 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ghc-list' },
         channels.map((c) => h('button', {
           key: c.number, type: 'button',
-          className: 'ghc-item' + (selected === c.number ? ' is-active' : ''),
+          className: 'ghc-item'
+            + (selected === c.number ? ' is-active' : '')
+            + (onToggleSub && !c.subscribed ? ' is-unsubscribed' : ''),
           'aria-current': selected === c.number ? 'true' : undefined,
           onClick: () => onSelect(c.number), title: c.title,
         },
           h('div', { className: 'ghc-item-title' },
-            c.pinned ? h('span', { className: 'ghc-badge', style: { marginRight: 6 } }, '置顶') : null,
-            c.title,
-            c.unread ? h('span', { className: 'ghc-dot', title: '有未读' }) : null,
+            h('span', { className: 'ghc-grow' },
+              c.pinned ? h('span', { className: 'ghc-badge', style: { marginRight: 6 } }, '置顶') : null,
+              c.title,
+              c.unread ? h('span', { className: 'ghc-dot', title: '有未读' }) : null,
+            ),
           ),
-          c.topic ? h('div', { className: 'ghc-item-topic' }, c.topic) : null,
-          h('div', { className: 'ghc-meta' }, (c.comments || 0) + ' 条消息 · ' + when(c.updatedAt)),
         )),
       )
     }
@@ -1289,6 +1458,45 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * The one place that answers "which workspace am I in, how did I get
+     * here, how do I leave". A native select carrying the status strip's
+     * look: a solid dot for the anchor (project / default), a hollow grey dot
+     * for a manual pick, with the way back shown as a link beside it.
+     */
+    function WorkspacePicker({ repo, groups, strip, otherRepo, repoDraft, setRepoDraft, onPick, onOther, onCancelOther, onBack }) {
+      const deviated = strip.tone === 'deviated'
+      return h('div', { className: 'ghc-workspace' + (deviated ? ' is-deviated' : ''), 'data-tone': strip.tone || 'none' },
+        h('div', { className: 'ghc-row' },
+          h('span', { className: 'ghc-repo-dot', 'aria-hidden': 'true' }),
+          h('select', {
+            className: 'ghc-select ghc-workspace-select', 'aria-label': '工作区',
+            title: strip.tone === 'anchor' && strip.label === '当前项目' ? '跟随当前项目的 git remote' : '切换工作区',
+            value: otherRepo ? '__other__' : (repo || ''),
+            onChange: (e) => { const v = e.target.value; if (v === '__other__') onOther(); else if (v) onPick(v) },
+          },
+            !repo ? h('option', { value: '' }, '选择工作区…') : null,
+            groups.github.length ? h('optgroup', { key: 'github', label: 'GitHub' },
+              groups.github.map((r) => h('option', { key: r, value: r }, r.replace(/^github:/i, '')))) : null,
+            groups.gitee.length ? h('optgroup', { key: 'gitee', label: 'Gitee' },
+              groups.gitee.map((r) => h('option', { key: r, value: r }, r.replace(/^gitee:/i, '')))) : null,
+            h('option', { key: '__other__', value: '__other__' }, '其他工作区…'),
+          ),
+        ),
+        otherRepo
+          ? h('div', { className: 'ghc-row ghc-workspace-manual' },
+              h('input', {
+                className: 'ghc-input', placeholder: 'owner/name 或 gitee:owner/name', 'aria-label': '工作区', autoFocus: true,
+                value: repoDraft, onChange: (e) => setRepoDraft(e.target.value),
+                onKeyDown: (e) => { if (e.key === 'Enter') onPick(repoDraft.trim()); if (e.key === 'Escape') onCancelOther() },
+              }),
+              h('button', { type: 'button', className: 'ghc-btn', onClick: () => onPick(repoDraft.trim()) }, '打开'),
+              h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: onCancelOther }, '取消'),
+            )
+          : null,
+      )
+    }
+
     /** Members tab: repo collaborators + per-channel participants (who spoke). */
     function MembersPanel(props) {
       const [me, setMe] = useState(null)
@@ -1416,6 +1624,7 @@ window.__ModuleLoader__.load({
       const [sending, setSending] = useState(false)
       const [sendError, setSendError] = useState('')
       const [wakeNote, setWakeNote] = useState('')
+      const [draftNote, setDraftNote] = useState('')
       const [newOpen, setNewOpen] = useState(false)
 
       // Slack-like channel mode: one dedicated chat repo, issues carrying the
@@ -1437,10 +1646,8 @@ window.__ModuleLoader__.load({
       const [searching, setSearching] = useState(false)
       const [searchError, setSearchError] = useState('')
       const [readMap, setReadMap] = useState({})
-      const [muted, setMuted] = useState({})
       const [pinned, setPinned] = useState(() => pinnedStore().read())
       const [menuOpen, setMenuOpen] = useState(false)
-      const [channelMenuOpen, setChannelMenuOpen] = useState(false)
       modeRef.current = mode
 
       // Initial handshake: who am I, which repos. With a dedicated chatRepo the
@@ -1530,13 +1737,11 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo])
 
-      // Load local-only channel extras (read markers, mute, pin).
+      // Load local-only channel extras (read markers; pins load via pinnedStore).
       useEffect(() => {
         if (typeof localStorage === 'undefined') return
         try {
           const r = JSON.parse(localStorage.getItem('dsh-github-chat/read') || '{}'); setReadMap(r && typeof r === 'object' ? r : {})
-          const m = JSON.parse(localStorage.getItem('dsh-github-chat/muted') || '{}'); setMuted(m && typeof m === 'object' ? m : {})
-          const p = JSON.parse(localStorage.getItem('dsh-github-chat/pinned') || '[]'); setPinned(Array.isArray(p) ? p : [])
         } catch { /* ignore corrupt storage */ }
       }, [])
 
@@ -1683,12 +1888,29 @@ window.__ModuleLoader__.load({
         }
       }, [detail, repo])
 
-      const openRepo = () => {
-        const r = repoDraft.trim()
-        if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) { setStatus((s) => ({ ...s, error: '工作区格式应为 owner/name 或 gitee:owner/name' })); return }
-        setThreadRepo(r); setRepo(r); setRepoSource('manual'); setSelected(null); setDetail(null); setRepoDraft(''); setOtherRepo(false)
-        setNewOpen(false); setNewChannelOpen(false); setSearchResults(null); setMenuOpen(false)
-      }
+      // Draft-a-reply: write the task into THIS Session's composer (the DSH
+      // input the human is looking at), not into the Agent. `inputActions` is
+      // the standard session-scope prop the conversation shell provides;
+      // setDraft replaces the composer text and the human presses Enter.
+      const draftReply = useCallback(async () => {
+        if (!detail) return
+        const text = draftPrompt({ repo, number: detail.number, title: detail.title, author: detail.author })
+        const actions = props && props.inputActions
+        if (actions && typeof actions.setDraft === 'function') {
+          actions.setDraft(text)
+          setDraftNote('已填入下方输入框，确认后发送')
+          return
+        }
+        // No composer face (older host, or no Session bound): do not lose the
+        // task — put it on the clipboard and say so.
+        try {
+          await navigator.clipboard.writeText(text)
+          setDraftNote('已复制到剪贴板，粘贴到输入框即可')
+        } catch {
+          setDraftNote('无法填入输入框，请手动复制线程链接')
+        }
+      }, [detail, repo, props && props.inputActions])
+
 
       // One step back to the anchor. Clears the manual pick so the derived
       // effect re-follows the Session's own project (or, in a non-git Session,
@@ -1765,13 +1987,6 @@ window.__ModuleLoader__.load({
         pinnedStore().write(next)
         return next
       })
-      const toggleMute = (num) => setMuted((prev) => {
-        const next = { ...prev }
-        if (next[num]) delete next[num]; else next[num] = true
-        try { localStorage.setItem('dsh-github-chat/muted', JSON.stringify(next)) } catch { /* ignore */ }
-        return next
-      })
-
       const onChannelEdited = useCallback((issue) => {
         setEditingChannel(false)
         if (!issue) return
@@ -1782,35 +1997,59 @@ window.__ModuleLoader__.load({
         api('/channels?repo=' + encodeURIComponent(repo)).then((d) => setChannels(d.channels || [])).catch(() => {})
       }, [repo])
 
-      const changeChannelState = (state) => {
-        if (!detail) return
-        api('/channel/update', { method: 'POST', body: { repo, number: detail.number, state } })
-          .then(() => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + detail.number))
-          .then((d) => setDetail(d))
-          .then(() => api('/channels?repo=' + encodeURIComponent(repo)))
-          .then((d) => setChannels(d.channels || []))
-          .catch((e) => setSendError(String((e && e.message) || e)))
-      }
+      // Hooks must run on every render, so this useCallback stays above the
+      // loading-state early return. It only needs repo/status/channels, all of
+      // which exist before the panel is ready.
+      const myLoginEarly = (() => {
+        const p = repoProvider(repo, status.provider)
+        const v = (status.viewers && status.viewers[p]) || (p === (status.provider || 'github') ? status.viewer : null)
+        return (v && v.login) || ''
+      })()
+      const toggleSubscription = useCallback((c) => {
+        const login = myLoginEarly
+        if (!login) return
+        const next = !c.subscribed
+        // Optimistic: flip locally, roll back on failure.
+        setChannels((prev) => prev.map((x) => x.number === c.number
+          ? { ...x, assignees: next ? [...new Set([...(x.assignees || []), login])] : (x.assignees || []).filter((l) => l !== login) }
+          : x))
+        api('/subscribe', { method: 'POST', body: { repo, number: c.number, on: next } })
+          .then((d) => { if (d && d.thread) setChannels((prev) => prev.map((x) => x.number === c.number ? { ...x, assignees: d.thread.assignees || [] } : x)) })
+          .catch((e) => {
+            setChannels((prev) => prev.map((x) => x.number === c.number ? { ...x, assignees: c.assignees || [] } : x))
+            setStatus((s) => ({ ...s, error: String((e && e.message) || e) }))
+          })
+      }, [repo, myLoginEarly])
 
       if (status.phase === 'loading') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '正在连接…'))
 
       const connected = status.connected
       const repos = status.repos || []
+      // Which provider this repo routes to, and who "I" am there. Needed by
+      // the subscription view below, so declared before it (TDZ).
+      const currentProvider = repoProvider(repo, status.provider)
+      const currentViewer = (status.viewers && status.viewers[currentProvider])
+        || (currentProvider === (status.provider || 'github') ? status.viewer : null)
       const channelKey = (num) => repo + '#' + num
+      // "Subscribed" is server-side (the viewer is an assignee). The list shows
+      // every channel the viewer can see; subscription only orders and tones it.
+      const myLogin = (currentViewer && currentViewer.login) || ''
+      const isSubscribed = (c) => !myLogin || !Array.isArray(c.assignees) || c.assignees.includes(myLogin)
       const channelView = channels
         .map((c) => {
           const key = channelKey(c.number)
           return {
             ...c,
             pinned: pinned.includes(key),
-            unread: !muted[key] && (c.updatedAt ? (!readMap[key] || Date.parse(c.updatedAt) > readMap[key]) : false),
+            unread: c.updatedAt ? (!readMap[key] || Date.parse(c.updatedAt) > readMap[key]) : false,
+            subscribed: isSubscribed(c),
           }
         })
-        .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))
+        // Pinned first, then subscribed, then the rest; unread within each group.
+        .sort((a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))
+          || ((b.subscribed ? 1 : 0) - (a.subscribed ? 1 : 0))
+          || ((b.unread ? 1 : 0) - (a.unread ? 1 : 0)))
 
-      const currentProvider = repoProvider(repo, status.provider)
-      const currentViewer = (status.viewers && status.viewers[currentProvider])
-        || (currentProvider === (status.provider || 'github') ? status.viewer : null)
       const strip = repoStatus({ repo, repoSource, projectRepo, chatRepo: status.chatRepo })
       const hasMain = selected != null || newOpen || newChannelOpen || (editingChannel && !!detail)
       // Channels are issues too — keep them out of the Issue/PR section so the
@@ -1832,34 +2071,6 @@ window.__ModuleLoader__.load({
           h(ChatIcon, { size: 20 }),
           h('h2', { className: 'ghc-title' }, '仓库聊天'),
           h('span', { className: 'ghc-grow' }),
-          otherRepo
-            ? h('div', { className: 'ghc-workspace-manual' },
-                h('input', { className: 'ghc-input', placeholder: 'owner/name 或 gitee:owner/name', 'aria-label': '工作区', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
-                h('button', { type: 'button', className: 'ghc-btn', onClick: openRepo }, '打开'),
-                repos.length ? h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => { setOtherRepo(false); setRepoDraft('') } }, '取消') : null,
-              )
-            : h('select', {
-                className: 'ghc-select ghc-workspace-select', 'aria-label': '工作区',
-                title: repoSource === 'project' ? '跟随当前项目的 git remote' : repoSource === 'manual' ? '手动选择的工作区' : '默认工作区',
-                value: repo || '',
-                onChange: (e) => {
-                  const nr = e.target.value
-                  if (!nr) return
-                  if (nr === '__other__') { setOtherRepo(true); setRepoDraft(''); return }
-                  // Re-picking the anchor (project, or default in a non-git
-                  // Session) is the same as "back": restore its own source so
-                  // the strip returns to the anchor look instead of 已切换.
-                  if (strip.anchor && nr === strip.anchor.repo) { backToProject(); return }
-                  setThreadRepo(nr); setRepo(nr); setRepoSource('manual'); setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setNewOpen(false); setNewChannelOpen(false); setMenuOpen(false)
-                },
-              },
-                !repo ? h('option', { value: '' }, '选择工作区…') : null,
-                workspaceGroups.github.length ? h('optgroup', { key: 'github', label: 'GitHub' },
-                  workspaceGroups.github.map((r) => h('option', { key: r, value: r }, r.replace(/^github:/i, '')))) : null,
-                workspaceGroups.gitee.length ? h('optgroup', { key: 'gitee', label: 'Gitee' },
-                  workspaceGroups.gitee.map((r) => h('option', { key: r, value: r }, r.replace(/^gitee:/i, '')))) : null,
-                h('option', { key: '__other__', value: '__other__' }, '其他工作区…'),
-              ),
           h('div', { className: 'ghc-menu-wrap' },
             h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen ? 'true' : 'false', 'aria-label': '更多', onClick: () => setMenuOpen((v) => !v) }, '⋯'),
             menuOpen ? h('div', { className: 'ghc-menu', role: 'menu' },
@@ -1875,30 +2086,28 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'ghc-sidebar' },
             h('div', { className: 'ghc-sidebar-head' },
-              strip.tone !== 'none' ? h(RepoStatusStrip, { ...strip, repo, onBack: backToProject }) : null,
-              h('div', { className: 'ghc-row' },
-                h('input', {
-                  className: 'ghc-input', placeholder: '搜索频道 / 线程…', 'aria-label': '搜索频道或线程',
-                  value: searchInput,
-                  onChange: (e) => { setSearchInput(e.target.value); if (!e.target.value) setSearchResults(null) },
-                  onKeyDown: (e) => { if (e.key === 'Enter') runSearch(); if (e.key === 'Escape') clearSearch() },
-                }),
-                searchResults !== null ? h('button', { type: 'button', className: 'ghc-btn', title: '清除搜索', onClick: clearSearch }, '×') : null,
-              ),
-              searching ? h('div', { className: 'ghc-meta' }, '搜索中…') : null,
-              searchError ? h('div', { className: 'ghc-meta ghc-error' }, searchError) : null,
+              h(WorkspacePicker, {
+                repo, groups: workspaceGroups, strip, otherRepo, repoDraft, setRepoDraft,
+                onOther: () => { setOtherRepo(true); setRepoDraft('') },
+                onCancelOther: () => { setOtherRepo(false); setRepoDraft('') },
+                onPick: (nr) => {
+                  if (!nr) return
+                  setOtherRepo(false)
+                  // Re-picking the anchor is the same as "back": restore its source.
+                  if (strip.anchor && nr === strip.anchor.repo) { backToProject(); return }
+                  if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(nr)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
+                  setThreadRepo(nr); setRepo(nr); setRepoSource('manual'); setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setNewOpen(false); setNewChannelOpen(false); setMenuOpen(false)
+                },
+                onBack: backToProject,
+              }),
             ),
-            searchResults !== null
-              ? (searchResults.length
-                  ? h(ThreadList, { threads: searchResults, selected: null, onSelect: selectIssue, loading: false, error: '' })
-                  : h('div', { className: 'ghc-empty' }, '没有匹配的频道或线程。'))
-              : h('div', { className: 'ghc-sidebar-scroll' },
+            h('div', { className: 'ghc-sidebar-scroll' },
                   h('section', { className: 'ghc-section' },
                     h('div', { className: 'ghc-section-head' },
                       h('h3', { className: 'ghc-section-title' }, '频道' + (channels.length ? ' · ' + channels.length : '')),
                       h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
                     ),
-                    h(ChannelList, { channels: channelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError }),
+                    h(ChannelList, { channels: channelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError, onToggleSub: myLogin ? toggleSubscription : null }),
                   ),
                   h('section', { className: 'ghc-section' },
                     h('div', { className: 'ghc-section-head' },
@@ -1919,14 +2128,19 @@ window.__ModuleLoader__.load({
                   ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
                   : h(ThreadView, {
                       detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote,
+                      onDraftReply: draftReply, draftNote,
                       repo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
                       onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
                       onBack: () => { setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
-                      channelActions: mode === 'channels' && detail ? {
-                        onEdit: () => setEditingChannel(true),
-                        pinned: pinned.includes(channelKey(detail.number)),
-                        onTogglePin: () => togglePin(channelKey(detail.number)),
-                      } : null,
+                       channelActions: mode === 'channels' && detail ? {
+                         onEdit: () => setEditingChannel(true),
+                         pinned: pinned.includes(channelKey(detail.number)),
+                         onTogglePin: () => togglePin(channelKey(detail.number)),
+                         // Subscription lives on the channel (assignee); the
+                         // thread payload carries it, so no extra lookup.
+                         subscribed: isSubscribed(detail.thread || {}),
+                         onToggleSub: myLogin ? () => toggleSubscription({ number: detail.number, subscribed: isSubscribed(detail.thread || {}), assignees: (detail.thread || {}).assignees }) : null,
+                       } : null,
                     }),
           ),
         ),
@@ -2033,10 +2247,17 @@ window.__ModuleLoader__.load({
     return {
       // Pure decision helpers, exported for tests.
       chooseRepo,
+      dayDividers,
+      draftPrompt,
+      relativeWhen,
       renderMarkdown,
       repoStatus,
       repoStore,
       togglePinned,
+      // Exported for the visual harness (docs/preview) so the real component
+      // renders against the real stylesheet. Not part of the plugin surface.
+      CSS,
+      ThreadView,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the

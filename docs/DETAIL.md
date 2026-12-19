@@ -25,9 +25,26 @@
    - 在任意 DSH 会话里 `/gh-inbox` 查看待处理通知
    - `/gh-accept <编号>` 把某条通知交给当前会话的 Agent
    - `/gh-dismiss <编号>` 丢弃
-   - 或在面板里点「让我的 Agent 看这条」，交给当前默认 Session 的 Agent
+   - 或在面板里打开这条线程，点「⋯ → 让 Agent 直接处理这条（不带审核）」，交给当前默认 Session 的 Agent
 
    把 `inbound` 设为 `steer` 可跳过收件箱直接投递——只建议在完全信任的环境用。
+
+### 让 Agent 起草回复（推荐）
+
+线程页的主按钮是「让 Agent 起草回复」。它**不唤醒 Agent、不碰 GitHub**，只是把一段任务描述填进
+**当前会话**的输入框：
+
+```
+帮我看一下 owner/repo#12「<标题>」，@对方 在这里问了一个问题。
+先用 gh_chat_read 读完整条线程，再结合我们这边讨论过的上下文和当前代码，起草一条回复。
+只起草，不要改任何文件，也不要直接发出去——我确认后再用 gh_chat_reply 发。
+```
+
+你按回车，Agent 才动。因为任务是在你当前会话里跑的，Agent 带着你们这边讨论过的全部上下文——
+对方在 GitHub 上看到的问题是孤立的，你的 Agent 不是。Agent 起草的回复先给你看，你决定发不发。
+
+这个路径适合"对方 @ 我问了一个问题，希望得到带着我这边上下文的回答"；`/gh-accept` 和「直接处理」
+适合"对方派了一个活，我同意让 Agent 去做"。
 
 ## 频道（Slack 式）
 
@@ -49,10 +66,19 @@
   - 没读过的频道名后有品牌色小圆点；选中频道（或它在看时来了新消息）就标为已读。
   - 频道里的「静音」让该频道不再显示未读点；「置顶」把频道排到列表最前并带「置顶」badge。
   - localStorage 键：`dsh-github-chat/read`、`dsh-github-chat/muted`、`dsh-github-chat/pinned`。
+- **订阅（跨设备，存在 GitHub 上）**：频道行尾的 ★ 表示你订阅了这个频道。
+  - **「我订阅了」= 我这条 issue 的 assignee 里有你**。这是服务端状态，换电脑、换浏览器都在；
+    每个人各自订阅，互不影响；列表接口本来就返回 assignees，读取零额外请求。
+  - 频道列表默认**只显示你订阅的频道**（置顶的除外）；标题旁「全部 (+N)」切到显示所有频道，
+    未订阅的行尾是 ☆，点一下即订阅（写 assignee），再点取消。不知道当前用户时显示全部。
+  - **新建频道自动订阅**——你建的，你当然关心。
+  - 通知不受影响：GitHub 的通知本来就按你对 issue 的订阅来，
+    这里的 ★ 只是浏览层的「我关心哪些频道」，和 GitHub 的通知订阅是两回事。
+  - 副作用：你会被显示为该 issue 的 assignee。对频道来说这是合理的——"我负责这个频道"。
 - **成员**：聊天面板顶栏「成员」按钮（或右侧栏引导页「GitHub 成员」）打开成员页签：
   - **仓库成员** = GitHub collaborators（login + 角色 admin/write/read…），这是真正能进这个聊天空间的人；
   - **频道参与者** = 按该频道 issue 的作者 + 评论作者统计出的“在这里说过话的人”，
-    **不是成员表**（GitHub 没有按 issue/频道的成员概念；同一仓库的成员能看所有频道）。
+    **不是权限表**：可见性仍由仓库决定（同一仓库的成员能看所有频道），「谁订阅了」看 assignee。
 
 ## 分支视图（只读）
 
@@ -178,6 +204,7 @@ refs:
 - `GET /api/github-chat/channels[?repo=…]` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`（不传 repo 时用 chatRepo）
 - `POST /api/github-chat/channel` `{repo?, title, topic}` → 在指定仓库（省略则 chatRepo）新建带 channel 标签的 issue，标签不存在时自动创建
 - `POST /api/github-chat/channel/update` `{repo?, number, title?, topic?, state?}` → 改名 / 改 topic / 归档(closed) / 重开(open)（省略 repo 用 chatRepo）
+- `POST /api/github-chat/subscribe` `{repo?, number, on: true|false}` → 把当前登录用户加进 / 移出该 issue 的 assignees（订阅 / 取消订阅频道），不动其他 assignee；返回 `{repo, number, subscribed, thread}`
 - `GET /api/github-chat/members?repo=…[&number=…]` → `{repo, members:[{login,avatarUrl,role,url}], participants:[{login,messages}]|null}`
 - `GET /api/github-chat/search?repo=…&q=…` → GitHub Search API 在仓库内的 issue 结果 `{repo, query, threads}`
 - `GET /api/github-chat/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库

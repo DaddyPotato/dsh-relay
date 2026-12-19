@@ -246,6 +246,58 @@ await t('renderMarkdown renders headings, bold, code, lists, fences, quotes and 
   assert.ok(json.includes('标题'))
 })
 
+// ---- relative time (pure) -------------------------------------------------
+
+await t('relativeWhen: minutes and hours read as relative, with a full-time fallback', () => {
+  const now = Date.parse('2026-12-19T21:30:00+08:00')
+  const at = (iso) => mod.relativeWhen(iso, now)
+  assert.equal(at('2026-12-19T21:29:40+08:00'), '刚刚')
+  assert.equal(at('2026-12-19T21:12:00+08:00'), '18 分钟前')
+  assert.equal(at('2026-12-19T21:31:00+08:00'), '刚刚', 'a slightly future timestamp (clock skew) is not negative')
+  // Same calendar day → clock time even when hours old (Slack rule) …
+  assert.equal(at('2026-12-19T08:05:00+08:00'), '08:05')
+  assert.equal(at('2026-12-19T14:30:00+08:00'), '14:30')
+  // … yesterday but within 24h → hours, not a bare clock time …
+  // (only reachable shortly after midnight, so pivot the clock there)
+  assert.equal(mod.relativeWhen('2026-12-18T22:00:00+08:00', Date.parse('2026-12-19T02:00:00+08:00')), '4 小时前')
+  // … older → date + clock time, with the year only when it differs.
+  assert.equal(at('2026-12-17T08:05:00+08:00'), '12-17 08:05')
+  assert.equal(at('2025-12-17T08:05:00+08:00'), '2025-12-17 08:05')
+})
+await t('relativeWhen: empty and garbage input render as empty, never "Invalid Date"', () => {
+  assert.equal(mod.relativeWhen(''), '')
+  assert.equal(mod.relativeWhen(null), '')
+  assert.equal(mod.relativeWhen('not-a-date'), '')
+})
+
+// ---- day dividers (pure) ---------------------------------------------------
+
+await t('dayDividers: a date pill sits before the first root of each new calendar day', () => {
+  const now = Date.parse('2026-12-19T21:30:00+08:00')
+  const roots = [
+    { id: 1, createdAt: '2026-12-17T10:00:00+08:00' },
+    { id: 2, createdAt: '2026-12-17T18:00:00+08:00' },
+    { id: 3, createdAt: '2026-12-18T09:00:00+08:00' },
+    { id: 4, createdAt: '2026-12-19T20:00:00+08:00' },
+    { id: 5, createdAt: '2026-12-19T21:00:00+08:00' },
+  ]
+  assert.deepEqual(mod.dayDividers(roots, now), new Map([
+    [0, '12月17日 周四'],
+    [2, '昨天'],
+    [3, '今天'],
+  ]))
+})
+await t('dayDividers: all today → one pill "今天"; yesterday reads "昨天"; last year carries the year', () => {
+  const now = Date.parse('2026-12-19T21:30:00+08:00')
+  assert.deepEqual(mod.dayDividers([{ id: 1, createdAt: '2026-12-19T08:00:00+08:00' }, { id: 2, createdAt: '2026-12-19T09:00:00+08:00' }], now), new Map([[0, '今天']]))
+  assert.equal(mod.dayDividers([{ id: 1, createdAt: '2026-12-18T09:00:00+08:00' }], now).get(0), '昨天')
+  assert.equal(mod.dayDividers([{ id: 1, createdAt: '2025-03-05T09:00:00+08:00' }], now).get(0), '2025年3月5日 周三')
+})
+await t('dayDividers: empty, missing and invalid dates never throw and never add a pill', () => {
+  assert.deepEqual(mod.dayDividers([], 0), new Map())
+  assert.deepEqual(mod.dayDividers([{ id: 1 }, { id: 2, createdAt: 'nope' }], 0), new Map())
+})
+
 // ---- repo status strip (pure) ---------------------------------------------
 
 await t('repoStatus: following the project is the anchor — accent tone, project label', () => {
@@ -361,6 +413,31 @@ await t('repoStore: back() prefers the chat panel\'s registered handler', () => 
   assert.equal(mod.repoStore.get().repoSource, 'manual')
   mod.repoStore.back()
   assert.equal(mod.repoStore.get().repoSource, 'project')
+})
+
+// ---- draft-a-reply prompt (pure) ---------------------------------------------
+
+await t('draftPrompt: names the thread, asks for a draft with this Session\'s context, forbids file edits and sending', () => {
+  const p = mod.draftPrompt({ repo: 'octocat/dsh-chat', number: '12', title: '幂等键怎么设计', author: 'companion' })
+  assert.match(p, /octocat\/dsh-chat#12/)
+  assert.match(p, /幂等键怎么设计/)
+  assert.match(p, /起草/)
+  assert.match(p, /不要改任何文件/)
+  assert.match(p, /我确认后再用 gh_chat_reply 发/)
+  assert.match(p, /gh_chat_read/)
+  // it is written as an instruction to the Agent in THIS Session, not as a relayed notification
+  assert.match(p, /我们/)
+  assert.doesNotMatch(p, /GitHub mention/)
+})
+await t('draftPrompt: mentions the author so the Agent knows who it is answering', () => {
+  const p = mod.draftPrompt({ repo: 'a/b', number: '1', title: 't', author: 'alice' })
+  assert.match(p, /@alice/)
+  const anon = mod.draftPrompt({ repo: 'a/b', number: '1', title: 't', author: '' })
+  assert.doesNotMatch(anon, /@$/m)
+})
+await t('draftPrompt: a provider-qualified repo keeps its prefix so the Agent\'s tools route correctly', () => {
+  const p = mod.draftPrompt({ repo: 'gitee:example-org/project', number: 'I9ABCD', title: 'x', author: 'bob' })
+  assert.match(p, /gitee:example-org\/project#I9ABCD/)
 })
 
 await t('effects dispose cleanly', () => {

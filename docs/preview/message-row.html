@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>message row preview — dsh-github-chat</title>
+<!--
+  Visual harness for the comment/message row. Loads the REAL client.js and
+  renders ThreadView against a fixture thread so the stylesheet, markup and
+  states are the production ones. Query flags:
+    ?theme=dark     — dark DSH alias values
+    ?hover=1        — force the action bar visible (what hover/focus shows)
+    ?touch=1        — emulate (hover: none) by forcing the bar open at rest
+    ?w=360          — narrow sidebar width
+  Screenshot driver: chrome --headless --screenshot --window-size=...
+-->
+<style>
+  /* Host aliases — mirrors the DSH token names client.js consumes.
+     Values are approximations of the DSH light/dark theme so the row can be
+     judged for contrast and rhythm; the real host supplies these at runtime. */
+  :root {
+    --dsw-alias-bg-base: #ffffff;
+    --dsw-alias-bg-layer-1: #f6f7f9;
+    --dsw-alias-bg-layer-2: #eef0f3;
+    --dsw-alias-label-primary: #1a1d26;
+    --dsw-alias-label-secondary: #6b7280;
+    --dsw-alias-border-l1: #e6e8ec;
+    --dsw-alias-border-l2: #d4d8de;
+    --dsw-alias-brand-primary: #3f66f0;
+    --dsw-alias-brand-primary-hover: #2f52d9;
+    --dsw-alias-label-primary-foreground: #ffffff;
+    --dsw-alias-state-error-primary: #dc2626;
+    --dsw-alias-interactive-bg-hover: #e9ebef;
+    --dsw-alias-interactive-bg-active: #e0e3e8;
+  }
+  :root.dark {
+    --dsw-alias-bg-base: #14161c;
+    --dsw-alias-bg-layer-1: #1c1f27;
+    --dsw-alias-bg-layer-2: #242832;
+    --dsw-alias-label-primary: #e8eaf0;
+    --dsw-alias-label-secondary: #9aa1af;
+    --dsw-alias-border-l1: #2a2e38;
+    --dsw-alias-border-l2: #3a3f4b;
+    --dsw-alias-brand-primary: #6b8cff;
+    --dsw-alias-brand-primary-hover: #85a0ff;
+    --dsw-alias-label-primary-foreground: #0f1117;
+    --dsw-alias-state-error-primary: #f87171;
+    --dsw-alias-interactive-bg-hover: #2a2e38;
+    --dsw-alias-interactive-bg-active: #323744;
+  }
+  html, body { margin: 0; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-family: -apple-system, "PingFang SC", "Helvetica Neue", Inter, sans-serif; }
+  body { padding: 16px; }
+  .frame { width: 560px; max-width: 100%; height: 420px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: 14px; overflow: hidden; }
+  .caption { font-size: 11px; color: var(--dsw-alias-label-secondary); margin: 0 0 6px 2px; }
+</style>
+</head>
+<body>
+<div class="caption" id="cap">fixture · light · 560px</div>
+<div class="frame" id="mount"></div>
+
+<script>
+  // ---- tiny React shim: real DOM, enough of the API for ThreadView ----
+  const React = (() => {
+    function el(type, props, ...kids) {
+      const node = typeof type === 'string' ? document.createElement(type) : null
+      if (!node) {
+        // component function
+        const out = type({ ...(props || {}) })
+        return out == null ? document.createDocumentFragment() : out
+      }
+      for (const [k, v] of Object.entries(props || {})) {
+        if (v == null || v === false) continue
+        if (k === 'className') node.setAttribute('class', v)
+        else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v)
+        else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v)
+        else if (k === 'value') node.value = v
+        else if (k === 'ref') v.current = node
+        else if (k === 'key' || k === 'children') ; // ignore
+        else node.setAttribute(k, v === true ? '' : v)
+      }
+      for (const c of kids.flat(Infinity)) append(node, c)
+      return node
+    }
+    function append(node, c) {
+      if (c == null || c === false || c === true) return
+      if (Array.isArray(c)) { c.forEach((x) => append(node, x)); return }
+      node.appendChild(c instanceof Node ? c : document.createTextNode(String(c)))
+    }
+    const useState = (init) => [typeof init === 'function' ? init() : init, () => {}]
+    const useRef = (v) => ({ current: v })
+    const useEffect = () => {}
+    return { createElement: el, useState, useRef, useEffect }
+  })()
+  const h = React.createElement
+
+  // ---- load the real client.js through its module-loader registration ----
+  let captured = null
+  window.__ModuleLoader__ = { load(def) { captured = def } }
+  // fetch is stubbed: /reactions returns one heart on comment 2, the rest empty.
+  window.fetch = async (url) => ({
+    ok: true, status: 200,
+    async json() {
+      if (String(url).includes('/reactions')) return { supported: true, reactions: { 2: [{ content: 'heart', count: 1 }] } }
+      return {}
+    },
+  })
+</script>
+<script src="../../client.js"></script>
+<script>
+  const q = new URLSearchParams(location.search)
+  const mod = captured.factory((name) => { if (name === 'react') return React; throw new Error('unexpected require ' + name) })
+  // Inject the plugin stylesheet exactly as apply() does.
+  const style = document.createElement('style')
+  style.textContent = mod.CSS
+  document.head.appendChild(style)
+  if (q.get('theme') === 'dark') document.documentElement.classList.add('dark')
+  const mount = document.getElementById('mount')
+  mount.style.width = (q.get('w') || 560) + 'px'
+  document.getElementById('cap').textContent = 'fixture · ' + (q.get('theme') === 'dark' ? 'dark' : 'light') + ' · ' + (q.get('w') || 560) + 'px' + (q.get('hover') ? ' · hover' : '') + (q.get('touch') ? ' · touch' : '')
+  if (q.get('touch')) style.textContent += '@media all { }'
+  if (q.get('hover')) style.textContent += '.ghc-msg:first-of-type .ghc-msg-actions{opacity:1;transform:none;pointer-events:auto}'
+  if (q.get('touch')) style.textContent += '.ghc-msg-actions{opacity:1;transform:none;pointer-events:auto;top:-10px}'
+
+  const now = Date.now()
+  const iso = (minAgo) => new Date(now - minAgo * 60000).toISOString()
+  const detail = {
+    number: 12,
+    thread: { number: 12, title: '右侧栏聊天面板的消息行重设计', author: 'octocat', state: 'open', createdAt: iso(600), body: '' },
+    comments: [
+      { id: 1, author: 'octocat', body: 'i2', createdAt: iso(95) },
+      { id: 2, author: 'octocat', body: '第二条：同一个作者 5 分钟内连续发的消息应该被 group，不重复头像和作者行。', createdAt: iso(90) },
+      { id: 3, author: 'mira', body: '看过了，**操作栏浮层**这个方向对。另：reaction 的 label 现在显示 `❤️ 1` 而不是 `HEART 1`。', createdAt: iso(12) },
+      { id: 4, author: 'octocat[bot]', body: 'CI 已通过：[run #4821](https://github.com/acme/chat/actions/runs/4821)', createdAt: iso(1) },
+    ],
+  }
+  const root = h('div', { className: 'ghc-root' },
+    h(mod.ThreadView, {
+      detail, loading: false, error: null, draft: '', setDraft() {}, sending: false,
+      onSend: async () => {}, onWake: null, wakeNote: '', channelActions: [], onBack: null,
+      repo: 'acme/chat', reactionsEnabled: true, viewerLogin: 'octocat', onRefresh: () => {},
+    }))
+  mount.appendChild(root)
+</script>
+</body>
+</html>
