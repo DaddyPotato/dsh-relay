@@ -124,7 +124,8 @@ assert.ok(/^rl-msg is-grouped( |$)/.test(flat2[1].cls), 'interleaved reply does 
 assert.equal((json.match(/className":"rl-day"/g) || []).length, 0, 'no day pill for a single-day fixture')
 assert.ok(!json.includes('rl-day-pill'), 'no day pill on the first day / single-day fixture')
 // Thread link: svg icon, count label, last replier's avatar + relative time, caret.
-assert.ok(json.includes('rl-thread-icon') && json.includes('rl-thread-label') && json.includes('rl-thread-avatar') && json.includes('rl-thread-when'), 'thread link carries icon, label, last-replier avatar and time')
+assert.ok(json.includes('rl-thread-toggle-collapse') && json.includes('收起 1 条回复'), 'expanded thread carries a quiet footer collapse link')
+assert.ok(!json.includes('rl-thread-avatar') && !json.includes('rl-thread-when'), 'expanded replies do not duplicate the last-replier preview')
 assert.ok(!/[▸▾] "\s*,\s*"children"\s*:\s*"\d+ 条回复/.test(json), 'reply count is no longer a text-arrow string')
 // No standing "＋" reaction pill at rest — the smile toggle in the hover bar
 // opens the same picker. Only the message that actually has a reaction gets a

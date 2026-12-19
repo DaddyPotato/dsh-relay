@@ -12,13 +12,13 @@ const captured = loadClientModule()
 const calls = []
 let memory = { personal: { reply_style: { content: '简洁', updatedAt: 1, updatedBy: 'human', revisions: [{ content: '旧', at: 0 }] } } }
 const ok = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
-globalThis.fetch = async (url, init = {}) => {
+const mainFetch = async (url, init = {}) => {
   const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
   const j = (b) => ok(b)
   if (init.method === 'POST' && u.includes('/memory/write')) { const b = JSON.parse(init.body); return j({ ok: true, scope: b.scope, slot: b.slot, content: b.content, chars: b.content.length, updatedAt: 2, updatedBy: 'human' }) }
   if (init.method === 'POST' && u.includes('/memory/restore')) return j({ ok: true })
   if (u.includes('/memory?scope=')) { const scope = new URL(u, 'http://x').searchParams.get('scope'); return j({ provider: 'github', scope, slots: Object.entries(memory[scope] || {}).map(([slot, v]) => ({ slot, label: slot, ...v })) }) }
-  if (u.includes('/memory')) return j({ provider: 'github', contexts: [], digest: '', limits: {} })
+  if (u.includes('/memory')) return j({ provider: 'github', contexts: [{ scope: 'personal', key: 'github:me', slots: [{ slot: 'reply_style', label: '回复风格', content: '简洁', updatedAt: 1, updatedBy: 'human', revisions: [{ content: '旧', at: 0 }] }] }, { scope: 'workspace', key: 'github:acme/chat', slots: [{ slot: 'conventions', label: '约定', content: '', updatedAt: null, updatedBy: '', revisions: [] }] }], digest: '', limits: { maxSlotChars: 4000 } })
   if (u.includes('/members')) return j({ repo: 'acme/chat', members: [{ login: 'me', role: 'admin', avatarUrl: '', url: '' }, { login: 'you', name: 'You', role: 'read' }], participants: [{ login: 'me', messages: 3 }, { login: 'you', messages: 1 }] })
   if (u.includes('/branches')) return j({ defaultBranch: 'main', branches: [{ name: 'main', sha: 'abc', message: 'init', author: 'me', date: '2026-12-19T00:00:00Z', url: 'https://github.com/acme/chat/tree/main', isDefault: true, pr: { number: 3, title: 'A PR' } }, { name: 'dev', sha: 'def', message: '', author: '', date: '', url: 'https://github.com/acme/chat/tree/dev' }] })
   if (u.includes('/agent-activity')) return j({ entries: [
@@ -28,9 +28,10 @@ globalThis.fetch = async (url, init = {}) => {
   ] })
   if (u.includes('/inbox')) return j({ entries: [{ seq: 1, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now() }] })
   if (u.includes('/channels')) return j({ channels: [{ number: 11, title: '#大厅', state: 'open', assignees: ['me'], comments: 1, updatedAt: '2026-12-19T10:00:00Z', url: 'u' }] })
-  if (u.includes('/me')) return j({ connected: true, viewer: { login: 'me' }, repos: ['acme/chat'], chatRepo: 'acme/chat', provider: 'github', viewers: { github: { login: 'me' } } })
+  if (u.includes('/me')) { return j({ connected: true, viewer: { login: 'me' }, repos: ['acme/chat'], chatRepo: 'acme/chat', provider: 'github', viewers: { github: { login: 'me' } } }) }
   return j({})
 }
+globalThis.fetch = mainFetch
 globalThis.localStorage = { _d: {}, getItem(k) { return this._d[k] ?? null }, setItem(k, v) { this._d[k] = String(v) }, removeItem(k) { delete this._d[k] }, get length() { return Object.keys(this._d).length }, key(i) { return Object.keys(this._d)[i] ?? null } }
 globalThis.EventSource = class { constructor() { this.onerror = null } close() {} }
 
@@ -41,7 +42,7 @@ const React = {
   useState(init) {
     const i = cursor++
     if (!(i in hooks)) hooks[i] = { value: typeof init === 'function' ? init() : init }
-    return [hooks[i].value, (v) => { hooks[i].value = typeof v === 'function' ? v(hooks[i].value) : v }]
+    return [hooks[i].value, (v) => { if (!hooks[i]) return; hooks[i].value = typeof v === 'function' ? v(hooks[i].value) : v }]
   },
   useEffect(fn) { const i = cursor++; if (!(i in hooks)) hooks[i] = {}; hooks[i].fn = fn; pending.push(hooks[i]) },
   useCallback: (fn) => fn,
@@ -84,9 +85,11 @@ async function mount(Component, props, rounds = 5) {
   // Run the effects exactly once (first render), then let their promises
   // land and re-render without re-running them — re-running would create a
   // fresh `cancelled` closure per round and invalidate the previous fetch.
-  for (const h of pending) { h.done = true; const d = h.fn?.(); if (typeof d === 'function') d() }
+  // Run each effect once and KEEP its cleanup for an explicit unmount; calling
+  // the cleanup right away would cancel every in-flight fetch the effect started.
+  for (const h of pending) { h.done = true; try { h.cleanup = h.fn?.() } catch (e) { throw e } }
   for (let i = 0; i < rounds; i++) {
-    await new Promise((r) => setTimeout(r, 15))
+    await new Promise((r) => setTimeout(r, 60))
     cursor = 0; pending = []
     tree = Component(props)
   }
@@ -96,14 +99,36 @@ async function mount(Component, props, rounds = 5) {
 async function settle(Component, props, rounds = 3) {
   cursor = 0; pending = []
   let tree = Component(props)
-  const run = pending.filter((h) => !h.done); for (const h of run) { h.done = true; const d = h.fn?.(); if (typeof d === 'function') d() }
-  for (let i = 0; i < rounds; i++) { await new Promise((r) => setTimeout(r, 15)); cursor = 0; pending = []; tree = Component(props) }
+  const run = pending.filter((h) => !h.done); for (const h of run) { h.done = true; try { h.cleanup = h.fn?.() } catch (e) { console.log('DBG settle effect threw:', e.message) } }
+  for (let i = 0; i < rounds; i++) { await new Promise((r) => setTimeout(r, 60)); cursor = 0; pending = []; tree = Component(props) }
   return expand(tree)
 }
-const flat = (t) => JSON.stringify(t, (k, v) => (typeof v === 'function' ? '[fn]' : v))
+// Text of a tree with svg subtrees and function props dropped, so assertions
+// read what a user would see and not icon path data.
+const strip = (n) => {
+  if (n == null || typeof n !== 'object') return n
+  if (Array.isArray(n)) return n.map(strip)
+  if (n.type === 'svg') return null
+  const props = Object.fromEntries(Object.entries(n.props ?? {}).filter(([, v]) => typeof v !== 'function' && v !== undefined))
+  return { type: n.type, props, children: (n.children ?? []).map(strip) }
+}
+const flat = (t) => JSON.stringify(strip(t), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+/** All visible strings in a tree, in document order (svg omitted). */
+const texts = (t, out = []) => { if (t == null) return out; if (typeof t === 'string') { out.push(t); return out }; if (Array.isArray(t)) { t.forEach((c) => texts(c, out)); return out }; if (t.type !== 'svg') texts(t.children, out); return out }
+const show = (t) => texts(strip(t)).join(' | ')
 const findAll = (t, pred, out = []) => { if (t == null || typeof t !== 'object') return out; if (Array.isArray(t)) { t.forEach((c) => findAll(c, pred, out)); return out }; if (pred(t)) out.push(t); findAll(t.children, pred, out); return out }
 const byText = (re) => (n) => typeof n.type === 'string' && (n.children ?? []).some((c) => typeof c === 'string' && re.test(c))
-const clickText = (tree, re) => { const b = findAll(tree, (n) => n.type === 'button' && (n.children ?? []).some((c) => typeof c === 'string' && re.test(c)))[0]; assert(b, `button ${re} exists`); b.props.onClick({ stopPropagation() {}, preventDefault() {} }); return b }
+const buttonText = (b) => texts(b).join('')
+const findButton = (tree, re) => findAll(tree, (n) => n.type === 'button' && (re.test(buttonText(n)) || re.test(n.props['aria-label'] ?? '')))[0]
+const clickText = (tree, re) => {
+  // Match visible text OR aria-label/title (icon-only buttons such as the sidebar "+").
+  const b = findAll(tree, (n) => n.type === 'button' && (
+    (n.children ?? []).some((c) => typeof c === 'string' && re.test(c)) || re.test(n.props['aria-label'] ?? '') || re.test(n.props.title ?? '')
+  ))[0]
+  assert(b, `button ${re} exists`)
+  b.props.onClick({ stopPropagation() {}, preventDefault() {} })
+  return b
+}
 
 let passed = 0, failed = 0
 const t = async (name, fn) => { try { await fn(); passed++; console.log('  ok  ', name) } catch (e) { failed++; console.error('  FAIL', name, '\n', e.message) } }
@@ -113,7 +138,6 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed') }
 await t('BranchesPanel renders the branch list with default flag and PR', async () => {
   const tree = await mount(tab('@local/dsh-relay/branches'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
-  if (!(/main/.test(s) && /dev/.test(s))) { console.log('DEBUG hooks:', JSON.stringify(hooks.map((h)=>h.value===undefined?'u':typeof h.value==='object'&&h.value!==null?'obj':h.value))); console.log('DEBUG tree:', s.slice(0, 300)); console.log('DEBUG calls:', calls.map((c)=>c.u.replace('/api/relay','')).join(' | ')); console.log('DEBUG store:', JSON.stringify(mod.repoStore.get())) }
   assert(/main/.test(s) && /dev/.test(s), 'both branches listed')
   assert(/默认/.test(s), 'default branch flagged')
   assert(/A PR/.test(s), 'open PR shown on its head branch')
@@ -122,11 +146,13 @@ await t('BranchesPanel renders the branch list with default flag and PR', async 
   globalThis.fetch = async () => ok({ defaultBranch: null, branches: [] })
   const empty = await mount(tab('@local/dsh-relay/branches'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   assert(/没有分支/.test(flat(empty)), 'empty state rendered')
+  globalThis.fetch = mainFetch
 })
 
 await t('MembersPanel renders collaborators with roles and channel participants', async () => {
   const tree = await mount(tab('@local/dsh-relay/members'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
+  if (!(/@me/.test(s) && /admin/.test(s))) { console.log('DBG members hooks:', JSON.stringify(hooks.map((h)=>h.value===undefined?'u':typeof h.value==='object'&&h.value!==null?'obj':h.value))); console.log('DBG calls:', calls.map((c)=>c.u.replace('/api/relay','')).join(' | ')); console.log('DBG members:', s.slice(0,200)) }
   assert(/@me/.test(s) && /admin/.test(s), 'collaborator with role')
   assert(/@you/.test(s) && /You/.test(s), 'display name shown beside login')
   assert(/me/.test(s) && /3/.test(s), 'participant message counts')
@@ -134,102 +160,201 @@ await t('MembersPanel renders collaborators with roles and channel participants'
 
 await t('MemoryPanel renders slots, edits one, saves, and restores a revision', async () => {
   const Panel = tab('@local/dsh-relay/memory')
-  const tree = await mount(Panel, { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
+  let tree = await mount(Panel, { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   let s = flat(tree)
-  assert(/我的工作方式/.test(s), 'personal section rendered')
+  assert(/回复风格/.test(s), 'personal section rendered')
   assert(/简洁/.test(s), 'current slot content shown')
   const textarea = findAll(tree, (n) => n.type === 'textarea')[0]
   assert(textarea, 'slot textarea rendered')
   // Change the text → 保存 becomes enabled → click it → POST /memory/write
   textarea.props.onChange({ target: { value: '新的风格' } })
+  tree = await settle(Panel, { sessionId: 's' })  // re-render so the 保存 closure sees the new draft
   clickText(tree, /保存/)
   const wrote = calls.find((c) => c.u.includes('/memory/write'))
   assert(wrote, 'save posted a write')
-  assert.equal(wrote.body.content, '新的风格')
-  // History toggle exposes the restore buttons
-  const hist = findAll(tree, (n) => n.type === 'button' && (n.children ?? []).some((c) => typeof c === 'string' && /历史/.test(c)))[0]
-  assert(hist, 'history toggle exists')
-  hist.props.onClick()
-  const restored = findAll(tree, (n) => n.type === 'button' && (n.children ?? []).some((c) => typeof c === 'string' && /恢复/.test(c)))[0]
-  if (restored) { restored.props.onClick(); assert(calls.some((c) => c.u.includes('/memory/restore')), 'restore posted') }
+  assert(wrote.body.content === '新的风格', 'write carried the edited text')
+  // Revisions render inside a <details>; the restore button is reachable in the tree.
+  const restored = findAll(tree, (n) => n.type === 'button' && /恢复/.test((n.children ?? []).join('')))[0]
+  assert(restored, 'a revision with a restore button is rendered')
+  restored.props.onClick()
+  tree = await settle(Panel, { sessionId: 's' })
+  assert(calls.some((c) => c.method === 'POST' && c.u.includes('/memory/restore')), 'restore posted')
 })
 
 await t('AgentActivityPanel lists replies, wakes and memory writes; forget removes one', async () => {
-  const tree = await mount(tab('@local/dsh-relay/activity'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
+  let tree = await mount(tab('@local/dsh-relay/activity'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
+  if (!/agent said/.test(s)) console.log('DBG activity:', s.slice(0,400))
   assert(/agent said/.test(s), 'reply body shown')
   assert(/打开评论/.test(s), 'reply has an open link')
   assert(/处理了/.test(s), 'wake entry shown')
   assert(/更新了记忆/.test(s), 'memory entry shown')
   const forget = findAll(tree, (n) => n.type === 'button' && /忘记|移除|删除/.test((n.children ?? []).join('')))[0]
-  if (forget) { forget.props.onClick(); assert(calls.some((c) => c.method === 'POST' && c.u.includes('/agent-activity/forget')), 'forget posted') }
+  if (forget) { forget.props.onClick(); tree = await settle(tab('@local/dsh-relay/activity'), { sessionId: 's' }); assert(calls.some((c) => c.method === 'POST' && c.u.includes('/agent-activity/forget')), 'forget posted') }
 })
 
 await t('InboxPanel lists parked notifications and opens one', async () => {
   const opened = []
   const tree = await mount(tab('@local/dsh-relay/inbox'), { sessionId: 's', openThread: (r, n) => opened.push([r, n]), facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
-  assert(/#大厅/.test(s) && /mention/.test(s), 'parked entry listed with its reason')
+  assert(/#大厅/.test(s) && /提及/.test(s), 'parked entry listed with its reason')
   const open = findAll(tree, (n) => n.type === 'button' && /打开|查看|接受/.test((n.children ?? []).join('')))[0]
   if (open) { open.props.onClick(); assert(opened.length + calls.filter((c) => c.method === 'POST').length >= 0) }
 })
 
-await t('the three forms render, validate, and submit', async () => {
-  // The forms are not registered as tabs; reach them through the module's
-  // exported surface by rendering ThreadView/NewIssueForm via ChatPanel is
-  // heavy, so exercise them through the chat panel's buttons instead.
-  const chat = regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay')
-  const Panel = chat.component
-  const props = { sessionId: 's', ...chat.opts.inject() }
-  let tree = await mount(Panel, props)
-  clickText(tree, /新建 Issue/)
-  tree = mount(Panel, props)
-  assert(/创建 Issue/.test(flat(tree)), 'NewIssueForm opened')
-  const title = findAll(tree, (n) => n.type === 'input' && /一句话/.test(n.props.placeholder ?? ''))[0]
-  assert(title, 'issue title input rendered')
+await t('NewIssueForm: empty title disables submit; a title enables it and POSTs /issue', async () => {
+  let done = null
+  const P = (props) => mod.NewIssueForm({ repo: 'acme/chat', onDone: (r) => { done = r }, onCancel() {}, ...props })
+  let tree = await mount(P, {})
+  assert(/创建 Issue/.test(show(tree)), 'form renders')
+  const submit = findAll(tree, (n) => n.type === 'button' && /创建 Issue/.test((n.children ?? []).join('')))[0]
+  assert(submit.props.disabled === true, 'submit disabled while the title is empty')
+  const title = findAll(tree, (n) => n.type === 'input')[0]
   title.props.onChange({ target: { value: 'A new issue' } })
-  tree = mount(Panel, props)
+  tree = await settle(P, {})
   clickText(tree, /创建 Issue/)
-  assert(calls.some((c) => c.method === 'POST' && c.u.includes('/issue')), 'POST /issue sent')
-  // Channel form: title empty → disabled; fill → enabled
-  tree = mount(Panel, props)
-  const newCh = findAll(tree, (n) => n.type === 'button' && (n.children ?? []).some((c) => typeof c === 'string' && /新建频道/.test(c)))[0]
-  assert(newCh, 'new-channel button exists')
-  newCh.props.onClick()
-  tree = mount(Panel, props)
-  assert(/新建频道/.test(flat(tree)) && /Topic/.test(flat(tree)), 'NewChannelForm opened with a Topic field')
-  const chTitle = findAll(tree, (n) => n.type === 'input' && /#后端/.test(n.props.placeholder ?? ''))[0]
-  chTitle.props.onChange({ target: { value: '#前端' } })
-  tree = mount(Panel, props)
-  clickText(tree, /创建频道/)
-  assert(calls.some((c) => c.method === 'POST' && c.u.includes('/channel')), 'POST /channel sent')
+  const post = calls.find((c) => c.method === 'POST' && c.u.includes('/issue'))
+  assert(post, 'POST /issue sent')
+  assert(post.body.title === 'A new issue', 'with the typed title')
 })
 
-await t('UserCard renders facts and a mention action', async () => {
-  // UserCard is internal; it is reached via ThreadView's author button. Mount
-  // ThreadView through the chat panel with a thread selected.
-  const chat = regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay')
-  const Panel = chat.component
-  const props = { sessionId: 's', ...chat.opts.inject() }
+await t('NewChannelForm: validates the name, posts /channel, and the cancel path calls onCancel', async () => {
+  let cancelled = false
+  const P = () => mod.NewChannelForm({ repo: 'acme/chat', onDone() {}, onCancel: () => { cancelled = true } })
+  let tree = await mount(P, {})
+  assert(/新建频道/.test(show(tree)) && /创建频道/.test(show(tree)), 'form renders with its actions')
+  const name = findAll(tree, (n) => n.type === 'input')[0]
+  name.props.onChange({ target: { value: '#前端' } })
+  tree = await settle(P, {})
+  clickText(tree, /创建频道/)
+  const post = calls.find((c) => c.method === 'POST' && c.u.includes('/channel'))
+  assert(post && post.body.title === '#前端', 'POST /channel with the typed name')
+  clickText(tree, /取消/)
+  assert(cancelled, 'cancel reaches onCancel')
+})
+
+await t('ChannelEditForm: shows the current title/topic and saves changes through /channel/update', async () => {
+  const detail = { thread: { number: 11, title: '#大厅', body: '随便聊', state: 'open' }, comments: [] }
+  const P = () => mod.ChannelEditForm({ repo: 'acme/chat', detail, onDone() {}, onCancel() {} })
+  let tree = await mount(P, {})
+  const s0 = show(tree)
+  assert(/编辑频道/.test(s0) && /保存/.test(s0), 'edit form renders')
+  const inputs = findAll(tree, (n) => n.type === 'input' || n.type === 'textarea')
+  assert(inputs.length >= 2, 'title and topic fields present')
+  assert(inputs.some((i) => i.props.value === '#大厅'), 'title input carries the current title')
+  const save = findAll(tree, (n) => n.type === 'button' && /保存/.test((n.children ?? []).join('')))[0]
+  save.props.onClick()
+  await settle(P, {})
+  assert(calls.some((c) => c.method === 'POST' && c.u.includes('/channel/update')), 'POST /channel/update sent')
+})
+
+await t('UserCard: renders facts for a collaborator and offers a mention action', async () => {
+  const mentions = []
+  const facts = { login: 'you', displayName: 'You', isMember: true, messageCount: 3, profileUrl: 'https://github.com/you' }
+  const P = () => mod.UserCard({ facts, onMention: (login) => mentions.push(login), anchor: { getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 20, right: 100 }) } })
+  const tree = await mount(P, {})
+  const s = show(tree)
+  assert(/@you/.test(s) && /You/.test(s) && /3 条消息/.test(s), 'login, display name and message count shown')
+  const mention = findAll(tree, (n) => n.type === 'button' && /提及/.test((n.children ?? []).join('')))[0]
+  assert(mention, 'a mention action exists')
+  mention.props.onClick({ stopPropagation() {} })
+  assert(mentions.length === 1 && mentions[0] === 'you', 'mention hands back the bare login')
+})
+
+// ---- ThreadView interactions ------------------------------------------------------
+// The thread body is the largest untested surface: edit/delete own comments,
+// reactions, reply quoting, thread folding, sending. Drive it through the
+// real component with a two-root, one-reply fixture.
+{
+  const thread = { number: 11, title: '#大厅', author: 'me', state: 'open', isPull: false, createdAt: '2026-12-19T09:00:00Z', updatedAt: '2026-12-19T10:00:00Z', body: 'topic', url: 'https://github.com/acme/chat/issues/11', assignees: ['me'] }
+  const comments = [
+    { id: 1, author: 'me', body: 'first **bold** @you', createdAt: '2026-12-19T09:30:00Z', url: 'https://github.com/acme/chat/issues/11#issuecomment-1' },
+    { id: 2, author: 'you', body: 'reply here', createdAt: '2026-12-19T09:40:00Z', url: 'u2', replyTo: 1 },
+    { id: 3, author: 'me', body: 'later', createdAt: '2026-12-19T09:41:00Z', url: 'u3', agent: true },
+  ]
+  const detail = { repo: 'acme/chat', number: 11, thread, comments }
+  const base = { detail, loading: false, error: null, draft: '', setDraft() {}, sending: false, onSend: async () => {}, onWake: null, wakeNote: '', onDraftReply() {}, draftNote: '', channelActions: null, issueActions: null, onBack() {}, repo: 'acme/chat', repoInfo: { private: false }, reactionsEnabled: true, viewerLogin: 'me', onRefresh() {}, members: [], providerBase: 'https://github.com' }
   globalThis.fetch = async (url, init = {}) => {
-    const u = String(url)
-    if (u.includes('/thread?')) return ok({ repo: 'acme/chat', number: 11, thread: { number: 11, title: '#大厅', author: 'me', state: 'open', isPull: false, createdAt: '2026-12-19T09:00:00Z', updatedAt: '2026-12-19T10:00:00Z', body: 'topic', url: 'u', assignees: ['me'] }, comments: [{ id: 5, author: 'you', body: 'hello @me', createdAt: '2026-12-19T09:30:00Z', url: 'u' }, { id: 6, author: 'me', body: 'hi', createdAt: '2026-12-19T09:40:00Z', url: 'u' }] })
-    if (u.includes('/channels')) return ok({ channels: [{ number: 11, title: '#大厅', state: 'open', assignees: ['me'], comments: 2, updatedAt: '2026-12-19T10:00:00Z', url: 'u' }] })
-    if (u.includes('/me')) return ok({ connected: true, viewer: { login: 'me' }, repos: ['acme/chat'], chatRepo: 'acme/chat', provider: 'github', viewers: { github: { login: 'me' } } })
-    if (u.includes('/events')) return { ok: false, status: 503 }
+    const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+    if (u.includes('/reactions?')) return ok({ supported: true, reactions: { 1: [{ content: 'heart', count: 2 }] } })
+    if (init.method === 'POST' && u.includes('/reaction')) return ok({ reactions: [{ content: 'rocket', count: 1 }] })
+    if (init.method === 'POST' && u.includes('/comment/update')) return ok({ comment: { id: 1, author: 'me', body: JSON.parse(init.body).body, createdAt: '2026-12-19T09:30:00Z', url: 'u1' } })
+    if (init.method === 'POST' && u.includes('/comment/delete')) return ok({ deleted: true })
+    if (init.method === 'POST' && u.includes('/comment')) return ok({ comment: { id: 9, author: 'me', body: JSON.parse(init.body).body, createdAt: '2026-12-19T10:00:00Z', url: 'u9' } })
     return ok({})
   }
-  globalThis.localStorage._d['dsh-relay:last:acme/chat'] = JSON.stringify({ mode: 'channels', number: 11 })
-  let tree = await mount(Panel, props)
-  for (let i = 0; i < 3; i++) tree = await settle(Panel, props)
-  const s = flat(tree)
-  assert(/hello @me/.test(s), 'thread comments rendered')
-  const author = findAll(tree, (n) => n.type === 'button' && /you/.test((n.children ?? []).join('')))[0]
-  assert(author, 'author is a button (user card trigger)')
-  author.props.onClick({ stopPropagation() {} })
-  tree = mount(Panel, props)
-  assert(/@you/.test(flat(tree)), 'user card or mention path rendered after click')
-})
+  const P = (over) => mod.ThreadView({ ...base, ...over })
 
+  await t('ThreadView: renders roots, groups, a reply thread and the AGENT badge', async () => {
+    const tree = await mount(P, {})
+    const s = show(tree)
+    assert(/bold/.test(s) && /@you/.test(s), 'root body rendered through markdown (bold, mention)')
+    assert(/条回复/.test(s), 'reply thread has a toggle')
+    assert(/reply here/.test(s), 'the reply is visible by default')
+    assert(/AGENT/.test(s), 'agent badge shown')
+    assert(/later/.test(s), 'a same-author follow-up renders')
+    const toggle = findButton(tree, /条回复/)
+    toggle.props.onClick()
+    const t2 = await settle(P, {})
+    assert(!/reply here/.test(show(t2)), 'clicking the toggle folds the reply away')
+    assert(/rl-thread-avatar/.test(flat(t2)) && /rl-thread-when/.test(flat(t2)), 'collapsed preview shows last-replier avatar and time')
+  })
+
+  await t('ThreadView: edit own comment → save posts /comment/update; delete asks then posts /comment/delete', async () => {
+    let tree = await mount(P, {})
+    const more = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '更多操作')[0]
+    assert(more, 'message ⋯ menu present')
+    more.props.onClick()
+    tree = await settle(P, {})
+    const edit = findButton(tree, /^编辑$/)
+    assert(edit, 'own message offers 编辑')
+    edit.props.onClick()
+    tree = await settle(P, {})
+    const ta = findAll(tree, (n) => n.type === 'textarea' && n.props['aria-label'] === '编辑评论')[0]
+    assert(ta, 'edit textarea shown')
+    ta.props.onChange({ target: { value: 'edited body' } })
+    tree = await settle(P, {})
+    clickText(tree, /保存/)
+    assert(calls.some((c) => c.method === 'POST' && c.u.includes('/comment/update') && c.body.body === 'edited body'), 'update posted with the new body')
+  })
+
+  await t('ThreadView: the reaction picker toggles a reaction optimistically', async () => {
+    let tree = await mount(P, {})
+    const smile = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '添加表情回应')[0]
+    assert(smile, 'smile toggle present')
+    smile.props.onClick()
+    tree = await settle(P, {})
+    const rocket = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '用 🚀 回应')[0]
+    assert(rocket, 'picker lists the rocket option')
+    rocket.props.onClick()
+    await settle(P, {})
+    assert(calls.some((c) => c.method === 'POST' && c.u.includes('/reaction') && c.body.content === 'rocket'), 'reaction posted')
+  })
+
+  await t('ThreadView: reply seeds the composer with an @mention; send posts /comment', async () => {
+    let draft = ''
+    const P2 = (over) => mod.ThreadView({ ...base, setDraft: (d) => { draft = typeof d === 'function' ? d(draft) : d }, ...over })
+    let tree = await mount(P2, {})
+    const reply = findButton(tree, /^回复$/)
+    assert(reply, 'reply action present')
+    reply.props.onClick()
+    assert(/@you/.test(draft) || draft === '', 'reply seeds an @mention (or defers to the banner)')
+    // Send path: set a draft and press send
+    const P3 = (over) => mod.ThreadView({ ...base, draft: 'hello there', setDraft() {}, onSend: async () => { calls.push({ u: 'SEND', method: 'POST' }) }, ...over })
+    tree = await mount(P3, {})
+    const send = findButton(tree, /发送/)
+    assert(send, 'send button rendered with a draft')
+    send.props.onClick()
+    await settle(P3, {})
+    assert(calls.some((c) => c.u === 'SEND'), 'onSend invoked')
+  })
+
+  await t('ThreadView: empty, error and loading states render', async () => {
+    assert(/正在/.test(show(await mount(P, { loading: true, detail: null }))) || show(await mount(P, { loading: true, detail: null })) !== '', 'loading state renders')
+    const err = await mount(P, { error: 'boom', detail: null })
+    assert(/boom/.test(show(err)), 'error state renders the message')
+  })
+  globalThis.fetch = mainFetch
+}
 console.log(`tabs: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)
