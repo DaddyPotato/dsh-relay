@@ -796,7 +796,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, extraActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, channelActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const [reactions, setReactions] = useState({})
@@ -1018,7 +1018,21 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ghc-thread-actions' },
             h('button', { type: 'button', className: 'ghc-btn', onClick: onWake, disabled: !onWake }, '让我的 Agent 看这条'),
             wakeNote ? h('span', { className: 'ghc-meta' }, wakeNote) : null,
-            ...(extraActions || []),
+            channelActions ? h('div', { className: 'ghc-menu-wrap' },
+              h('button', {
+                type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn',
+                'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '频道设置',
+                onClick: () => setChannelMenuOpen((v) => !v),
+              }, '⋯'),
+              channelMenuOpen ? h('div', { className: 'ghc-menu', role: 'menu' },
+                h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
+                h('button', {
+                  type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
+                  className: 'ghc-menu-item' + (channelActions.pinned ? ' is-checked' : ''),
+                  onClick: () => { setChannelMenuOpen(false); channelActions.onTogglePin() },
+                }, h('span', { className: 'ghc-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : ''), '置顶'),
+              ) : null,
+            ) : null,
           ),
         ),
         h('div', { className: 'ghc-scroll', ref: scrollRef },
