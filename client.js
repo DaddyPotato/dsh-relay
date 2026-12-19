@@ -1152,6 +1152,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-thread-toggle { align-self: flex-start; appearance: none; border: 0; background: transparent; color: var(--rl-accent); padding: 2px 4px; border-radius: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
 .rl-thread-toggle:hover { background: var(--rl-tint); }
 .rl-thread-toggle:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-thread-toggle-collapse { margin-top: 2px; color: var(--rl-muted); font-weight: 600; }
+.rl-thread-toggle-collapse:hover { color: var(--rl-accent); }
 .rl-thread-replies .rl-msg { padding: 6px 4px; margin: 0; border-radius: 10px; }
 .rl-thread-replies .rl-msg-avatar { flex-basis: 24px; width: 24px; height: 24px; font-size: 11px; }
 .rl-thread-replies .rl-author { font-size: 12px; }
@@ -1794,24 +1796,35 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 h('button', { type: 'button', className: 'rl-reaction-option rl-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, '×'),
               ) : null,
             ) : null,
-            depth === 0 && (childrenOf.get(c.id) || []).length ? h('div', { className: 'rl-thread-replies' },
-              h('button', { type: 'button', className: 'rl-thread-toggle', 'aria-expanded': collapsedThreads[c.id] ? 'false' : 'true', onClick: () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] })) },
-                h(ThreadIcon, { size: 14, className: 'rl-thread-icon' }),
-                h('span', { className: 'rl-thread-label' }, (childrenOf.get(c.id) || []).length + ' 条回复'),
-                (() => {
-                  const kids = childrenOf.get(c.id) || []
-                  const last = kids[kids.length - 1]
-                  if (!last) return null
-                  const tone = avatarTone(last.author)
-                  return h('span', { className: 'rl-thread-last', title: '最后回复 @' + last.author + ' · ' + when(last.createdAt) },
-                    h('span', { className: 'rl-msg-avatar rl-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
-                    h('span', { className: 'rl-thread-when' }, relativeWhen(last.createdAt)),
-                  )
-                })(),
-                h('span', { className: 'rl-thread-caret', 'aria-hidden': 'true' }, collapsedThreads[c.id] ? '▸' : '▾'),
-              ),
-              collapsedThreads[c.id] ? null : (childrenOf.get(c.id) || []).map((r, ri) => renderMessage(r, ri, 1)),
-            ) : null,
+            depth === 0 && (childrenOf.get(c.id) || []).length ? (() => {
+              const replies = childrenOf.get(c.id) || []
+              const collapsed = Boolean(collapsedThreads[c.id])
+              const toggle = () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] }))
+              if (collapsed) {
+                const last = replies[replies.length - 1]
+                const tone = last ? avatarTone(last.author) : ['', '']
+                return h('div', { className: 'rl-thread-replies is-collapsed' },
+                  h('button', { type: 'button', className: 'rl-thread-toggle', 'aria-expanded': 'false', onClick: toggle },
+                    h(ThreadIcon, { size: 14, className: 'rl-thread-icon' }),
+                    h('span', { className: 'rl-thread-label' }, replies.length + ' 条回复'),
+                    last ? h('span', { className: 'rl-thread-last', title: '最后回复 @' + last.author + ' · ' + when(last.createdAt) },
+                      h('span', { className: 'rl-msg-avatar rl-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
+                      h('span', { className: 'rl-thread-when' }, relativeWhen(last.createdAt)),
+                    ) : null,
+                    h('span', { className: 'rl-thread-caret', 'aria-hidden': 'true' }, '▸'),
+                  ),
+                )
+              }
+              // Expanded: show replies directly (no duplicated last-replier preview row);
+              // a quiet footer collapses the thread again.
+              return h('div', { className: 'rl-thread-replies' },
+                replies.map((r, ri) => renderMessage(r, ri, 1)),
+                h('button', { type: 'button', className: 'rl-thread-toggle rl-thread-toggle-collapse', 'aria-expanded': 'true', onClick: toggle },
+                  h('span', null, '收起 ' + replies.length + ' 条回复'),
+                  h('span', { className: 'rl-thread-caret', 'aria-hidden': 'true' }, '▴'),
+                ),
+              )
+            })() : null,
           ),
         )
       }

@@ -24,7 +24,7 @@ for f in \
   test/read-cache.test.mjs \
   test/inbox-sessions.test.mjs \
   test/plugin-entry.test.mjs \
-  test/client.test.mjs \
+  test/client.test.mjs test/tabs.test.mjs test/lib-edges.test.mjs \
   test/wizard.test.mjs \
   test/render.test.mjs \
   test/verify-message-row.mjs \
