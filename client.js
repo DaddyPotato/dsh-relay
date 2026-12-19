@@ -1099,6 +1099,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-composer-actions { display: inline-flex; align-items: center; gap: 8px; }
 .rl-draft-btn { width: 32px; height: 32px; border-radius: 999px; color: var(--rl-accent); }
 .rl-draft-btn:hover:not(:disabled) { background: var(--rl-tint); }
+.rl-agent-wake { appearance: none; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 1px solid var(--rl-accent); border-radius: 999px; background: transparent; color: var(--rl-accent); font-family: inherit; font-size: 11.5px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out; }
+.rl-agent-wake:hover { background: var(--rl-tint); }
+.rl-agent-wake:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-agent-wake svg { display: block; }
 .rl-send { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--rl-accent); color: #fff; cursor: pointer; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.3); transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .rl-send:hover:not(:disabled) { background: var(--rl-accent-hover); }
 .rl-send:active:not(:disabled) { transform: translateY(1px); }
@@ -1911,18 +1915,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
             }, '↗') : null,
             t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
-            onWake || channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
+            channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
               h('button', {
                 type: 'button', className: 'rl-btn rl-btn-ghost rl-menu-btn',
                 'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多',
                 onClick: () => setChannelMenuOpen((v) => !v),
               }, '⋯'),
               channelMenuOpen ? h('div', { className: 'rl-menu rl-thread-menu', role: 'menu' },
-                onWake ? h('button', {
-                  type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
-                  onClick: () => { setChannelMenuOpen(false); onWake() },
-                }, h(SparkIcon, { size: 15 }), '让 Agent 处理', h('span', { className: 'rl-menu-item-sub' }, '立即唤醒 · 跳过收件箱审核')) : null,
-                onWake && (channelActions || (issueActions && issueActions.canClose)) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 channelActions ? [
                   h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } },
                     h(EditIcon, { size: 15 }), '编辑频道', h('span', { className: 'rl-menu-item-sub' }, '修改名称和话题')),
@@ -1942,7 +1941,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 }, issueActions.closed ? h(ReopenIcon, { size: 15 }) : h(CloseIcon, { size: 15 }),
                   issueActions.closed ? '重新打开' : (issueActions.isPull ? '关闭 PR' : '关闭 Issue'),
                   h('span', { className: 'rl-menu-item-sub' }, issueActions.closed ? '对所有人可见' : '对所有人可见 · 可重新打开')) : null,
-                (onWake || channelActions || (issueActions && issueActions.canClose)) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
+                (channelActions || (issueActions && issueActions.canClose)) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 (channelActions || issueActions) ? h('button', {
                   type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
                   onClick: () => { setChannelMenuOpen(false); (channelActions || issueActions).onArchive() },
@@ -2023,8 +2022,15 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 h('button', { type: 'button', className: 'rl-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h(CodeIcon)),
               ),
               h('div', { className: 'rl-composer-actions' },
+                wakeNote ? h('span', { className: 'rl-meta', role: 'status' }, wakeNote) : null,
                 draftNote ? h('span', { className: 'rl-meta', role: 'status' }, draftNote) : null,
                 sending ? h('span', { className: 'rl-meta' }, '发送中…') : null,
+                onWake ? h('button', {
+                  type: 'button', className: 'rl-agent-wake',
+                  title: '让 Agent 处理：立即唤醒当前 Session 的 Agent，跳过收件箱审核',
+                  'aria-label': '让 Agent 处理',
+                  onClick: onWake,
+                }, h(SparkIcon, { size: 14 }), '让 Agent 处理') : null,
                 h('button', { type: 'button', className: 'rl-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
             ),
