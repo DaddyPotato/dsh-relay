@@ -1017,6 +1017,11 @@ window.__ModuleLoader__.load({
 .ghc-row-act:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
 @media (hover: none) { .ghc-row-act { opacity: 1; } }
 
+.ghc-main.ghc-welcome { flex: 1; min-height: 0; align-items: center; justify-content: center; gap: 20px; padding: 32px 24px; }
+.ghc-welcome-mark { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 18px; background: var(--ghc-tint); color: var(--ghc-accent); }
+.ghc-welcome-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.ghc-welcome-btn { min-height: 36px; padding: 8px 18px; border-radius: 999px; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -1500,6 +1505,16 @@ window.__ModuleLoader__.load({
     }
 
     /** Create a brand-new issue in the current repo (title required, body optional). */
+    function Welcome({ onNewChannel, onNewIssue }) {
+      return h('div', { className: 'ghc-main ghc-welcome' },
+        h('div', { className: 'ghc-welcome-mark' }, h(ChatIcon, { size: 30 })),
+        h('div', { className: 'ghc-welcome-actions' },
+          h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary ghc-welcome-btn', onClick: onNewChannel }, '新建频道'),
+          h('button', { type: 'button', className: 'ghc-btn ghc-welcome-btn', onClick: onNewIssue }, '新建 Issue'),
+        ),
+      )
+    }
+
     function NewIssueForm({ repo, onDone, onCancel }) {
       const [title, setTitle] = useState('')
       const [body, setBody] = useState('')
@@ -1909,6 +1924,8 @@ window.__ModuleLoader__.load({
       // channel label are channels; their comment streams are the timelines.
       const [mode, setMode] = useState('threads')
       const modeRef = useRef('threads')
+      const restoredRepoRef = useRef('')
+      const listsForRef = useRef({ threads: '', channels: '' })
       // True once the user has chosen a mode by hand; the derived pick stops
       // forcing channel mode afterwards.
       const [modePinned, setModePinned] = useState(false)
@@ -2007,7 +2024,7 @@ window.__ModuleLoader__.load({
           if (initial) { setThreadsLoading(true); setThreadsError('') }
           try {
             const d = await api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
-            if (!cancelled) { setThreads(d.threads || []); setThreadsLoading(false) }
+            if (!cancelled) { listsForRef.current.threads = repo; setThreads(d.threads || []); setThreadsLoading(false) }
           } catch (e) {
             if (!cancelled) { setThreadsError(String((e && e.message) || e)); setThreadsLoading(false) }
           }
@@ -2048,7 +2065,7 @@ window.__ModuleLoader__.load({
           if (initial) { setChannelsLoading(true); setChannelsError('') }
           try {
             const d = await api('/channels?repo=' + encodeURIComponent(repo))
-            if (!cancelled) { setChannels(d.channels || []); setChannelsLoading(false) }
+            if (!cancelled) { listsForRef.current.channels = repo; setChannels(d.channels || []); setChannelsLoading(false) }
           } catch (e) {
             if (!cancelled) { setChannelsError(String((e && e.message) || e)); setChannelsLoading(false) }
           }
@@ -2110,7 +2127,12 @@ window.__ModuleLoader__.load({
         setWakeNote('')
         setDetail(null)
         setEditingChannel(false)
-      }, [])
+        try {
+          if (num != null && repo && typeof localStorage !== 'undefined') {
+            localStorage.setItem('dsh-github-chat:last:' + repo, JSON.stringify({ mode: modeRef.current, number: num }))
+          }
+        } catch { /* storage unavailable */ }
+      }, [repo])
 
       const selectChannel = useCallback((num) => {
         modeRef.current = 'channels'
@@ -2125,6 +2147,32 @@ window.__ModuleLoader__.load({
         setNewOpen(false); setNewChannelOpen(false); setMenuOpen(false)
         selectThread(num)
       }, [selectThread])
+
+      // Remember the last channel/issue per workspace and reopen it on entry.
+      // Only once per repo, after both lists for that repo have loaded.
+      const restoreKey = 'dsh-github-chat:last:' + (repo || '')
+      useEffect(() => {
+        if (!repo || restoredRepoRef.current === repo) return
+        if (selected != null || newOpen || newChannelOpen || editingChannel) return
+        if (channelsLoading || threadsLoading) return
+        if (listsForRef.current.threads !== repo || listsForRef.current.channels !== repo) return
+        restoredRepoRef.current = repo
+        let last = null
+        try {
+          const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(restoreKey) : ''
+          if (raw) last = JSON.parse(raw)
+        } catch { last = null }
+        if (!last || last.number == null) return
+        const numStr = String(last.number)
+        if (last.mode === 'channels') {
+          const c = channels.find((x) => String(x.number) === numStr)
+          if (c && c.state !== 'closed' && c.state !== 'rejected') selectChannel(c.number)
+        } else {
+          const t = threads.find((x) => String(x.number) === numStr)
+          const dupChannel = channels.some((c) => String(c.number) === numStr)
+          if (t && !dupChannel && t.state !== 'closed' && t.state !== 'rejected') selectIssue(t.number)
+        }
+      }, [repo, selected, newOpen, newChannelOpen, editingChannel, channelsLoading, threadsLoading, channels, threads, selectChannel, selectIssue, restoreKey])
 
       const send = useCallback(async (replyTo) => {
         if (sending || !detail || !draft.trim()) return
@@ -2444,7 +2492,12 @@ window.__ModuleLoader__.load({
                 ? h(ChannelEditForm, { repo, detail, onDone: onChannelEdited, onCancel: () => setEditingChannel(false) })
                 : mode !== 'channels' && newOpen
                   ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
-                  : h(ThreadView, {
+                  : selected == null && !detail && !detailLoading && !detailError && !newOpen && !newChannelOpen
+                    ? h(Welcome, {
+                        onNewChannel: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) },
+                        onNewIssue: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) },
+                      })
+                    : h(ThreadView, {
                       detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote,
                       onDraftReply: draftReply, draftNote,
                       repo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
