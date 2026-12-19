@@ -675,6 +675,11 @@ window.__ModuleLoader__.load({
      * transition: never before the first message, and never between two
      * messages on the same calendar day.
      */
+    /** True when both thread numbers address the same issue/channel. */
+    function sameSelection(a, b) {
+      return a != null && b != null && String(a) === String(b)
+    }
+
     function dayDividers(roots, now = Date.now()) {
        const out = new Map()
        const n = new Date(now)
@@ -2773,6 +2778,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       // channel label are channels; their comment streams are the timelines.
       const [mode, setMode] = useState('threads')
       const modeRef = useRef('threads')
+      const selectedRef = useRef(null)
       const restoredRepoRef = useRef('')
       const listsForRef = useRef({ threads: '', channels: '' })
       // True once the user has chosen a mode by hand; the derived pick stops
@@ -2803,6 +2809,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [showClosedThreads, setShowClosedThreads] = useState(false)
       const [inboxJump, setInboxJump] = useState(null)
       modeRef.current = mode
+      selectedRef.current = selected
 
       // Initial handshake: who am I, which repos. With a dedicated chatRepo the
       // panel is a Slack-like room and every Session shows the same repo. This
@@ -2989,6 +2996,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }, [repo, selected])
 
       const selectThread = useCallback((num) => {
+        // Clicking the already-selected issue again is a no-op: clearing detail
+        // here would blank the open thread because the fetch effect only
+        // reruns when the selected number actually changes.
+        if (sameSelection(selectedRef.current, num)) return
+        selectedRef.current = num
         setSelected(num)
         setDraft('')
         setSendError('')
@@ -3817,6 +3829,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       chooseRepo,
       SetupWizard,
       dayDividers,
+      sameSelection,
       partitionByArchive,
       relativeWhen,
       renderMarkdown,
@@ -3843,6 +3856,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       ThreadContextPanel,
       ThreadList,
       ThreadView,
+      // Forms and the user card, exported so the tab tests can mount them
+      // directly instead of driving the whole chat panel open.
+      NewIssueForm,
+      NewChannelForm,
+      ChannelEditForm,
+      UserCard,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the
