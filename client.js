@@ -351,15 +351,16 @@ window.__ModuleLoader__.load({
     }
 
     /** Shared svg shell for the 1.8-stroke linear set (SendIcon's family). */
-    function LineIcon({ size, children }) {
+    function LineIcon({ size, className, children }) {
       return h('svg', {
         width: size || 15, height: size || 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
         strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false',
+        className,
       }, children)
     }
     /** Thread/replies glyph: a speech bubble with a nested reply tail. */
-    function ThreadIcon({ size }) {
-      return h(LineIcon, { size: size || 14 },
+    function ThreadIcon({ size, className }) {
+      return h(LineIcon, { size: size || 14, className },
         h('path', { d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h8A2.5 2.5 0 0 1 17 5.5v5a2.5 2.5 0 0 1-2.5 2.5H10l-3.5 3v-3h0A2.5 2.5 0 0 1 4 10.5z' }),
         h('path', { d: 'M20.5 9.5v4a2.5 2.5 0 0 1-2.5 2.5h-1.5l-2.5 2v-2' }),
       )
@@ -1221,7 +1222,7 @@ window.__ModuleLoader__.load({
             ) : null,
             depth === 0 && (childrenOf.get(c.id) || []).length ? h('div', { className: 'ghc-thread-replies' },
               h('button', { type: 'button', className: 'ghc-thread-toggle', 'aria-expanded': collapsedThreads[c.id] ? 'false' : 'true', onClick: () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] })) },
-                h(ThreadIcon, { size: 13, className: 'ghc-thread-icon' }),
+                h(ThreadIcon, { size: 14, className: 'ghc-thread-icon' }),
                 h('span', { className: 'ghc-thread-label' }, (childrenOf.get(c.id) || []).length + ' 条回复'),
                 (() => {
                   const kids = childrenOf.get(c.id) || []
@@ -1335,7 +1336,6 @@ window.__ModuleLoader__.load({
               ),
             ),
           ),
-          h('div', { className: 'ghc-composer-foot' }, 'Enter 换行 · ⌘/Ctrl + Enter 发送 · 支持 Markdown'),
         ),
       )
     }
@@ -1365,9 +1365,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-form-screen' },
           h('div', { className: 'ghc-form-card' },
             h('div', { className: 'ghc-form-head' },
-              h('div', { className: 'ghc-form-kicker' }, repo),
               h('h2', { className: 'ghc-form-title' }, '新建 Issue'),
-              h('p', { className: 'ghc-form-sub' }, '用 Markdown 写下标题和描述，创建后会出现在 Issue / PR 线程里。'),
             ),
             h('div', { className: 'ghc-form-body' },
               h('label', { className: 'ghc-field' },
@@ -1375,13 +1373,12 @@ window.__ModuleLoader__.load({
                 h('input', { className: 'ghc-input ghc-input-title', placeholder: '一句话说明要讨论或解决的事', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
               ),
               h('label', { className: 'ghc-field' },
-                h('span', { className: 'ghc-label' }, '正文 ', h('span', { className: 'ghc-optional' }, '可选 · 支持 Markdown')),
+                h('span', { className: 'ghc-label' }, '正文'),
                 h('textarea', { className: 'ghc-textarea ghc-form-textarea', placeholder: '补充背景、复现步骤或验收标准…', value: body, onChange: (e) => setBody(e.target.value) }),
               ),
               err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
             ),
             h('div', { className: 'ghc-form-foot' },
-              h('span', { className: 'ghc-form-hint' }, '创建后自动打开这条线程'),
               h('div', { className: 'ghc-form-actions' },
                 h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
                 h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建 Issue'),
@@ -1453,9 +1450,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-form-screen' },
           h('div', { className: 'ghc-form-card' },
             h('div', { className: 'ghc-form-head' },
-              h('div', { className: 'ghc-form-kicker' }, repo),
               h('h2', { className: 'ghc-form-title' }, '新建频道'),
-              h('p', { className: 'ghc-form-sub' }, '频道是工作区里带 channel 标签的 issue，它的评论区就是消息时间线。'),
             ),
             h('div', { className: 'ghc-form-body' },
               h('label', { className: 'ghc-field' },
@@ -1463,13 +1458,12 @@ window.__ModuleLoader__.load({
                 h('input', { className: 'ghc-input ghc-input-title', placeholder: '如：后端、产品', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
               ),
               h('label', { className: 'ghc-field' },
-                h('span', { className: 'ghc-label' }, 'Topic ', h('span', { className: 'ghc-optional' }, '可选')),
+                h('span', { className: 'ghc-label' }, 'Topic'),
                 h('textarea', { className: 'ghc-textarea ghc-form-textarea-sm', placeholder: '一句话说明这个频道聊什么', value: topic, onChange: (e) => setTopic(e.target.value) }),
               ),
               err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
             ),
             h('div', { className: 'ghc-form-foot' },
-              h('span', { className: 'ghc-form-hint' }, '创建后会自动订阅这个频道'),
               h('div', { className: 'ghc-form-actions' },
                 h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
                 h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建频道'),
@@ -1504,9 +1498,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-form-screen' },
           h('div', { className: 'ghc-form-card' },
             h('div', { className: 'ghc-form-head' },
-              h('div', { className: 'ghc-form-kicker' }, '#' + detail.number),
               h('h2', { className: 'ghc-form-title' }, '编辑频道'),
-              h('p', { className: 'ghc-form-sub' }, '修改频道名和 topic，不会影响已有消息。'),
             ),
             h('div', { className: 'ghc-form-body' },
               h('label', { className: 'ghc-field' },
@@ -1520,7 +1512,6 @@ window.__ModuleLoader__.load({
               err ? h('div', { className: 'ghc-form-error' }, '保存失败：' + err) : null,
             ),
             h('div', { className: 'ghc-form-foot' },
-              h('span', { className: 'ghc-form-hint' }, '保存后立即生效'),
               h('div', { className: 'ghc-form-actions' },
                 h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
                 h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存'),
@@ -1557,7 +1548,6 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-col ghc-grow' },
           h('div', { className: 'ghc-repo-line' },
             h('span', { className: 'ghc-repo-name', title: repo }, repo),
-            inline ? h('span', { className: 'ghc-meta ghc-repo-tag' }, label) : null,
           ),
           inline
             ? null
