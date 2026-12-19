@@ -307,7 +307,7 @@ await t('startup connects as the viewer and parks the mention in the inbox', asy
 })
 
 await t('registers chat, personal follow-up and memory tools', () => {
-  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_followup', 'relay_list', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply'])
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_followup', 'relay_list', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply', 'relay_request', 'relay_summary', 'relay_task'])
   for (const tool of world.tools) {
     assert.equal(typeof tool.execute, 'function', tool.name)
     assert.ok(tool.output?.schema, tool.name)

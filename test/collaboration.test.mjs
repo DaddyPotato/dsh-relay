@@ -1,0 +1,253 @@
+// Collaboration layer: Project, shared Task, Agent Request, behaviour-based
+// permissions and the work digest. All pure except the Task ops, which run
+// against an in-memory router shaped like ProviderRouter.
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Projects, normalizeProject, readProjectFile, bareRepo, sameRepo } from '../lib/projects.js'
+import {
+  TASK_LABEL, parseTaskMeta, withTaskMarker, cleanTaskMeta, taskFromIssue, blockedTasks, Tasks, TASK_STATUSES,
+} from '../lib/tasks.js'
+import {
+  newRequestId, normalizeRequestMeta, buildRequestBody, parseRequestBody, visibleBody, splitRequests, RequestBook, describeRequest,
+} from '../lib/requests.js'
+import { Permissions, DEFAULT_POLICIES, canAutoAnswer, behaviourForRequest } from '../lib/permissions.js'
+import { buildWorkDigest } from '../lib/digest.js'
+
+let passed = 0
+const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
+
+console.log('collaboration')
+
+// ---- Project -------------------------------------------------------------------
+await t('projects: one project holds several repos, a repo belongs to at most one view of it', () => {
+  const p = new Projects([{ name: 'login', repos: ['acme/frontend', 'gitee:acme/api'] }])
+  assert.deepEqual(p.list()[0].repos, ['acme/frontend', 'gitee:acme/api'])
+  assert.equal(p.of('acme/frontend').name, 'login')
+  assert.equal(p.of('gitee:acme/api').name, 'login')
+  assert.equal(p.of('github:acme/frontend').name, 'login', 'provider-prefixed ref still maps to the project')
+  assert.equal(p.of('acme/other'), null)
+  assert.deepEqual(p.reposOf('login'), ['acme/frontend', 'gitee:acme/api'])
+  assert.deepEqual(p.scope('acme/frontend'), ['acme/frontend', 'gitee:acme/api'], 'the project scope is every repo of the project')
+  assert.deepEqual(p.scope('acme/other'), ['acme/other'], 'a lone repo is a project of one')
+  assert.deepEqual(p.reposOf('acme/other'), ['acme/other'])
+  assert.equal(bareRepo('gitee:acme/api'), 'acme/api')
+  assert.ok(sameRepo('github:acme/Api', 'acme/api'))
+})
+
+await t('projects: validation and .pair/project.json parsing', () => {
+  assert.throws(() => normalizeProject({ name: '', repos: ['a/b'] }), /name/)
+  assert.throws(() => normalizeProject({ name: 'x', repos: [] }), /at least one/)
+  assert.throws(() => normalizeProject({ name: 'x', repos: ['not a repo'] }), /invalid repository/)
+  const p = readProjectFile(JSON.stringify({ name: 'acme-login', repos: ['acme/frontend', 'acme/api'], members: ['haobo', 'chen'] }))
+  assert.deepEqual(p, { name: 'acme-login', repos: ['acme/frontend', 'acme/api'], members: ['haobo', 'chen'] })
+  assert.equal(readProjectFile('not json'), null)
+  const pr = new Projects()
+  pr.add(p)
+  assert.equal(pr.byName('acme-login').repos.length, 2)
+})
+
+// ---- Task ----------------------------------------------------------------------
+await t('tasks: the marker round-trips and a second write replaces it instead of stacking', () => {
+  const meta = { owner: 'chen', status: 'in_progress', deps: ['acme/api#12'], acceptance: 'login works' }
+  const body = withTaskMarker('Implement the login page', meta)
+  assert.match(body, /Implement the login page/)
+  assert.match(body, /<!-- relay-task /)
+  assert.deepEqual(parseTaskMeta(body), meta)
+  const body2 = withTaskMarker(body, { ...meta, status: 'waiting' })
+  assert.equal((body2.match(/relay-task/g) || []).length, 1, 'still one marker')
+  assert.equal(parseTaskMeta(body2).status, 'waiting')
+  assert.equal(parseTaskMeta('no marker here'), null)
+  assert.equal(parseTaskMeta('<!-- relay-task {broken} -->'), null)
+})
+
+await t('tasks: validation keeps logins, statuses and dependency refs clean', () => {
+  assert.throws(() => cleanTaskMeta({ status: 'nope' }), /invalid task status/)
+  assert.throws(() => cleanTaskMeta({ owner: 'not a login!' }), /invalid owner/)
+  assert.throws(() => cleanTaskMeta({ deps: ['frontend#12'] }), /invalid dependency/)
+  assert.deepEqual(cleanTaskMeta({ deps: ['acme/api#12', 'acme/api#12', 'github:acme/api#7'] }).deps, ['acme/api#12', 'github:acme/api#7'])
+  assert.deepEqual(TASK_STATUSES, ['todo', 'in_progress', 'waiting', 'done'])
+})
+
+await t('tasks: taskFromIssue reads the issue and its block; a closed issue is done; a plain issue is not a task', () => {
+  assert.equal(taskFromIssue({ repo: 'acme/frontend', number: 3, title: 'x', state: 'open', labels: [], body: '' }), null)
+  const body = withTaskMarker('', { owner: 'haobo', executor: 'haobo-agent', status: 'waiting', deps: ['acme/api#12'], acceptance: 'works', deliverable: 'acme/frontend#9' })
+  const task = taskFromIssue({ repo: 'acme/frontend', number: 3, title: '登录页', state: 'open', labels: [TASK_LABEL], assignees: ['haobo'], body })
+  assert.equal(task.id, 'acme/frontend#3'); assert.equal(task.owner, 'haobo'); assert.equal(task.status, 'waiting'); assert.deepEqual(task.deps, ['acme/api#12'])
+  assert.equal(task.acceptance, 'works'); assert.equal(task.deliverable, 'acme/frontend#9')
+  const done = taskFromIssue({ repo: 'acme/frontend', number: 3, title: '登录页', state: 'closed', labels: [TASK_LABEL], body })
+  assert.equal(done.status, 'done')
+  const noMeta = taskFromIssue({ repo: 'acme/frontend', number: 4, title: 't', state: 'open', labels: [TASK_LABEL], assignees: ['chen'], body: 'plain' })
+  assert.equal(noMeta.owner, 'chen', 'assignee is the owner when the block has none'); assert.equal(noMeta.status, 'todo')
+})
+
+function fakeRouter() {
+  const issues = new Map()
+  let seq = 100
+  const calls = []
+  const key = (repo, n) => `${repo}#${n}`
+  return {
+    issues, calls,
+    async listThreads(repo) { return [...issues.values()].filter((i) => i.repo === repo).map((i) => ({ ...i })) },
+    async getThread(repo, n) { const i = issues.get(key(repo, n)); if (!i) throw new Error('404'); return { ...i } },
+    async createIssue(repo, title, body, labels) { calls.push(['createIssue', repo, title, labels]); const n = ++seq; const i = { repo, number: n, title, state: 'open', body, labels: labels || [], assignees: [], url: '' }; issues.set(key(repo, n), i); return { ...i } },
+    async updateIssue(repo, n, patch) { calls.push(['updateIssue', repo, n, Object.keys(patch)]); const i = issues.get(key(repo, n)); Object.assign(i, patch); return { ...i } },
+    async setAssignees(repo, n, logins) { calls.push(['setAssignees', repo, n, logins]); const i = issues.get(key(repo, n)); i.assignees = logins; return { ...i } },
+    async ensureLabel(repo, name) { calls.push(['ensureLabel', repo, name]) },
+  }
+}
+
+await t('tasks: create writes a relay-task issue with the block and the owner as assignee', async () => {
+  const router = fakeRouter(); const projects = new Projects([{ name: 'login', repos: ['acme/frontend', 'acme/api'] }])
+  const tasks = new Tasks({ router, projects })
+  const created = await tasks.create({ repo: 'acme/frontend', title: '实现登录页', body: '细节见讨论', owner: 'haobo', executor: 'haobo-agent', deps: ['acme/api#12'], acceptance: '登录成功', deliverable: 'acme/frontend#9' })
+  assert.equal(created.title, '实现登录页'); assert.equal(created.owner, 'haobo'); assert.deepEqual(created.deps, ['acme/api#12'])
+  assert.ok(router.calls.some((c) => c[0] === 'ensureLabel' && c[2] === TASK_LABEL))
+  assert.deepEqual(router.calls.find((c) => c[0] === 'setAssignees').slice(1), ['acme/frontend', 101, ['haobo']])
+  assert.ok(router.issues.get('acme/frontend#101').labels.includes(TASK_LABEL))
+  assert.equal(parseTaskMeta(router.issues.get('acme/frontend#101').body).acceptance, '登录成功')
+})
+
+await t('tasks: list spans the whole project across repos; a plain issue is ignored', async () => {
+  const router = fakeRouter(); const projects = new Projects([{ name: 'login', repos: ['acme/frontend', 'acme/api'] }])
+  const tasks = new Tasks({ router, projects })
+  await tasks.create({ repo: 'acme/frontend', title: '前端' })
+  await tasks.create({ repo: 'acme/api', title: '后端' })
+  router.issues.set('acme/frontend#500', { repo: 'acme/frontend', number: 500, title: '普通 issue', state: 'open', body: '', labels: [], assignees: [] })
+  const list = await tasks.list({ project: 'login' })
+  assert.deepEqual(list.map((t) => t.title).sort(), ['前端', '后端'])
+  assert.equal(list.length, 2)
+})
+
+await t('tasks: claim, request handoff then accept — the owner only changes on accept', async () => {
+  const router = fakeRouter(); const projects = new Projects([{ name: 'login', repos: ['acme/frontend'] }])
+  const tasks = new Tasks({ router, projects })
+  const created = await tasks.create({ repo: 'acme/frontend', title: '登录页' })
+  const claimed = await tasks.claim('acme/frontend', created.number, 'haobo')
+  assert.equal(claimed.owner, 'haobo'); assert.equal(claimed.status, 'in_progress'); assert.equal(claimed.executor, 'haobo')
+  const asked = await tasks.requestHandoff('acme/frontend', created.number, 'chen')
+  assert.equal(asked.handoffTo, 'chen'); assert.equal(asked.owner, 'haobo', 'owner untouched until the target accepts')
+  await assert.rejects(() => tasks.acceptHandoff('acme/frontend', created.number, 'other'), /no handoff/)
+  const accepted = await tasks.acceptHandoff('acme/frontend', created.number, 'chen')
+  assert.equal(accepted.owner, 'chen'); assert.equal(accepted.handoffTo, '')
+  assert.deepEqual(router.issues.get(`acme/frontend#${created.number}`).assignees, ['chen'])
+})
+
+await t('tasks: a dependency blocks the task until it is done (by task id or deliverable)', () => {
+  const a = { id: 'acme/frontend#1', status: 'waiting', deps: ['acme/api#12'] }
+  const b = { id: 'acme/api#12', status: 'in_progress', deps: [] }
+  assert.equal(blockedTasks([a, b], (d) => d === 'acme/api#12').length, 0, 'the dep is done via deliverable/id match')
+  assert.equal(blockedTasks([a, b], () => false).length, 1)
+  const deliverable = { id: 'acme/api#12', status: 'done', deps: [], deliverable: 'acme/api#7' }
+  const c = { id: 'acme/frontend#2', status: 'waiting', deps: ['acme/api#7'] }
+  const d = buildWorkDigest({ tasks: [c, deliverable] })
+  assert.equal(d.tasks.blocked.length, 0, 'deliverable of a done task satisfies the dependency')
+})
+
+// ---- Agent Request ------------------------------------------------------------
+await t('requests: id, meta validation and the comment body round-trip', () => {
+  const id = newRequestId()
+  assert.match(id, /^r[a-f0-9]{10}$/)
+  assert.throws(() => normalizeRequestMeta({ id: 'nope', kind: 'ask', from: 'a', to: 'b' }), /invalid request id/)
+  assert.throws(() => normalizeRequestMeta({ id, kind: 'chat', from: 'a', to: 'b' }), /invalid request kind/)
+  assert.throws(() => normalizeRequestMeta({ id, from: 'a', to: 'a' }), /another member/)
+  const meta = normalizeRequestMeta({ id, kind: 'ask', from: 'haobo', to: 'chen', at: 123 })
+  const body = buildRequestBody('@chen 登录接口的返回结构确定了吗？', meta)
+  assert.match(body, /@chen/)
+  assert.deepEqual(parseRequestBody(body), meta)
+  assert.equal(visibleBody(body), '@chen 登录接口的返回结构确定了吗？')
+  assert.equal(parseRequestBody('a normal comment'), null)
+})
+
+await t('requests: splitRequests links replies (replyTo) to the request they answer', () => {
+  const id = newRequestId()
+  const body = buildRequestBody('@chen 接口确定了吗？', { id, kind: 'ask', from: 'haobo', to: 'chen' })
+  const comments = [
+    { id: 10, author: 'haobo', body },
+    { id: 11, author: 'chen', body: '@haobo 定了，POST /auth/login', replyTo: 10, agent: true },
+    { id: 12, author: 'someone', body: '旁人的评论', replyTo: 10 },
+    { id: 13, author: 'haobo', body: '普通评论' },
+  ]
+  const { requests, replies } = splitRequests(comments)
+  assert.equal(requests.length, 1); assert.equal(requests[0].id, id); assert.equal(requests[0].commentId, 10); assert.equal(requests[0].from, 'haobo'); assert.equal(requests[0].to, 'chen')
+  assert.equal(replies.length, 2, 'both replies attach to the request (author filtering is the caller\'s)')
+  assert.equal(replies[0].requestId, id); assert.equal(replies[0].author, 'chen')
+})
+
+await t('requests: the local book remembers what was asked and the answer that came back (persisted)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-req-'))
+  try {
+    const file = join(dir, 'requests.json')
+    const id = newRequestId()
+    const book = new RequestBook({ file })
+    const row = await book.add({ id, repo: 'acme/api', number: 12, kind: 'ask', from: 'haobo', to: 'chen', sessionId: 'sess-1' })
+    assert.equal(row.status, 'sent'); assert.equal(row.commentId, null)
+    await book.attachComment(id, 10)
+    assert.equal((await book.list({ status: 'sent' })).length, 1)
+    const answered = await book.answer(id, { replyId: 11, answer: 'POST /auth/login' })
+    assert.equal(answered.status, 'answered'); assert.equal(answered.replyId, 11)
+    const again = await book.answer(id, { replyId: 99, answer: 'second' })
+    assert.equal(again.replyId, 11, 'the first answer wins')
+    const reopened = new RequestBook({ file })
+    const back = await reopened.get(id)
+    assert.equal(back.answer, 'POST /auth/login'); assert.equal(back.sessionId, 'sess-1')
+    await reopened.close(id)
+    assert.equal((await reopened.get(id)).status, 'closed')
+    assert.match(describeRequest(back), /haobo → chen ask acme\/api#12/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// ---- Permissions ---------------------------------------------------------------
+await t('permissions: defaults — read-only answer is allowed without asking; local reads and actions ask; private is denied', () => {
+  const p = new Permissions()
+  assert.equal(p.decide('read.public'), 'allow')
+  assert.equal(p.decide('read.task'), 'allow')
+  assert.equal(p.decide('read.local'), 'ask')
+  assert.equal(p.decide('code.modify'), 'ask')
+  assert.equal(p.decide('code.publish'), 'ask')
+  assert.equal(p.decide('read.private'), 'deny')
+  assert.equal(p.decide('unknown'), 'deny')
+  assert.equal(canAutoAnswer(p, 'ask'), true)
+  assert.equal(canAutoAnswer(p, 'delegate'), false, 'accepting work needs a human')
+  assert.equal(behaviourForRequest('handoff'), 'task.accept')
+  assert.equal(behaviourForRequest('notify'), 'read.task')
+})
+
+await t('permissions: a human grant raises ask→allow (with TTL), a deny can never be granted, revoke restores', () => {
+  let now = 1000
+  const p = new Permissions({ now: () => now })
+  p.grant('read.local', { ttlMs: 100 })
+  assert.equal(p.decide('read.local'), 'allow')
+  now += 200
+  assert.equal(p.decide('read.local'), 'ask', 'expired grant falls back')
+  assert.throws(() => p.grant('read.private'), /denied/)
+  p.grant('code.modify')
+  assert.equal(p.decide('code.modify'), 'allow')
+  p.revoke('code.modify')
+  assert.equal(p.decide('code.modify'), 'ask')
+  assert.equal(p.snapshot().length, Object.keys(DEFAULT_POLICIES).length)
+  assert.ok(p.snapshot().every((s) => s.label))
+})
+
+// ---- Digest --------------------------------------------------------------------
+await t('digest: "今天还有什么没弄完" lists open tasks with blockers, waiting requests, answers and approvals', () => {
+  const tasks = [
+    { id: 'acme/frontend#1', title: '登录页', owner: 'haobo', status: 'waiting', deps: ['acme/api#12'] },
+    { id: 'acme/api#12', title: '登录接口', owner: 'chen', status: 'in_progress', deps: [] },
+    { id: 'acme/api#9', title: '错误码', owner: 'chen', status: 'done', deps: [] },
+  ]
+  const requests = [
+    { id: 'r1', kind: 'ask', repo: 'acme/api', number: 12, to: 'chen', status: 'sent' },
+    { id: 'r2', kind: 'ask', repo: 'acme/api', number: 13, to: 'chen', status: 'answered', answer: '已确认' },
+  ]
+  const followups = [{ id: 'f1', status: 'approval', attention: false }, { id: 'f2', status: 'ready', attention: true }]
+  const d = buildWorkDigest({ tasks, requests, followups, now: 500 })
+  assert.equal(d.tasks.open, 2); assert.equal(d.tasks.done, 1)
+  assert.equal(d.tasks.blocked.length, 1); assert.deepEqual(d.tasks.blocked[0].waitingOn, ['acme/api#12'])
+  assert.equal(d.requests.waiting.length, 1); assert.equal(d.requests.answered.length, 1)
+  const text = d.lines.join('\n')
+  assert.match(text, /登录页/); assert.match(text, /等待 acme\/api#12/); assert.match(text, /已收到答复/); assert.match(text, /待你批准/)
+})
+
+console.log(`collaboration: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

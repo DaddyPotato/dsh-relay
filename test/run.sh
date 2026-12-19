@@ -17,6 +17,7 @@ for f in \
   test/project.test.mjs \
   test/watch-hub.test.mjs \
   test/gitee.test.mjs \
+  test/gitee-watcher.test.mjs \
   test/mentions.test.mjs \
   test/memory.test.mjs \
   test/followups.test.mjs \
@@ -26,7 +27,7 @@ for f in \
   test/inbox-sessions.test.mjs \
   test/plugin-entry.test.mjs \
   test/client.test.mjs test/tabs.test.mjs test/lib-edges.test.mjs \
-  test/wizard.test.mjs \
+  test/wizard.test.mjs test/collaboration.test.mjs \
   test/render.test.mjs \
   test/verify-message-row.mjs \
   test/verify-message-row-runtime.mjs \

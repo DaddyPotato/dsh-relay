@@ -135,6 +135,45 @@ await t('collaborators / search / branches map to the shared shapes', async () =
   assert.equal((await client.listOpenPulls('o/r')).length, 0)
 })
 
+await t('repoBranches reads default_branch from the repo and flags that branch (Gitee leaves it off the branch list)', async () => {
+  const { client } = makeGitee((u) => {
+    if (u.pathname.endsWith('/branches')) return json([{ name: 'dev', commit: { sha: 'b' } }, { name: 'main', commit: { sha: 'a' } }])
+    if (u.pathname.endsWith('/repos/o/r')) return json({ default_branch: 'main' })
+    return json(issue)
+  })
+  const br = await client.repoBranches('o/r')
+  assert.equal(br.defaultBranch, 'main')
+  assert.deepEqual(br.branches.map((b) => [b.name, b.isDefault]), [['dev', false], ['main', true]])
+})
+
+await t('listComments synthesizes #note_<id> URLs because the Gitee API sends no html_url', async () => {
+  const { client } = makeGitee(() => json([comment]))
+  const cs = await client.listComments('o/r', 'I9ABCD')
+  assert.equal(cs[0].url, 'https://gitee.com/o/r/issues/I9ABCD#note_501')
+})
+
+await t('listOpenPulls maps Gitee pulls to the shared branch-list shape', async () => {
+  const { client, calls } = makeGitee(() => json([{ number: 3, title: 'Fix it', html_url: 'https://gitee.com/o/r/pulls/3', head: { ref: 'dev' } }]))
+  const ps = await client.listOpenPulls('o/r')
+  assert.equal(calls[0].path, '/repos/o/r/pulls')
+  assert.equal(calls[0].query.get('state'), 'open')
+  assert.deepEqual(ps, [{ number: 3, title: 'Fix it', head: 'dev', url: 'https://gitee.com/o/r/pulls/3' }])
+})
+
+await t('repoBranches enriches each branch with its commit from the branch detail endpoint', async () => {
+  const { client } = makeGitee((u) => {
+    if (u.pathname.endsWith('/branches')) return json([{ name: 'main', commit: { sha: 'aaa' } }])
+    if (u.pathname.endsWith('/branches/main')) return json({ name: 'main', commit: { sha: 'aaa', commit: { message: 'first line\nsecond', author: { name: 'Li', date: '2026-06-08T10:24:41+08:00' } } } })
+    if (u.pathname.endsWith('/repos/o/r')) return json({ default_branch: 'main' })
+    return json(issue)
+  })
+  const br = await client.repoBranches('o/r')
+  assert.equal(br.branches[0].message, 'first line')
+  assert.equal(br.branches[0].author, 'Li')
+  assert.equal(br.branches[0].date, '2026-06-08T10:24:41+08:00')
+  assert.equal(br.branches[0].isDefault, true)
+})
+
 await t('conditional helpers synthesize an ETag from the payload', async () => {
   const { client } = makeGitee((u) => u.pathname.endsWith('/comments') ? json([comment]) : json(issue))
   const a = await client.getThreadConditional('o/r', 'I9ABCD', undefined)
@@ -211,6 +250,6 @@ await t('listRepos reads /user/repos with per_page only (Gitee rejects sort) and
   assert.equal(calls[0].path, '/user/repos')
   assert.equal(calls[0].query.get('per_page'), '5')
   assert.equal(calls[0].query.get('sort'), null, 'no sort param: Gitee answers 400 to it')
-  assert.deepEqual(list, [{ name: 'org/r', private: true, pushedAt: '2026-06-23T19:02:29+08:00', description: 'd', fork: false, url: 'https://gitee.com/org/r.git' }])
+  assert.deepEqual(list, [{ name: 'org/r', private: true, pushedAt: '2026-06-23T19:02:29+08:00', description: 'd', fork: false, url: 'https://gitee.com/org/r' }])
 })
 console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
