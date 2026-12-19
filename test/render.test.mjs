@@ -32,7 +32,7 @@ const React = {
     if (!(i in hooks)) hooks[i] = { value: typeof init === 'function' ? init() : init }
     return [hooks[i].value, (v) => { hooks[i].value = typeof v === 'function' ? v(hooks[i].value) : v }]
   },
-  useEffect(fn) { const i = cursor++; if (!(i in hooks)) hooks[i] = {}; hooks[i].fn = fn; pending.push(hooks[i]) },
+  useEffect(fn) { const i = cursor++; if (!(i in hooks)) hooks[i] = {}; hooks[i].fn = fn; if (!expanding) pending.push(hooks[i]) },
   // useCallback must occupy a hook slot like the real one, otherwise a hook
   // placed after an early return goes unnoticed (that is exactly the blank
   // panel bug: React throws "rendered more hooks than during the previous render").
@@ -61,13 +61,20 @@ mod.apply(ctx)
 const Panel = mod.ChatPanel
 const props = { sessionId: 'sess-1' }
 
-/** Expand a React element tree, invoking function components. */
+// expand() invokes function components through the stub React. Give each
+// inspection its own throwaway hook store so reading a tree can never touch
+// the live one (which would corrupt the next render()).
+let expanding = 0
 function expand(node) {
   if (node == null || typeof node !== 'object') return node
   if (Array.isArray(node)) return node.map(expand)
   if (typeof node.type === 'function') {
+    const H = hooks, C = cursor, P = pending
+    hooks = []; cursor = 0; pending = []
+    expanding++
     let out
     try { out = node.type(node.props) } catch (e) { throw new Error(`component ${node.type.name || '(anon)'} threw: ${e.message}`, { cause: e }) }
+    finally { expanding--; hooks = H; cursor = C; pending = P }
     return expand(out)
   }
   return { ...node, children: (node.children ?? []).map(expand) }
@@ -124,10 +131,85 @@ assert(/rl-projects"/.test(flat), 'project tree present')
 assert(/rl-project-row is-active/.test(flat), 'the active project row is marked')
 assert(/rl-project-children/.test(flat), 'the active project expands into channels and issues')
 assert(/rl-inbox-entry/.test(flat), 'the Agent inbox sits outside the project tree')
+assert(!/"rl-team/.test(flat), 'the Team group is hidden when chatRepo is already the active project (no duplicate)')
+assert(/#大厅/.test(flat), 'team channels are listed once')
+
 // Navigation belongs to the host tab strip: the chat header has no overflow
 // menu, and the signed-in identity is shown as quiet status.
 assert(!/aria-haspopup":"menu"/.test(flat.slice(0, flat.indexOf('rl-body'))), 'chat header has no ⋯ overflow menu')
 assert(!/rl-menu-note/.test(flat), 'no menu note (identity moved into the header)')
 assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in identity as quiet status')
+
+// ---- Scenario 2: a project Session opens a team channel ----------------------
+// Session has a git remote (x/y) so the project is the anchor; the team repo
+// (acme/chat) is a separate place. Clicking a team channel must switch to
+// the team repo as source 'team', mark the group active, and the strip must
+// read 团队 with a way back to the project.
+{
+  const fetch0 = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    const j = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
+    if (u.includes('/project?sessionId=')) return j({ sessionId: 'sess-1', cwd: '/x', repo: 'x/y' })
+    if (u.includes('/channels?repo=x%2Fy')) return j({ channels: [{ number: 21, title: '#api-dev', state: 'open', assignees: [], comments: 0, updatedAt: '' }] })
+    if (u.includes('/channels')) return j({ channels: [{ number: 11, title: '#大厅', state: 'open', assignees: [], comments: 0, updatedAt: '2026-12-19T10:00:00Z' }] })
+    if (u.includes('/thread?')) return j({ repo: 'acme/chat', number: 11, thread: { number: 11, title: '#大厅', state: 'open', author: 'me', comments: 0 }, comments: [] })
+    return fetch0(url)
+  }
+  // Keep the hook store: a fresh one makes the first render's useState slots
+  // collide with the function components `expand` invokes for inspection.
+  lastHookCount = null
+  let t = render()
+  for (let i = 0; i < 5; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
+  let f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
+  assert(/x\/y/.test(f), 'project Session starts on its own project repo')
+  const teamBlock = f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))
+  assert(/#大厅/.test(teamBlock) && !/#api-dev/.test(teamBlock), 'the team group shows the chat repo channels, not the project ones')
+  // The team has an unread channel → the toggle shows a count and bolds its name.
+  assert(/rl-team-unread/.test(teamBlock) && /has-unread/.test(teamBlock), 'unread team channels surface on the toggle')
+  // Click the team channel row.
+  const row = (function find(n) {
+    if (n == null || typeof n !== 'object') return null
+    if (Array.isArray(n)) { for (const c of n) { const r = find(c); if (r) return r } return null }
+    if (n.type === 'button' && /rl-item/.test(String(n.props?.className)) && JSON.stringify(n.children ?? []).includes('#大厅')) return n
+    for (const c of n.children ?? []) { const r = find(c); if (r) return r }
+    return null
+  })(expand(t))
+  assert(row, 'the team channel row is clickable')
+  row.props.onClick()
+  for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
+  f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
+  assert(/"rl-team is-active"/.test(f), 'the team group is marked active after the click')
+  assert(/aria-expanded":"true"/.test(f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))), 'opening a team channel unfolds the group')
+  // Fold the group: the header (with its count) stays, the rows go.
+  { const tb = t; let toggle = null
+    ;(function find(n) { if (n == null || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(find); return }
+      // Two groups share the toggle class (团队 and 项目); pick the one whose title is 团队.
+      if (n.type === 'button' && /rl-section-toggle/.test(String(n.props?.className)) && JSON.stringify(n.children ?? []).includes('团队')) { toggle = n; return }
+      for (const c of n.children ?? []) find(c) })(tb)
+    assert(toggle, 'the team toggle exists')
+    toggle.props.onClick()
+    for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
+    let ff = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
+    const folded = ff.slice(ff.indexOf('"rl-team'), ff.indexOf('"rl-projects"'))
+    assert(/rl-team-unread/.test(folded), 'folded group keeps its unread count')
+    assert(!/#大厅/.test(folded), 'folded group hides its rows')
+    assert(/aria-expanded":"false"/.test(folded), 'toggle reports collapsed')
+  }
+
+  // The chat sidebar has no status strip (project tree replaced it); the
+  // feedback is the team group being active and the project row inactive.
+  // The chat repo also appears as a workspace row, so that row is the active
+  // one; the project's own row is listed and inactive, one click away.
+  {
+    const activeRows = []
+    for (const m of f.matchAll(/"className":"(rl-project-row[^"]*)"/g)) if (m[1].includes('is-active')) activeRows.push(m.index)
+    assert(activeRows.length === 0, 'the team repo is not duplicated as an active project row')
+    assert(/"rl-team is-active"/.test(f), 'the team group is the active one')
+    for (const m of f.matchAll(/"className":"(rl-project-row[^"]*)"/g)) assert(!/acme\/chat/.test(f.slice(m.index, m.index + 200)), 'the team repo is not repeated in the project list')
+  }
+  assert(/x\/y/.test(f), 'the project stays listed below, one click away')
+  globalThis.fetch = fetch0
+}
 console.log(`client render: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
 process.exit(process.exitCode ?? 0)
