@@ -470,6 +470,22 @@ await t('sameSelection: repeated clicks on the selected issue are detected (stri
   assert.equal(mod.sameSelection(null, null), false)
   assert.equal(mod.sameSelection(0, null), false)
 })
+await t('bilingual: English preference translates list UI and dynamic relative time; restore zh', () => {
+  const realNow = Date.now
+  Date.now = () => Date.parse('2026-12-19T21:30:00+08:00')
+  try {
+    mod.setLangPref('en')
+    assert.equal(mod.tr('频道'), 'Channels')
+    const empty = JSON.stringify(mod.ThreadList({ threads: [], selected: null, onSelect() {}, loading: false, error: null }))
+    assert.ok(empty.includes('No issues or PRs in this repository yet.'), 'English empty state')
+    const row = JSON.stringify(mod.ThreadList({ threads: [{ number: 1, title: 'x', author: 'a', updatedAt: '2026-12-19T21:12:00+08:00' }], selected: null, onSelect() {}, loading: false, error: null }))
+    assert.ok(row.includes('18 min ago'), 'English relative time: ' + row.slice(0, 300))
+    assert.ok(!row.includes('分钟前'), 'no Chinese relative-time leakage')
+  } finally {
+    Date.now = realNow
+    mod.setLangPref('zh')
+  }
+})
 await t('ThreadList meta: relative time sits in the title row; no author line, comment count or wall-clock', () => {
   const threads = [
     { number: 12, title: '重设计消息行', author: 'octocat', comments: 3, updatedAt: '2026-12-19T21:12:00+08:00', state: 'open' },
