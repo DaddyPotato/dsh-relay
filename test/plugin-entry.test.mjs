@@ -306,7 +306,7 @@ await t('gh_memory_write/read handle all four scopes and gh_chat_read includes m
   assert.ok(all.context.some((c) => c.scope === 'workspace'))
   assert.ok(all.context.some((c) => c.scope === 'channel'))
   assert.ok(all.context.some((c) => c.scope === 'thread'))
-  assert.match(all.digest, /\[记忆 · 线程 · 当前状态\]/)
+  assert.match(all.digest, /\[记忆 · 任务上下文 · 当前状态\]/)
   assert.match(all.digest, /正在调查/)
   const read = await tool('gh_chat_read').execute({ number: '12' }, {})
   assert.match(read.memory, /用中文回复/)
@@ -462,7 +462,7 @@ await t('wake messages carry the local memory digest plus the update-memory inst
   })
   assert.equal(r.status, 200)
   const text = steered.at(-1).content[1].text
-  assert.match(text, /\[记忆 · 工作区 · 约定\]/)
+  assert.match(text, /\[记忆 · 项目上下文 · 约定\]/)
   assert.match(text, /用中文回复/)
   assert.match(text, /gh_memory_write/)
   assert.match(text, /status \/ open_questions \/ next_steps/)

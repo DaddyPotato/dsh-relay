@@ -42,10 +42,11 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   `inputActions`. Nothing is woken; you press Enter. The other side's question
   on GitHub is isolated — your Agent, carrying this conversation, is not.
 - **Agent tools** — `gh_chat_list`, `gh_chat_read`, `gh_chat_reply`.
-- **Agent memory & review** — a local, layered memory (我的偏好 / 工作区 / 频道 / 线程)
-  injected into wakes and editable in the 记忆 panel; agent replies carry an AGENT
-  badge and are listed in Agent 动态. See `docs/DETAIL.md` → Agent 记忆（本机）. `@you 🤖`
-  mentions the Agent (plain `@you` is for the human).
+- **Agent memory & review** — a local long-term memory (**我的工作方式 / 项目上下文**)
+  plus inline task context in each thread, injected into wakes and editable in the
+  记忆 panel / thread header; agent replies carry an AGENT badge and are listed in
+  Agent 动态. See `docs/DETAIL.md` → Agent 记忆（本机）. `@you 🤖` mentions the Agent
+  (plain `@you` is for the human).
 - **Channel mode** — set `chatRepo: owner/name` and the panel becomes a
   Slack-like chat room: issues in that repo carrying `channelLabel` (default
   `channel`) are channels, their comments are the timeline. People can chat

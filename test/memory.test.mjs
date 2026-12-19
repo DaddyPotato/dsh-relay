@@ -34,13 +34,15 @@ await t('writes/reads fixed slots, persists, and survives reload', async () => {
     const s = new MemoryStore({ file }); await s.load()
     const key = scopeKey({ scope: 'workspace', repo: 'acme/chat' })
     assert.equal(SCOPE_SLOTS.workspace.conventions, '约定')
+    assert.equal(SCOPE_SLOTS.workspace.design_style, '设计风格与思路')
+    assert.equal(SCOPE_SLOTS.workspace.requirements, '需求与边界')
     const w = await s.write({ key, slot: 'conventions', content: '用中文', by: 'agent' })
     assert.equal(w.updatedBy, 'agent')
     assert.equal(w.chars, 3)
     const again = new MemoryStore({ file }); await again.load()
     assert.equal(again.getSlot(key, 'conventions').content, '用中文')
     assert.equal(again.listScope(key).find((x) => x.slot === 'conventions').label, '约定')
-    assert.equal(again.listScope(key).find((x) => x.slot === 'background').content, '')
+    assert.equal(again.listScope(key).find((x) => x.slot === 'design_style').content, '')
     assert.equal((await fs.stat(file)).mode & 0o777, 0o600)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
@@ -74,6 +76,19 @@ await t('empty content clears the slot; revisions are capped and restorable', as
     await s.write({ key, slot: 'status', content: '' })
     assert.equal(s.getSlot(key, 'status').content, '')
     assert.equal(s.listScope(key).find((x) => x.slot === 'status').content, '')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('old workspace background slot migrates to requirements on load', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    await fs.writeFile(file, JSON.stringify({ version: 1, scopes: {
+      'workspace:github:a/b': { slots: { background: { content: '旧背景', updatedAt: 1, updatedBy: 'human', revisions: [] } } },
+    } }))
+    const s = new MemoryStore({ file }); await s.load()
+    const req = s.getSlot('workspace:github:a/b', 'requirements')
+    assert.equal(req.content, '旧背景')
+    assert.equal(s.snapshot().scopes['workspace:github:a/b'].slots.background, undefined)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
@@ -124,8 +139,8 @@ await t('MemoryContext resolves four scopes in order and omits empty ones', asyn
     assert.equal(layers[3].key, 'thread:gitee:acme/chat#9/55')
     const d = buildDigest({ store: s, provider: 'gitee', login: 'me', repo: 'acme/chat', number: 9, rootCommentId: 55 })
     assert.ok(d.startsWith(DIGEST_PREFIX))
-    assert.ok(d.indexOf('我的偏好') < d.indexOf('工作区') && d.indexOf('工作区') < d.indexOf('频道') && d.indexOf('频道') < d.indexOf('线程'))
-    assert.ok(d.includes('[记忆 · 线程 · 当前状态]\n线程进展'))
+    assert.ok(d.indexOf('我的工作方式') < d.indexOf('项目上下文') && d.indexOf('项目上下文') < d.indexOf('频道上下文') && d.indexOf('频道上下文') < d.indexOf('任务上下文'))
+    assert.ok(d.includes('[记忆 · 任务上下文 · 当前状态]\n线程进展'))
     assert.equal(buildDigest({ store: s }), '')
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
@@ -134,12 +149,12 @@ await t('MemoryContext truncates over-budget slots and skips missing scopes', as
   const { dir, file } = await tmpFile()
   try {
     const s = new MemoryStore({ file }); await s.load()
-    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'a/b' }), slot: 'background', content: 'x'.repeat(DIGEST_BUDGETS.workspace + 50) })
+    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'a/b' }), slot: 'requirements', content: 'x'.repeat(DIGEST_BUDGETS.workspace + 50) })
     const d = buildDigest({ store: s, repo: 'a/b' })
-    assert.ok(d.includes('[记忆 · 工作区 · 项目背景]'))
+    assert.ok(d.includes('[记忆 · 项目上下文 · 需求与边界]'))
     assert.ok(d.includes(TRUNCATED_SUFFIX))
     assert.ok(d.length < DIGEST_BUDGETS.workspace + 200)
-    assert.ok(!d.includes('我的偏好'))
+    assert.ok(!d.includes('我的工作方式'))
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

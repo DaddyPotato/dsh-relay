@@ -528,7 +528,7 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'gh_memory_read',
     host: 'independent',
-    description: 'Read local Agent memory slots (我的偏好 / 工作区 / 频道 / 线程). Omit scope to get the digest and all non-empty slots that apply to the current thread; pass scope (and slot) for full detail. Memory is local-only background notes and may be stale.',
+    description: 'Read local Agent memory slots (我的工作方式 / 项目上下文 / 频道上下文 / 任务上下文). Omit scope to get the digest and all non-empty slots that apply to the current thread; pass scope (and slot) for full detail. Memory is local-only background notes and may be stale.',
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified. May be omitted when exactly one repository is configured; personal scope needs no repo.' },
       number: { type: 'string', description: 'Issue or pull request number/key (channel/thread scopes need it).' },
@@ -579,7 +579,7 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'gh_memory_write',
     host: 'independent',
-    description: 'Write one fixed memory slot (scope + slot + Markdown content). Empty content clears the slot. Agent may write all four scopes: personal (reply_style/collab_rules/common_background), workspace (background/conventions/decisions), channel (purpose/standing_context/decisions), thread (goal/status/open_questions/next_steps). Local-only, revisioned; the human can edit/restore it in the 记忆 panel.',
+    description: 'Write one fixed memory slot (scope + slot + Markdown content). Empty content clears the slot. Agent may write all four scopes: personal (reply_style/collab_rules/common_background), workspace (design_style/requirements/conventions/decisions), channel (purpose/standing_context/decisions), thread (goal/status/open_questions/next_steps). Local-only, revisioned; the human can edit/restore it in the 记忆 panel.',
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified. Needed for workspace/channel/thread; personal needs none.' },
       number: { type: 'string', description: 'Issue or pull request number/key (required for channel/thread).' },
