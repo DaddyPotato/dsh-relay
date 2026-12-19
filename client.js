@@ -2133,6 +2133,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-local-repo-add { flex: 0 0 auto; color: var(--rl-accent); font-weight: 700; }
 .rl-local-repo-status { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-rule-strong); }
 .rl-local-repo-status.is-online { background: #33b98a; }
+.rl-project-suggest { color: var(--rl-accent); }
+.rl-project-suggest:hover { background: var(--rl-tint); }
+.rl-project-suggest-plus { width: 10px; text-align: center; color: var(--rl-accent); font-weight: 700; font-size: 13px; line-height: 1; }
+.rl-project-suggest .rl-project-name { color: var(--rl-accent); }
 .rl-project-add-btn { appearance: none; display: inline-flex; align-items: center; gap: 4px; margin: 6px 6px 0; padding: 5px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--rl-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
 .rl-project-add-btn:hover { color: var(--rl-accent); background: var(--rl-tint); }
 .rl-project-add-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
@@ -4602,7 +4606,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }
       const repos = status.repos || []
       const onlineLocalRepos = (localRepos || []).filter((item) => item && item.online === true)
-      const offlineLocalCount = localRepos ? Math.max(0, localRepos.length - onlineLocalRepos.length) : 0
       // Which provider this repo routes to, and who "I" am there. Needed by
       // the subscription view below, so declared before it (TDZ).
       const currentProvider = repoProvider(repo, status.provider)
@@ -4672,6 +4675,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         const base = bare.split('/').pop() || bare
         return baseCounts[base.toLowerCase()] > 1 ? bare : base
       }
+      const localSuggestions = onlineLocalRepos.filter((item) => item && item.repo && !workspaceList.includes(item.repo))
       const switchRepo = (nr) => {
         if (!nr) return
         track('repo.switch')
@@ -4752,44 +4756,18 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                     active && open ? h('div', { key: 'children:' + r, className: 'rl-project-children' }, channelSection, issueSection) : null,
                   ]
                 }),
-                h('button', { type: 'button', className: 'rl-project-add-btn', onClick: () => { setOtherRepo(true); setRepoDraft(''); setLocalRepos(null); setLocalScanError(''); scanLocalProjects() } }, '＋ 添加项目'),
-                otherRepo ? [
-                  h('div', { key: 'local-scan', className: 'rl-local-projects' },
-                    h('div', { className: 'rl-local-projects-head' },
-                      h('span', { className: 'rl-local-projects-title' }, '本地 Git 仓库'),
-                      h('button', { type: 'button', className: 'rl-local-rescan', disabled: localScanBusy, onClick: scanLocalProjects }, localScanBusy ? '扫描中…' : '重新扫描'),
-                    ),
-                    localScanBusy ? h('div', { className: 'rl-wizard-hint' }, '正在扫描当前工作区…') : null,
-                    localScanError ? h('div', { className: 'rl-form-error', role: 'alert' }, localScanError) : null,
-                    !localScanBusy && localRepos
-                      ? [
-                          onlineLocalRepos.length
-                            ? h('div', { key: 'list', className: 'rl-local-list' }, onlineLocalRepos.map((item) => h('button', {
-                                key: item.repo, type: 'button', className: 'rl-local-repo',
-                                title: item.url || item.repo,
-                                onClick: () => addLocalRepo(item.repo),
-                              },
-                                h('span', { className: 'rl-local-repo-name' }, projectLabel(item.repo) || item.repo.replace(/^(?:github|gitee):/i, '')),
-                                h('span', { className: 'rl-local-repo-status is-online', 'aria-hidden': 'true' }),
-                                h('span', { className: 'rl-local-repo-add', 'aria-hidden': 'true' }, '+'),
-                              )))
-                            : h('div', { key: 'none', className: 'rl-wizard-hint' }, localRepos.length ? '本地发现了 Git 仓库，但没有可访问的在线仓库' : '当前工作区没有发现带 GitHub / Gitee remote 的本地 Git 仓库'),
-                          onlineLocalRepos.length && offlineLocalCount > 0
-                            ? h('div', { key: 'offline', className: 'rl-wizard-hint' }, tr('另有 {n} 个本地仓库未找到可访问的在线仓库', { n: offlineLocalCount }))
-                            : null,
-                        ]
-                      : null,
-                  ),
-                  h('div', { key: 'manual', className: 'rl-row rl-workspace-manual rl-project-manual' },
-                    h('input', {
-                      className: 'rl-input', placeholder: 'owner/name', 'aria-label': '添加项目', autoFocus: true,
-                      value: repoDraft, onChange: (e) => setRepoDraft(e.target.value),
-                      onKeyDown: (e) => { if (e.key === 'Enter') switchRepo(repoDraft.trim()); if (e.key === 'Escape') { setOtherRepo(false); setRepoDraft(''); setLocalRepos(null) } },
-                    }),
-                    h('button', { type: 'button', className: 'rl-btn', onClick: () => switchRepo(repoDraft.trim()) }, '打开'),
-                    h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => { setOtherRepo(false); setRepoDraft(''); setLocalRepos(null) } }, '取消'),
-                  ),
-                ] : null,
+                localSuggestions.map((item) => h('button', {
+                  key: 'discover:' + item.repo, type: 'button', className: 'rl-project-row rl-project-suggest',
+                  title: item.url || item.repo,
+                  onClick: () => addLocalRepo(item.repo),
+                },
+                  h('span', { className: 'rl-project-caret rl-project-suggest-plus', 'aria-hidden': 'true' }, '+'),
+                  h('span', { className: 'rl-project-name' }, projectLabel(item.repo)),
+                )),
+                h('button', {
+                  type: 'button', className: 'rl-project-add-btn', disabled: localScanBusy,
+                  onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); scanLocalProjects() },
+                }, localScanBusy ? '扫描中…' : '＋ 添加项目'),
               ),
             ),
           ),
