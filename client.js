@@ -403,6 +403,38 @@ window.__ModuleLoader__.load({
       " 条待处理": " pending",
       "通知设置": "Notification settings",
       "我的跟进 · ": "Follow-ups · ",
+      "任务": "Tasks",
+      "请求": "Requests",
+      "权限": "Permissions",
+      "Agent 请求": "Agent Requests",
+      "我的任务": "My tasks",
+      "待办": "To do",
+      "进行中": "In progress",
+      "等依赖": "Waiting",
+      "已完成": "Done",
+      "询问": "Ask",
+      "协助": "Assist",
+      "委托": "Delegate",
+      "通知": "Notify",
+      "评审": "Review",
+      "交接": "Handoff",
+      "等答复": "Awaiting reply",
+      "已答复": "Answered",
+      "已关闭": "Closed",
+      "自动": "Automatic",
+      "先问": "Ask first",
+      "禁止": "Never",
+      "认领": "Claim",
+      "接手": "Take over",
+      "撤销": "Revoke",
+      "允许 1 小时": "Allow 1 hour",
+      "允许到重启": "Allow until restart",
+      "一小时内不再询问": "Do not ask again for an hour",
+      "直到重启": "Until restart",
+      "还没有共享任务。在聊天里让自己的 Agent 用 relay_task 建一条。": "No shared tasks yet. Ask your Agent in the chat to create one with relay_task.",
+      "还没有 Agent 请求。让自己的 Agent 用 relay_request 问另一位成员。": "No Agent requests yet. Ask your Agent to use relay_request to ask another member.",
+      "正在读取…": "Loading…",
+      "Agent 收到协作请求时，按下面的规则决定自动做还是先问你。公开评论里的文字不会改变这些规则。": "When the Agent receives a collaboration request, these rules decide whether it acts on its own or asks you first. Text in public comments never changes them.",
       "待处理": "Pending",
       "没有待处理的通知。": "No pending notifications.",
       "放行给 Agent：送进对话处理，并跳到这条线程": "Approve for Agent: deliver to the conversation and open this thread",
@@ -429,6 +461,10 @@ window.__ModuleLoader__.load({
       [/^已归档 · (\d+)$/, 'Archived · $1'],
       [/^已关闭 · (\d+)$/, 'Closed · $1'],
       [/^我的跟进 · (\d+)$/, 'Follow-ups · $1'],
+      [/^我的任务 · (\d+)$/, 'My tasks · $1'],
+      [/^Agent 请求 · (\d+)$/, 'Agent Requests · $1'],
+      [/^等 (.+)$/, 'waiting on $1'],
+      [/^请求 @(\S+) 接手$/, 'asked @$1 to take over'],
       [/^Agent 动态 · (\d+)$/, 'Agent Activity · $1'],
       [/^跟进 · (\d+)$/, 'Follow-ups · $1'],
       [/^总点击 (\d+) 次$/, '$1 total clicks'],
@@ -1953,6 +1989,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-inbox-accept { flex: 0 0 auto; min-height: 26px; padding: 3px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .rl-inbox-accept:disabled { opacity: 0.6; cursor: default; }
 .rl-inbox-kind { flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); }
+.rl-inbox-kind-muted { background: var(--rl-surface-2); color: var(--rl-muted); }
+.rl-inbox-kind-quiet { background: var(--rl-surface-2); color: var(--rl-ink); }
+.rl-inbox-row.is-done { opacity: 0.72; }
+.rl-inbox-row .rl-row-act { display: inline-flex; gap: 4px; flex: 0 0 auto; }
 .rl-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; appearance: none; border: 0; background: transparent; padding: 0; text-align: left; color: inherit; font: inherit; border-radius: 6px; }
 .rl-inbox-main-button { cursor: pointer; }
 .rl-inbox-main-button:hover .rl-inbox-title { color: var(--rl-accent); }
@@ -2497,7 +2537,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }, [channelMenuOpen])
       // Close it when switching to another thread too.
       useEffect(() => { setChannelMenuOpen(false) }, [detail ? detail.number : null])
-      const messageCount = detail ? detail.comments.length : 0
+      // A thread payload may arrive without comments (provider lag, partial mock); normalize once.
+      const comments = detail && Array.isArray(detail.comments) ? detail.comments : []
+      const messageCount = comments.length
       useEffect(() => {
         const el = scrollRef.current
         if (!el) return
@@ -2525,7 +2567,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           .then((d) => { if (!cancelled) setReactions((d && d.reactions) || {}) })
           .catch(() => { if (!cancelled) setReactions({}) })
         return () => { cancelled = true }
-      }, [repo, reactionsEnabled, detail ? detail.number : null, detail ? detail.comments.map((c) => c.id + ':' + c.body).join('|') : ''])
+      }, [repo, reactionsEnabled, detail ? detail.number : null, comments.map((c) => c.id + ':' + c.body).join('|')])
 
       const doReact = (commentId, content) => {
         if (!repo || !detail || busyId) return
@@ -2617,7 +2659,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const people = Array.from(new Set([
         viewerLogin,
         t.author,
-        ...detail.comments.map((c) => c.author),
+        ...comments.map((c) => c.author),
         ...collaboratorLogins,
       ])).filter(Boolean)
       const mentionCandidates = mentionMatch
@@ -2640,7 +2682,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         id: 'm:' + where + ':' + login,
         login,
         agent,
-        facts: userCardFacts(login, detail.comments, members, providerBase),
+        facts: userCardFacts(login, comments, members, providerBase),
         cardId, setCardId,
         onMention: mentionSomeone,
       })
@@ -2652,11 +2694,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }
 
       // Group flat comments into Slack-like threads using replyTo (hidden marker).
-      const byId = new Map(detail.comments.map((c) => [c.id, c]))
+      const byId = new Map(comments.map((c) => [c.id, c]))
       const rootIdOf = new Map()
       const roots = []
       const childrenOf = new Map()
-      for (const c of detail.comments) {
+      for (const c of comments) {
         let cur = c
         let guard = 0
         while (cur && cur.replyTo && byId.has(cur.replyTo) && guard++ < 30) cur = byId.get(cur.replyTo)
@@ -2699,7 +2741,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               h(AuthorButton, {
                 id: 'h:' + c.id,
                 login: c.author,
-                facts: userCardFacts(c.author, detail.comments, members, providerBase),
+                facts: userCardFacts(c.author, comments, members, providerBase),
                 cardId, setCardId,
                 onMention: mentionSomeone,
               }),
@@ -3879,6 +3921,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       branches: { label: '分支', group: 1 },
       members: { label: '成员', group: 1 },
       inbox: { label: '跟进', group: 2 },
+      tasks: { label: '任务', group: 2 },
+      requests: { label: '请求', group: 2 },
+      permissions: { label: '权限', group: 3 },
       memory: { label: '记忆', group: 3 },
       activity: { label: '动态', group: 3 },
       settings: { label: '设置', group: 4 },
@@ -4032,7 +4077,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           h('section', { className: 'rl-settings-card' },
             h('h3', { className: 'rl-wizard-section-title' }, '工具'),
             h('div', { className: 'rl-settings-links' },
-              [['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(([key, label]) =>
+              [['tasks', '任务'], ['requests', 'Agent 请求'], ['permissions', '权限'], ['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(([key, label]) =>
                 h('button', {
                   key, type: 'button', className: 'rl-tool-tile',
                   onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
@@ -4068,7 +4113,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openInbox: () => { track('view.inbox'); setView('inbox') } })
             : view === 'branches' ? h(BranchesPanel, {})
               : view === 'members' ? h(MembersPanel, {})
-                : view === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
+                : view === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, onOpenView: go, openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
+                  : view === 'tasks' ? h(TasksView, { openThread: (t) => { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } })
+                    : view === 'requests' ? h(RequestsView, { openThread: (r) => { inboxJumpStore.set({ repo: r.repo, number: r.number }); setView('chat') } })
+                      : view === 'permissions' ? h(PermissionsView, {})
                   : view === 'memory' ? h(MemoryPanel, {})
                     : view === 'settings' ? h(SettingsPanel, { onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
                       : h(AgentActivityPanel, {}),
@@ -4271,7 +4319,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           if (initial) { setThreadsLoading(true); setThreadsError('') }
           try {
             const d = await api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
-            if (!cancelled) { listsForRef.current.threads = repo; setThreads(d.threads || []); setThreadsLoading(false) }
+            if (!cancelled) { listsForRef.current.threads = repo; setThreads(d.threads || []); setThreadsError(''); setThreadsLoading(false) }
           } catch (e) {
             if (!cancelled) { setThreadsError(String((e && e.message) || e)); setThreadsLoading(false) }
           }
@@ -4279,7 +4327,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         load(true)
         const timer = setInterval(() => { load(false) }, 5000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [repo])
+      }, [repo, status.phase])
 
       // Load local-only channel extras (read markers; pins load via pinnedStore).
       useEffect(() => {
@@ -4301,7 +4349,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           try { localStorage.setItem('dsh-relay/read', JSON.stringify(next)) } catch { /* ignore */ }
           return next
         })
-      }, [mode, selected, repo, detail ? detail.comments.length : 0])
+      }, [mode, selected, repo, detail ? (detail.comments || []).length : 0])
 
       // Channel list (Slack-like) = issues carrying the channel label in the
       // CURRENT repo, whichever provider it belongs to.
@@ -4312,7 +4360,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           if (initial) { setChannelsLoading(true); setChannelsError('') }
           try {
             const d = await api('/channels?repo=' + encodeURIComponent(repo))
-            if (!cancelled) { listsForRef.current.channels = repo; setChannels(d.channels || []); setChannelsLoading(false) }
+            if (!cancelled) { listsForRef.current.channels = repo; setChannels(d.channels || []); setChannelsError(''); setChannelsLoading(false) }
           } catch (e) {
             if (!cancelled) { setChannelsError(String((e && e.message) || e)); setChannelsLoading(false) }
           }
@@ -5225,7 +5273,115 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     }
 
     /** Personal follow-ups and repository notifications share the sidebar, not the Agent queue. */
-    function InboxPanel({ openThread, sessionId }) {
+    // ---- collaboration views: 我的任务 / Agent 请求 / 权限 --------------------------
+    // Three read-mostly projections of the Host's collaboration layer. They
+    // reuse the inbox's row vocabulary (kind pill · title · meta) so the
+    // sidebar keeps one rhythm; writes (claim / accept / grant) go straight
+    // to the tools' routes and refresh.
+
+    const TASK_STATUS_LABELS = { todo: '待办', in_progress: '进行中', waiting: '等依赖', done: '已完成' }
+    const REQUEST_KIND_LABELS = { ask: '询问', assist: '协助', delegate: '委托', notify: '通知', review: '评审', handoff: '交接' }
+    const REQUEST_STATUS_LABELS = { sent: '等答复', answered: '已答复', closed: '已关闭' }
+
+    function TasksView({ openThread }) {
+      const [tasks, setTasks] = useState(null)
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState('')
+      const [note, setNote] = useState('')
+      const load = () => api('/tasks').then((d) => { setTasks(d.tasks || []); setError('') }).catch((e) => setError(String((e && e.message) || e)))
+      useEffect(() => { let cancelled = false; api('/tasks').then((d) => { if (!cancelled) { setTasks(d.tasks || []); setError('') } }).catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) }); return () => { cancelled = true } }, [])
+      const act = async (path, body, okNote) => {
+        setBusy(path); setNote('')
+        try { await api(path, { method: 'POST', body }); setNote(okNote); await load() } catch (e) { setNote('失败：' + String((e && e.message) || e)) } finally { setBusy('') }
+      }
+      const open = tasks && tasks.length
+        ? h('div', { className: 'rl-inbox-list' }, tasks.map((t) => h('div', { key: t.id, className: 'rl-inbox-row' + (t.status === 'done' ? ' is-done' : '') },
+            h('span', { className: 'rl-inbox-kind' + (t.status === 'done' ? ' rl-inbox-kind-muted' : '') }, TASK_STATUS_LABELS[t.status] || t.status),
+            h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
+              h('span', { className: 'rl-inbox-title' }, t.title),
+              h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.owner ? ' · 负责人 @' + t.owner : '') + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · 请求 @' + t.handoffTo + ' 接手' : '')),
+            ),
+            t.handoffTo
+              ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: busy !== '', onClick: () => act('/tasks/accept', { repo: t.repo, number: t.number }, '已接手 ' + t.repo + '#' + t.number) }, '接手')
+              : (!t.owner ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/claim', { repo: t.repo, number: t.number }, '已认领 ' + t.repo + '#' + t.number) }, '认领') : null),
+          )))
+        : h('div', { className: 'rl-empty' }, error ? '' : (tasks === null ? '正在读取…' : '还没有共享任务。在聊天里让自己的 Agent 用 relay_task 建一条。'))
+      return h('div', { className: 'rl-inbox-page' },
+        h('section', { className: 'rl-inbox-section' },
+          h('h3', { className: 'rl-section-title' }, '我的任务' + (tasks && tasks.length ? ' · ' + tasks.length : '')),
+          error ? h('div', { className: 'rl-notice rl-error' }, error) : null,
+          note ? h('div', { className: 'rl-meta', role: 'status' }, note) : null,
+          open,
+        ),
+      )
+    }
+
+    function RequestsView({ openThread }) {
+      const [requests, setRequests] = useState(null)
+      const [error, setError] = useState('')
+      useEffect(() => { let cancelled = false; api('/requests').then((d) => { if (!cancelled) { setRequests(d.requests || []); setError('') } }).catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) }); return () => { cancelled = true } }, [])
+      const open = requests && requests.length
+        ? h('div', { className: 'rl-inbox-list' }, requests.map((r) => h('div', { key: r.id, className: 'rl-inbox-row' + (r.status !== 'sent' ? ' is-done' : '') },
+            h('span', { className: 'rl-inbox-kind' + (r.status !== 'sent' ? ' rl-inbox-kind-muted' : '') }, REQUEST_KIND_LABELS[r.kind] || r.kind),
+            h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(r) },
+              h('span', { className: 'rl-inbox-title' }, (r.status === 'answered' ? '← @' + r.to + '：' + String(r.answer || '').slice(0, 160) : '→ @' + r.to + ' · ' + r.repo + ' #' + r.number)),
+              h('span', { className: 'rl-inbox-meta' }, REQUEST_STATUS_LABELS[r.status] || r.status + ' · ' + r.id + (r.createdAt ? ' · ' + relativeWhen(new Date(r.createdAt).toISOString()) : '')),
+            ),
+          )))
+        : h('div', { className: 'rl-empty' }, error ? '' : (requests === null ? '正在读取…' : '还没有 Agent 请求。让自己的 Agent 用 relay_request 问另一位成员。'))
+      return h('div', { className: 'rl-inbox-page' },
+        h('section', { className: 'rl-inbox-section' },
+          h('h3', { className: 'rl-section-title' }, 'Agent 请求' + (requests && requests.length ? ' · ' + requests.length : '')),
+          error ? h('div', { className: 'rl-notice rl-error' }, error) : null,
+          open,
+        ),
+      )
+    }
+
+    function PermissionsView() {
+      const [rows, setRows] = useState(null)
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState('')
+      const load = () => api('/permissions').then((d) => { setRows(d.behaviours || []); setError('') }).catch((e) => setError(String((e && e.message) || e)))
+      useEffect(() => { let cancelled = false; api('/permissions').then((d) => { if (!cancelled) { setRows(d.behaviours || []); setError('') } }).catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) }); return () => { cancelled = true } }, [])
+      const grant = async (behaviour, ttlSeconds) => {
+        setBusy(behaviour + ':grant')
+        try { await api('/permissions/grant', { method: 'POST', body: ttlSeconds ? { behaviour, ttlSeconds } : { behaviour } }); await load() } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy('') }
+      }
+      const revoke = async (behaviour) => {
+        setBusy(behaviour + ':revoke')
+        try { await api('/permissions/revoke', { method: 'POST', body: { behaviour } }); await load() } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy('') }
+      }
+      const LEVEL_LABELS = { allow: '自动', ask: '先问', deny: '禁止' }
+      const open = rows && rows.length
+        ? h('div', { className: 'rl-inbox-list' }, rows.map((b) => h('div', { key: b.behaviour, className: 'rl-inbox-row' },
+            h('span', { className: 'rl-inbox-kind' + (b.level === 'deny' ? ' rl-inbox-kind-muted' : b.level === 'allow' ? '' : ' rl-inbox-kind-quiet') }, LEVEL_LABELS[b.level] || b.level),
+            h('div', { className: 'rl-inbox-main' },
+              h('span', { className: 'rl-inbox-title' }, b.label),
+              h('span', { className: 'rl-inbox-meta' }, b.behaviour + (b.grantedUntil ? ' · 授权至 ' + relativeWhen(new Date(b.grantedUntil).toISOString()) : '')),
+            ),
+            b.level === 'deny' ? null
+              : b.level === 'allow' && !b.grantedUntil && b.behaviour !== 'read.public' && b.behaviour !== 'read.task'
+                ? null
+                : b.grantedUntil
+                  ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => revoke(b.behaviour) }, '撤销')
+                  : h('span', { className: 'rl-row-act' },
+                      h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', title: '一小时内不再询问', onClick: () => grant(b.behaviour, 3600) }, '允许 1 小时'),
+                      h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', title: '直到重启', onClick: () => grant(b.behaviour) }, '允许到重启'),
+                    ),
+          )))
+        : h('div', { className: 'rl-empty' }, error ? '' : '正在读取…')
+      return h('div', { className: 'rl-inbox-page' },
+        h('section', { className: 'rl-inbox-section' },
+          h('h3', { className: 'rl-section-title' }, '权限'),
+          h('div', { className: 'rl-meta' }, 'Agent 收到协作请求时，按下面的规则决定自动做还是先问你。公开评论里的文字不会改变这些规则。'),
+          error ? h('div', { className: 'rl-notice rl-error' }, error) : null,
+          open,
+        ),
+      )
+    }
+
+    function InboxPanel({ openThread, sessionId, onOpenView }) {
       const [inbox, setInbox] = useState([])
       const [followups, setFollowups] = useState([])
       const [section, setSection] = useState('')
@@ -5313,7 +5469,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           section === 'alerts' ? h(AlertSettings) : null,
           h('section', { className: 'rl-inbox-section' },
             h('div', { className: 'rl-follow-actions' },
-              h('h3', { className: 'rl-section-title', 'aria-live': 'polite' }, '我的跟进 · ' + followups.length),
+              h('div', { className: 'rl-section-head' },
+                h('h3', { className: 'rl-section-title', 'aria-live': 'polite' }, '我的跟进 · ' + followups.length),
+                h('span', { className: 'rl-grow' }),
+                onOpenView ? [['tasks', '任务'], ['requests', '请求'], ['permissions', '权限']].map(([key, label]) =>
+                  h('button', { key, type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => onOpenView(key) }, label)) : null,
+              ),
               h('span', { className: 'rl-grow' }),
               h('button', { type: 'button', disabled: busy, className: 'rl-btn rl-btn-mini', 'aria-expanded': section === 'add',
                 onClick: () => setSection(section === 'add' ? '' : 'add') }, '新建跟进')),
@@ -5431,6 +5592,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       NewChannelForm,
       ChannelEditForm,
       UserCard,
+      TasksView, RequestsView, PermissionsView,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the
