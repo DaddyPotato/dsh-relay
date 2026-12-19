@@ -41,7 +41,7 @@
 - 成员 / 通知：聊天仓库的 collaborator 能看到仓库里所有频道（私有仓库 → 仅成员可见）；
   `@某人` 是 GitHub 的 @username；`@一批人` 用 GitHub Organization 的 `@org/team`。
   GitHub 没有 `@channel` / `@here`，也没有 DM。
-- 初始聊天仓库：`octocat/team-chat`（private），`channel` 标签，已建 #大厅 / #后端 / #产品 三个频道。
+- 初始聊天仓库：任意一个你有权写的仓库（私有仓库 → 仅成员可见），`channel` 标签，频道按需新建。
 - **频道管理**：选中频道后，标题栏有「编辑频道」（改名 / topic，PATCH issue）和「归档」（关闭 issue）/「重新打开」。
 - **任何仓库都能当频道工作区**（GitHub / Gitee 同一套）：仓库选择器在「频道」和「项目线程」两种视图下都可见；「频道」= 当前仓库里带 `channel` 标签的 issue，可新建/编辑/归档；新建频道时若仓库没有该标签会自动创建（GitHub `POST /repos/{r}/labels`；Gitee `POST /repos/{owner}/{repo}/labels`，颜色为不带 `#` 的 hex）。切换仓库不切换界面，只是换这个仓库的数据；`chatRepo` 仅作为没有项目 remote 时的兜底仓库。
 - **搜索**：频道模式左栏顶部的搜索框，回车在当前仓库里搜 issue 标题/正文/评论（GitHub Search API / Gitee 仓库级 q）；结果显示在左栏，点一条直接打开。清空或 Esc 恢复频道列表。
@@ -100,8 +100,8 @@
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
     provider: github       # 未带前缀的 owner/name 用哪个 provider：github（REST+GraphQL）| gitee（OpenAPI v5）
     apiBase: ''            # 仅作用于默认 provider；留空 = 官方 API 地址
-    token: ''              # GitHub 令牌覆盖；留空用 gh auth token（provider: gitee 时作旧的 Gitee 令牌回退）
-    giteeToken: ''         # Gitee 私人令牌，或设 GITEE_TOKEN 环境变量
+    token: ''              # 留空。令牌放凭据存储/环境变量，不要写在这里
+    giteeToken: ''         # 留空。Gitee 令牌存为凭据 GITEE_TOKEN（~/.dsh/.credentials.yaml refs）或环境变量
     httpApi: true          # 在 DSH 自带 web server 上注册 /api/github-chat
 ```
 
@@ -120,7 +120,6 @@
 
 ```yaml
 provider: github
-giteeToken: '...'          # 或环境变量 GITEE_TOKEN
 repos:
   - octocat/hello-world
   - octocat/team-chat
@@ -128,13 +127,24 @@ repos:
 chatRepo: octocat/team-chat   # 没有项目 remote 时的兜底默认仓库
 ```
 
+**令牌不要写进这个文件。** `cordis.patch.yml` 是普通配置，会随 profile 同步/备份。令牌放在 DSH 凭据存储里（`~/.dsh/.credentials.yaml` 的 `refs:`，仅本机用户可读），或 `~/.dsh/.env`：
+
+```yaml
+# ~/.dsh/.credentials.yaml
+refs:
+  GITEE_TOKEN: '...'        # Gitee 私人令牌
+  GITHUB_TOKEN: '...'       # 可选；留空则用 gh auth login
+```
+
+读取顺序：`giteeToken`/`token` 配置（兼容旧配置，应留空）→ 凭据存储 `refs` → 环境变量 → GitHub 再回退 `gh auth token`。
+
 面板仓库下拉框会同时列出两边；当前仓库属于哪个 provider，就用该 provider 的登录身份（`/me` 返回 `viewers` 映射）。
 项目关联会同时探测 github.com 与 gitee.com 的 git remote，并按默认 provider 决定是否加前缀。
 不同项目的频道按各自仓库隔离：GitHub 项目显示 GitHub 仓库的频道，Gitee 项目显示 Gitee 仓库的频道；没有 git remote 的会话用 `chatRepo` 兜底。手动选择仓库只对当前会话有效，切换会话/项目会回到该项目自己的仓库；切换仓库时清空当前选中的 issue，避免把旧仓库的编号带到新仓库（曾导致 Gitee 404: Issue）。
 
 ### Gitee 适配
 
-给一个有仓库/issue 权限的 Gitee 私人令牌（`giteeToken` 或 `GITEE_TOKEN`）即可启用 Gitee：
+给一个有仓库/issue 权限的 Gitee 私人令牌（存为凭据 `GITEE_TOKEN`，见上）即可启用 Gitee：
 在 `repos` 里用 `gitee:owner/name` 引用（或者把 `provider` 设为 `gitee` 让未带前缀的引用默认走 Gitee）。
 认证走 `access_token` 查询参数，不用 `gh`。Gitee issue 编号是字符串（如 `I9ABCD`），面板与 ChatService 已按字符串兼容。
 

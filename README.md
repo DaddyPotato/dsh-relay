@@ -37,7 +37,7 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   without hanging off a code repository; an empty repo is enough.
 - **No new server, no new identity.** GitHub holds the data and the permissions;
   the plugin reuses the local `gh auth login` token. The browser never sees it.
-- **GitHub + Gitee at once** — set `giteeToken` (or `GITEE_TOKEN`) and use provider-prefixed
+- **GitHub + Gitee at once** — store a `GITEE_TOKEN` credential (`~/.dsh/.credentials.yaml` `refs:`, or the env var; never in `cordis.patch.yml`) and use provider-prefixed
   repo refs in `repos` (`gitee:owner/name`, `github:owner/name`, or bare for the default
   provider). `ProviderRouter` dispatches per repo; a live check routed `gitee:example-org/project`
   to Gitee and `octocat/team-chat` / `octocat/hello-world` to GitHub in the same install.

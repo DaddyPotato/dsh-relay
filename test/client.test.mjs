@@ -29,6 +29,7 @@ const makeReact = () => {
     { phase: 'loading' }, '', '', [], false, '', null, null, false, '', '', false, '', false, // 15 useState
     'threads', '', [], false, '', false, false, // mode, threadRepo, channels, channelsLoading, channelsError, newChannelOpen, editingChannel
     '', null, false, '', {}, {}, [], // searchInput, searchResults, searching, searchError, readMap, muted, pinned
+    false, // menuOpen
   ]
   return {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
@@ -158,6 +159,10 @@ await t('apply injects the scoped stylesheet when a document is available', () =
     mod.apply(c.ctx)
     assert.equal(appended.length, 1)
     assert.ok(appended[0].textContent.includes('@container ghc'))
+    assert.ok(appended[0].textContent.includes('.ghc-sidebar-scroll'))
+    assert.ok(appended[0].textContent.includes('.ghc-workspace-select'))
+    assert.ok(appended[0].textContent.includes('.ghc-body.has-selection .ghc-sidebar'))
+    assert.ok(appended[0].textContent.includes('.ghc-back'))
     assert.ok(appended[0].textContent.includes('prefers-reduced-motion'))
     assert.ok(appended[0].textContent.includes('focus-visible'))
     // regression: the form-control reset must not out-rank .ghc-btn-primary's color
@@ -214,6 +219,104 @@ await t('chooseRepo: only a panel with no Session falls back to config.repos[0]'
 })
 await t('chooseRepo is exported for the derived effect', () => {
   assert.equal(typeof mod.chooseRepo, 'function')
+})
+
+// ---- repo status strip (pure) ---------------------------------------------
+
+await t('repoStatus: following the project is the anchor — accent tone, project label', () => {
+  const s = mod.repoStatus({ repo: 'x/y', repoSource: 'project', projectRepo: 'x/y' })
+  assert.equal(s.tone, 'anchor')
+  assert.equal(s.label, '当前项目')
+  assert.equal(s.showBack, false)
+})
+await t('repoStatus: the configured default is an anchor too, but labelled default', () => {
+  const s = mod.repoStatus({ repo: 'acme/chat', repoSource: 'default', projectRepo: '' })
+  assert.equal(s.tone, 'anchor')
+  assert.equal(s.label, '默认')
+  assert.equal(s.showBack, false)
+})
+await t('repoStatus: a manual pick with a project to return to is a deviation — quiet tone, back action', () => {
+  const s = mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y' })
+  assert.equal(s.tone, 'deviated')
+  assert.equal(s.label, '已切换')
+  assert.equal(s.showBack, true)
+  assert.equal(s.backTo, 'x/y')
+})
+await t('repoStatus: a manual pick with no project repo is quiet but offers no dead back action', () => {
+  const s = mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: '' })
+  assert.equal(s.tone, 'deviated')
+  assert.equal(s.showBack, false)
+})
+await t('repoStatus: an empty repo renders nothing', () => {
+  assert.equal(mod.repoStatus({ repo: '', repoSource: '', projectRepo: 'x/y' }).tone, 'none')
+})
+await t('repoStatus: the picker offers the project repo as its own group only when it differs from the current one', () => {
+  assert.deepEqual(
+    mod.repoStatus({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y' }).pickerGroups,
+    { project: 'x/y', others: true },
+  )
+  assert.deepEqual(
+    mod.repoStatus({ repo: 'x/y', repoSource: 'project', projectRepo: 'x/y' }).pickerGroups,
+    { project: '', others: true },
+  )
+})
+await t('repoStatus: following the project while the Host has not answered yet is still the anchor', () => {
+  // repoSource 'project' is only ever set with projectRepo, but the strip must
+  // not crash or flip tone while facts are still arriving.
+  const s = mod.repoStatus({ repo: 'x/y', repoSource: 'project', projectRepo: '' })
+  assert.equal(s.tone, 'anchor')
+  assert.equal(s.label, '当前项目')
+})
+
+// ---- shared repo state across the three tabs ---------------------------------
+
+await t('repoStore: ChatPanel publishes repo facts; branches and members tabs receive them', () => {
+  const seen = []
+  const off = mod.repoStore.subscribe((s) => seen.push(s))
+  mod.repoStore.set({ repo: 'a/b', repoSource: 'project', projectRepo: 'a/b' })
+  off()
+  assert.equal(seen.length, 1)
+  assert.deepEqual(seen[0], { repo: 'a/b', repoSource: 'project', projectRepo: 'a/b' })
+  assert.deepEqual(mod.repoStore.get(), { repo: 'a/b', repoSource: 'project', projectRepo: 'a/b' })
+})
+await t('repoStore: an unsubscribed listener is not called again', () => {
+  let calls = 0
+  const off = mod.repoStore.subscribe(() => { calls++ })
+  mod.repoStore.set({ repo: 'c/d', repoSource: 'manual', projectRepo: 'a/b' })
+  off()
+  mod.repoStore.set({ repo: 'e/f', repoSource: 'manual', projectRepo: 'a/b' })
+  assert.equal(calls, 1)
+})
+await t('repoStore: setting the same facts again does not notify (no refetch storm)', () => {
+  let calls = 0
+  const off = mod.repoStore.subscribe(() => { calls++ })
+  const facts = { repo: 'g/h', repoSource: 'manual', projectRepo: 'a/b' }
+  mod.repoStore.set(facts)
+  mod.repoStore.set({ ...facts })
+  off()
+  assert.equal(calls, 1)
+})
+await t('repoStore: back() returns to the project when no chat panel is mounted', () => {
+  let seen = null
+  const off = mod.repoStore.subscribe((s) => { seen = s })
+  mod.repoStore.set({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y' })
+  mod.repoStore.back()
+  off()
+  assert.deepEqual(seen, { repo: 'x/y', repoSource: 'project', projectRepo: 'x/y' })
+})
+await t('repoStore: back() prefers the chat panel\'s registered handler', () => {
+  let viaHandler = 0
+  const offHandler = mod.repoStore.onBack(() => { viaHandler++ })
+  mod.repoStore.back()
+  offHandler()
+  assert.equal(viaHandler, 1)
+  // after unmount the store falls back to publishing directly
+  const off = mod.repoStore.subscribe(() => {})
+  mod.repoStore.set({ repo: 'me/other', repoSource: 'manual', projectRepo: 'x/y' })
+  off()
+  assert.equal(mod.repoStore.get().repoSource, 'manual')
+  mod.repoStore.back()
+  assert.equal(mod.repoStore.get().repoSource, 'project')
 })
 
 await t('effects dispose cleanly', () => {
