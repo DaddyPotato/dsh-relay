@@ -6,6 +6,9 @@
 import { loadClientModule } from './load-client.mjs'
 
 globalThis.window = { __ModuleLoader__: { load() {} } }
+// ThreadView registers document-level listeners (outside click, Escape); the
+// real browser has them, the test only needs them to be swallowable.
+globalThis.document = { addEventListener() {}, removeEventListener() {}, createElement: () => ({ setAttribute() {}, remove() {}, style: {} }), head: { appendChild() {} } }
 const captured = loadClientModule()
 
 // ---- fetch double: answer every endpoint the tabs ask for --------------------
@@ -40,11 +43,17 @@ let hooks = [], cursor = 0, pending = []
 const React = {
   createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
   useState(init) {
+    // Capture THIS mount's hook table in the setter. A stale setter from an
+    // earlier test (a delayed fetch, a pending timer) would otherwise write
+    // into whatever table happens to be current when it fires and silently
+    // corrupt the next test's state — the same global-hooks hazard the real
+    // React avoids by keeping hooks per component instance.
+    const store = hooks
     const i = cursor++
-    if (!(i in hooks)) hooks[i] = { value: typeof init === 'function' ? init() : init }
-    return [hooks[i].value, (v) => { if (!hooks[i]) return; hooks[i].value = typeof v === 'function' ? v(hooks[i].value) : v }]
+    if (!(i in store)) store[i] = { value: typeof init === 'function' ? init() : init }
+    return [store[i].value, (v) => { if (!store[i]) return; store[i].value = typeof v === 'function' ? v(store[i].value) : v }]
   },
-  useEffect(fn) { const i = cursor++; if (!(i in hooks)) hooks[i] = {}; hooks[i].fn = fn; pending.push(hooks[i]) },
+  useEffect(fn, deps) { const i = cursor++; if (!(i in hooks)) hooks[i] = {}; const h = hooks[i]; h.fn = fn; h.deps = deps; pending.push(h) },
   useCallback: (fn) => fn,
   useRef: (v) => { const i = cursor++; if (!(i in hooks)) hooks[i] = { current: v }; return hooks[i] },
 }
@@ -88,19 +97,32 @@ function expand(node, depth = 0) {
 /** Mount a component with a fresh hook table; re-render until effects settle.
  *  Each round yields to the event loop so fetch().then(setState) lands before
  *  the next render — the same trick render.test.mjs uses. */
+// Effect scheduling: run on first render, then only when an explicit deps
+// array changes (React's rule). Effects WITHOUT deps keep the stub's
+// run-once semantics — the tests rely on that to keep the first fetch's
+// `cancelled` closure alive across the re-render rounds.
+const depsChanged = (h) => {
+  if (!Array.isArray(h.deps)) return false
+  if (!h.ran) return true
+  return !(Array.isArray(h.ranDeps) && h.ranDeps.length === h.deps.length && h.deps.every((d, i) => Object.is(d, h.ranDeps[i])))
+}
+const runEffect = (h) => {
+  try { if (typeof h.cleanup === 'function') h.cleanup() } catch { /* a cleanup that throws must not stop the suite */ }
+  h.cleanup = h.fn?.()
+  h.ran = true
+  h.ranDeps = Array.isArray(h.deps) ? [...h.deps] : undefined
+}
+const runPendingEffects = () => { for (const h of pending) if (depsChanged(h)) runEffect(h) }
+
 async function mount(Component, props, rounds = 5) {
   hooks = []; cursor = 0; pending = []
   let tree = Component(props)
-  // Run the effects exactly once (first render), then let their promises
-  // land and re-render without re-running them — re-running would create a
-  // fresh `cancelled` closure per round and invalidate the previous fetch.
-  // Run each effect once and KEEP its cleanup for an explicit unmount; calling
-  // the cleanup right away would cancel every in-flight fetch the effect started.
-  for (const h of pending) { h.done = true; try { h.cleanup = h.fn?.() } catch (e) { throw e } }
+  runPendingEffects()
   for (let i = 0; i < rounds; i++) {
     await new Promise((r) => setTimeout(r, 60))
     cursor = 0; pending = []
     tree = Component(props)
+    runPendingEffects()
   }
   return expand(tree)
 }
@@ -108,8 +130,13 @@ async function mount(Component, props, rounds = 5) {
 async function settle(Component, props, rounds = 3) {
   cursor = 0; pending = []
   let tree = Component(props)
-  const run = pending.filter((h) => !h.done); for (const h of run) { h.done = true; try { h.cleanup = h.fn?.() } catch (e) { console.log('DBG settle effect threw:', e.message) } }
-  for (let i = 0; i < rounds; i++) { await new Promise((r) => setTimeout(r, 60)); cursor = 0; pending = []; tree = Component(props) }
+  runPendingEffects()
+  for (let i = 0; i < rounds; i++) {
+    await new Promise((r) => setTimeout(r, 60))
+    cursor = 0; pending = []
+    tree = Component(props)
+    runPendingEffects()
+  }
   return expand(tree)
 }
 // Text of a tree with svg subtrees and function props dropped, so assertions
@@ -144,6 +171,7 @@ const t = async (name, fn) => { try { await fn(); passed++; console.log('  ok  '
 const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed') }
 assert.ok = assert
 assert.equal = (a, b, m) => { if (a !== b) throw new Error(`${m || 'equal'}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`) }
+assert.deepEqual = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m || 'deepEqual'}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`) }
 
 // ---- the tabs -------------------------------------------------------------------
 await t('BranchesPanel renders the branch list with default flag and PR', async () => {
@@ -163,7 +191,6 @@ await t('BranchesPanel renders the branch list with default flag and PR', async 
 await t('MembersPanel renders collaborators with roles and channel participants', async () => {
   const tree = await mount(tab('@local/dsh-relay/members'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
-  if (!(/@me/.test(s) && /admin/.test(s))) { console.log('DBG members hooks:', JSON.stringify(hooks.map((h)=>h.value===undefined?'u':typeof h.value==='object'&&h.value!==null?'obj':h.value))); console.log('DBG calls:', calls.map((c)=>c.u.replace('/api/relay','')).join(' | ')); console.log('DBG members:', s.slice(0,200)) }
   assert(/@me/.test(s) && /admin/.test(s), 'collaborator with role')
   assert(/@you/.test(s) && /You/.test(s), 'display name shown beside login')
   assert(/me/.test(s) && /3/.test(s), 'participant message counts')
@@ -195,7 +222,6 @@ await t('MemoryPanel renders slots, edits one, saves, and restores a revision', 
 await t('AgentActivityPanel lists replies, wakes and memory writes; forget removes one', async () => {
   let tree = await mount(tab('@local/dsh-relay/activity'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
-  if (!/agent said/.test(s)) console.log('DBG activity:', s.slice(0,400))
   assert(/agent said/.test(s), 'reply body shown')
   assert(/打开评论/.test(s), 'reply has an open link')
   assert(/处理了/.test(s), 'wake entry shown')
@@ -543,7 +569,81 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
     assert(/inbox down|无法|失败/.test(show(tree)), 'error surfaced')
   })
 
+  await t('InboxPanel: 放行 admits the entry from the panel, posts /inbox/accept with the sessionId, then jumps to the thread', async () => {
+    const entry = { seq: 7, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now() - 1000 }
+    let parked = [entry]
+    const opened = []
+    const p = { sessionId: 'sess-abc', openThread: (e) => opened.push(e) }
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+      if (init.method === 'POST' && u.includes('/inbox/accept')) { parked = []; return ok({ ok: true, seq: 7, sessionId: 'sess-abc', messageId: 'm1' }) }
+      if (u.includes('/inbox')) return ok({ entries: parked, followups: [] })
+      if (u.includes('/agent-activity')) return ok({ entries: [] })
+      return ok({})
+    }
+    calls.length = 0
+    let tree
+    tree = await mount(Panel, p)
+    assert(/#大厅/.test(show(tree)), 'parked entry rendered')
+    const btn = findButton(tree, /^放行$/)
+    assert(btn, '放行 button present on the row')
+    btn.props.onClick()
+    await new Promise((r) => setTimeout(r, 80))
+    tree = await mount(Panel, p)
+    const post = calls.find((c) => c.method === 'POST' && c.u.includes('/inbox/accept'))
+    assert.ok(post, '/inbox/accept posted')
+    assert.deepEqual(post.body, { seq: 7, sessionId: 'sess-abc' }, 'carries seq and the Session to deliver into')
+    assert.equal(opened.length, 1, 'jumps exactly once')
+    assert.equal(opened[0].repo, 'acme/chat')
+    assert.equal(opened[0].number, 11, 'jumps to the admitted thread')
+    assert(!/放行/.test(show(tree)), 'entry is gone from the list after the server consumed it')
+  })
+
+  await t('InboxPanel: a failed 放行 surfaces the error and re-parks under a new seq; retry sends the fresh seq', async () => {
+    const entry = { seq: 8, repo: 'acme/chat', number: 12, title: '#产品', reason: 'assigned', url: 'u', receivedAt: Date.now() - 1000 }
+    let parked = [entry]
+    const opened = []
+    const p = { sessionId: 'sess-abc', openThread: (e) => opened.push(e) }
+    const posts = []
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (init.method === 'POST' && u.includes('/inbox/accept')) {
+        const b = JSON.parse(init.body); posts.push(b.seq)
+        // The server took the entry, failed to deliver, and pushed it back —
+        // which assigns a NEW seq (9). A retry must use that one.
+        parked = [{ ...entry, seq: 9 }]
+        return { ok: false, status: 409, json: async () => ({ error: 'no addressable Session on this Host' }), text: async () => '' }
+      }
+      if (u.includes('/inbox')) return ok({ entries: parked, followups: [] })
+      if (u.includes('/agent-activity')) return ok({ entries: [] })
+      return ok({})
+    }
+    let tree = await mount(Panel, p)
+    findButton(tree, /^放行$/).props.onClick()
+    tree = await settle(Panel, p)
+    assert(/no addressable Session/.test(show(tree)), 'server error surfaced in the panel')
+    assert(/#产品/.test(show(tree)), 'entry still listed')
+    assert.equal(opened.length, 0, 'no jump on failure')
+    assert(findButton(tree, /^放行$/), 'button is enabled again for retry')
+    // Next render (fresh hook table here; a re-render in the real app) shows the
+    // re-parked entry with its new seq; clicking 放行 posts seq 9, not the stale 8.
+    tree = await mount(Panel, p)
+    findButton(tree, /^放行$/).props.onClick()
+    await new Promise((r) => setTimeout(r, 80))
+    assert.deepEqual(posts, [8, 9], 'retry sends the refreshed seq, not the stale one')
+  })
+
   globalThis.fetch = mainFetch
 }
+await t('Settings holds the occasional tools (分支/成员/记忆/Agent 动态); the header has no 更多 menu', async () => {
+  const opened = []
+  const tree = await mount(mod.SettingsPanel, { onOpenView: (v) => opened.push(v) })
+  const s = show(tree)
+  assert(/工具/.test(s), 'tools section rendered')
+  for (const label of ['分支', '成员', '记忆', 'Agent 动态']) assert(findButton(tree, new RegExp('^' + label + '$')), `tool ${label} reachable`)
+  findButton(tree, /^分支$/).props.onClick()
+  assert.equal(JSON.stringify(opened), JSON.stringify(['branches']), 'clicking a tool asks the shell to switch view')
+})
+
 console.log(`tabs: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)

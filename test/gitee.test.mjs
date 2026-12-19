@@ -204,4 +204,13 @@ await t('setAssignees sends logins as a comma-joined form field; threads report 
   assert.deepEqual(th.assignees, ['alice', 'me'])
 })
 
+
+await t('listRepos reads /user/repos with per_page only (Gitee rejects sort) and maps the same shape', async () => {
+  const { client, calls } = makeGitee((u) => json([{ full_name: 'org/r', private: true, pushed_at: '2026-06-23T19:02:29+08:00', description: 'd', html_url: 'https://gitee.com/org/r.git' }]))
+  const list = await client.listRepos({ limit: 5 })
+  assert.equal(calls[0].path, '/user/repos')
+  assert.equal(calls[0].query.get('per_page'), '5')
+  assert.equal(calls[0].query.get('sort'), null, 'no sort param: Gitee answers 400 to it')
+  assert.deepEqual(list, [{ name: 'org/r', private: true, pushedAt: '2026-06-23T19:02:29+08:00', description: 'd', fork: false, url: 'https://gitee.com/org/r.git' }])
+})
 console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

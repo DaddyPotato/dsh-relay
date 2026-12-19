@@ -363,4 +363,17 @@ await t('updateComment / deleteComment / reactions use per-comment endpoints', a
   assert.deepEqual(JSON.parse(calls.find((c) => c.url.includes('/reactions') && c.method === 'POST').body), { content: 'heart' })
 })
 
+
+await t('listRepos maps /user/repos to {name, private, pushedAt, description, url} newest-pushed first', async () => {
+  const { client, calls } = makeClient(() => json([
+    { full_name: 'me/b', private: true, pushed_at: '2026-12-19T10:00:00Z', updated_at: '2026-12-19T10:00:00Z', description: 'B', html_url: 'https://github.com/me/b', fork: false },
+    { full_name: 'me/a', private: false, pushed_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-02T10:00:00Z', description: null, html_url: 'https://github.com/me/a', fork: true },
+  ]))
+  const list = await client.listRepos({ limit: 10 })
+  assert.equal(calls[0].url, 'https://api.example/user/repos?sort=pushed&per_page=10&affiliation=owner,collaborator,organization_member')
+  assert.deepEqual(list, [
+    { name: 'me/b', private: true, pushedAt: '2026-12-19T10:00:00Z', description: 'B', fork: false, url: 'https://github.com/me/b' },
+    { name: 'me/a', private: false, pushedAt: '2026-12-01T10:00:00Z', description: '', fork: true, url: 'https://github.com/me/a' },
+  ])
+})
 console.log(`github client: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

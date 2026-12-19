@@ -16,10 +16,449 @@ window.__ModuleLoader__.load({
   id: '@local/dsh-relay',
   factory(require) {
     const React = require('react')
-    const h = React.createElement
+    const rawH = React.createElement
     const { useState, useEffect, useCallback, useRef } = React
 
     const API = '/api/relay'
+
+    // ---- UI language: 中文 / English / follow system ---------------------------
+    const LANG_KEY = 'dsh-relay/language'
+    const LANG_VALUES = ['system', 'zh', 'en']
+    function detectSystemLang() {
+      try {
+        if (typeof document !== 'undefined' && document.documentElement) {
+          const l = String(document.documentElement.lang || '')
+          if (/^en(?:-|$)/i.test(l)) return 'en'
+          if (/^zh(?:-|$)/i.test(l)) return 'zh'
+        }
+      } catch { /* ignore */ }
+      return 'zh'
+    }
+    function readLangPref() {
+      try { const v = localStorage.getItem(LANG_KEY); return LANG_VALUES.includes(v) ? v : 'system' } catch { return 'system' }
+    }
+    let langPref = readLangPref()
+    const langListeners = new Set()
+    function activeLang() { return langPref === 'system' ? detectSystemLang() : langPref }
+    function setLangPref(next) {
+      const v = LANG_VALUES.includes(next) ? next : 'system'
+      langPref = v
+      try { localStorage.setItem(LANG_KEY, v) } catch { /* private mode */ }
+      for (const fn of [...langListeners]) { try { fn(v) } catch { /* ignore */ } }
+    }
+    function subscribeLang(fn) { langListeners.add(fn); return () => { langListeners.delete(fn) } }
+
+    // Chinese source strings are the keys; English is the only translated locale.
+    const EN = {
+      "已切换": "Switched",
+      "当前项目": "Current project",
+      "默认": "Default",
+      "← 回到当前项目": "← Back to current project",
+      "← 回到默认": "← Back to default",
+      "刚刚": "just now",
+      "今天": "Today",
+      "昨天": "Yesterday",
+      "在 ": "in ",
+      " 打开": " open",
+      "（登录 ": " (signed in as ",
+      " 打开 — 私有仓库，浏览器需已登录": " open — private repo, sign in in browser",
+      "（无提交信息）": "(no commit message)",
+      "回复 ": "Reply ",
+      "回复": "Reply",
+      "这个仓库还没有 issue 或 PR。": "No issues or PRs in this repository yet.",
+      " 条消息": " messages",
+      " · 成员": " · members",
+      "@ 提及": "@ Mention",
+      "主页 ↗": "Profile ↗",
+      "没有可复制的链接": "No link to copy",
+      "当前环境不支持复制": "Copying is not supported here",
+      "链接已复制": "Link copied",
+      "复制失败": "Copy failed",
+      "删除这条评论？": "Delete this comment?",
+      "文本": "text",
+      "← 返回": "← Back",
+      "选择一个频道": "Select a channel",
+      "Agent 起草": "Agent drafted",
+      "Agent 起草，由你确认后发出": "Agent drafted — confirm before sending",
+      "编辑评论": "Edit comment",
+      "取消": "Cancel",
+      "保存中…": "Saving…",
+      "保存": "Save",
+      "消息操作": "Message actions",
+      "表情回应": "React",
+      "添加表情回应": "Add reaction",
+      "复制链接": "Copy link",
+      "编辑": "Edit",
+      "删除": "Delete",
+      "切换 ": "Switch ",
+      "选择表情": "Pick a reaction",
+      "用 ": "React with ",
+      " 回应": "",
+      "关闭": "Close",
+      " 条回复": " replies",
+      "最后回复 @": "Last reply @",
+      "收起 ": "Collapse ",
+      "取消订阅": "Unsubscribe",
+      "订阅": "Subscribe",
+      "取消订阅 ": "Unsubscribe ",
+      "订阅 ": "Subscribe ",
+      "编辑频道": "Edit channel",
+      "置顶": "Pin",
+      "重新打开": "Reopen",
+      "关闭 PR": "Close PR",
+      "关闭 Issue": "Close Issue",
+      "取消归档": "Unarchive",
+      "归档": "Archive",
+      "不再引用原文": "Stop quoting original",
+      "把对方的话以引用形式放进输入框": "Insert the message as a quote in the composer",
+      "引用原文": "Quote",
+      "发消息到 ": "Message ",
+      "写评论": "Write a comment",
+      "我的 Agent": "My Agent",
+      "提及成员": "Mention member",
+      "加粗": "Bold",
+      "斜体": "Italic",
+      "行内代码": "Inline code",
+      "发送中…": "Sending…",
+      "让 Agent 处理：立即唤醒当前 Session 的 Agent，跳过收件箱审核": "Let Agent handle: wake this Session’s Agent now and skip inbox review",
+      "让 Agent 处理": "Let Agent handle",
+      "发送（⌘/Ctrl + Enter）": "Send (⌘/Ctrl + Enter)",
+      "发送": "Send",
+      "把话接下去": "Pick up the thread",
+      "选一个频道，或开一个新话题。": "Choose a channel, or start a new topic.",
+      "新建频道": "New channel",
+      "新建 Issue": "New Issue",
+      "标题不能为空": "Title cannot be empty",
+      "标题": "Title",
+      "正文": "Body",
+      "创建失败：": "Create failed: ",
+      "创建中…": "Creating…",
+      "创建 Issue": "Create Issue",
+      "创建第一个频道": "Create first channel",
+      "已关闭": "Closed",
+      "有未读": "Unread",
+      "取消订阅这个频道": "Unsubscribe from this channel",
+      "订阅这个频道": "Subscribe to this channel",
+      "取消置顶": "Unpin",
+      "取消置顶 ": "Unpin ",
+      "置顶 ": "Pin ",
+      "频道名不能为空": "Channel name cannot be empty",
+      "频道名": "Channel name",
+      "创建频道": "Create channel",
+      "保存失败：": "Save failed: ",
+      "回到当前项目 ": "Back to current project ",
+      "回到项目": "Back to project",
+      "工作区": "Workspace",
+      "跟随当前项目的 git remote": "Follow this project’s git remote",
+      "切换工作区": "Switch workspace",
+      "选择工作区…": "Choose workspace…",
+      "其他工作区…": "Other workspace…",
+      "以 @": "As @",
+      " 身份": "",
+      "当前身份 @": "Signed in as @",
+      "owner/name 或 gitee:owner/name": "owner/name or gitee:owner/name",
+      "打开": "Open",
+      "未连接代码托管账号": "No code host account connected",
+      "正在读取成员…": "Loading members…",
+      "无法读取成员：": "Could not load members: ",
+      "仓库成员": "Members",
+      "这个仓库还没有协作者。": "No collaborators in this repository yet.",
+      "频道参与者": "Channel participants",
+      "频道": "Channels",
+      "选择频道": "Select a channel",
+      " 条": "",
+      "我的工作方式": "How I work",
+      "项目上下文": "Project context",
+      "频道上下文": "Channel context",
+      "任务上下文": "Task context",
+      "回复风格": "Reply style",
+      "协作规则": "Collaboration rules",
+      "常用背景": "Common background",
+      "设计风格与思路": "Design style & approach",
+      "需求与边界": "Requirements & boundaries",
+      "约定": "Conventions",
+      "关键决策": "Key decisions",
+      "频道职责": "Channel purpose",
+      "常驻背景": "Standing context",
+      "已定决议": "Decisions",
+      "目标": "Goal",
+      "当前状态": "Status",
+      "未决问题": "Open questions",
+      "下一步": "Next steps",
+      "记忆": "Memory",
+      "正在读取…": "Loading…",
+      "还没有可编辑的记忆。": "No editable memory yet.",
+      "你": "you",
+      "历史 · ": "History · ",
+      "（空）": "(empty)",
+      "恢复": "Restore",
+      "选择消息线程": "Choose message thread",
+      "基础线程": "Base thread",
+      "删除这条 Agent 回复？": "Delete this Agent reply?",
+      "Agent 动态": "Agent Activity",
+      "刷新": "Refresh",
+      "还没有 Agent 动态。": "No Agent activity yet.",
+      "唤醒": "Wake",
+      "打开评论": "Open comment",
+      "删除中…": "Deleting…",
+      "删除回复": "Delete reply",
+      "已连接为 @": "Connected as @",
+      "令牌已保存，但连接失败：请确认它有 repo / issue 权限": "Token saved, but connection failed: check that it has repo / issue access",
+      "已选择 ": "Selected ",
+      "，正在打开…": " — opening…",
+      "已连接 ": "Connected as ",
+      "连接": "Connect",
+      "收起": "Collapse",
+      " 令牌": " token",
+      "粘贴 Gitee 私人令牌": "Paste Gitee personal token",
+      "粘贴 GitHub token": "Paste GitHub token",
+      "已配置": "Configured",
+      "打开中": "Opening",
+      "首次设置": "First-time setup",
+      "接力": "Relay",
+      "把仓库讨论搬进右侧栏": "Bring repo discussions into the sidebar",
+      "读 issue、回评论、让 Agent 帮你起草回复——不用离开 DSH。": "Read issues, reply, and let your Agent help draft responses — without leaving DSH.",
+      "直接打开收件箱": "Open Inbox",
+      "账号": "Accounts",
+      "要聊哪个仓库": "Which repository to open",
+      "拉不到仓库列表：": "Could not load repository list: ",
+      "这个账号下还没有仓库。": "No repositories on this account yet.",
+      "仓库": "Repository",
+      "owner/name（Gitee 写 gitee:owner/name）": "owner/name (prefix Gitee as gitee:owner/name)",
+      "手动输入仓库": "Enter repository manually",
+      "暂时跳过，先看看": "Skip for now and look around",
+      "未连接": "Not connected",
+      "还没有连接代码托管账号": "No code host account connected",
+      "连接 GitHub 或 Gitee 后，这个仓库的 issue 和频道就会出现在这里，Agent 也能读它们、帮你起草回复。": "Connect GitHub or Gitee and this repository’s issues and channels will appear here; your Agent can read them and draft replies.",
+      "连接账号": "Connect account",
+      "打开收件箱": "Open Inbox",
+      "聊天": "Chat",
+      "分支": "Branches",
+      "成员": "Members",
+      "收件箱": "Inbox",
+      "动态": "Activity",
+      "设置": "Settings",
+      "发送评论": "Send comment",
+      "回复评论": "Reply to comment",
+      "开始编辑": "Start edit",
+      "保存编辑": "Save edit",
+      "删除评论": "Delete comment",
+      "唤醒成功": "Wake succeeded",
+      "唤醒失败": "Wake failed",
+      "@我的 Agent": "@My Agent",
+      "@提及成员": "@Mention member",
+      "工具栏 @": "Toolbar @",
+      "回复消息": "Reply to message",
+      "打开频道": "Open channel",
+      "打开线程": "Open thread",
+      "订阅频道": "Subscribe channel",
+      "搜索": "Search",
+      "切换仓库": "Switch repository",
+      "写入记忆": "Write memory",
+      "恢复记忆": "Restore memory",
+      "新建跟进": "New follow-up",
+      "跟进行动": "Follow-up action",
+      "收件箱打开线程": "Inbox · open thread",
+      "打开接力": "Open Relay",
+      "查看聊天": "View chat",
+      "查看分支": "View branches",
+      "查看成员": "View members",
+      "查看收件箱": "View Inbox",
+      "查看记忆": "View memory",
+      "查看动态": "View activity",
+      "查看设置": "View settings",
+      " 已连接 @": " connected as @",
+      "令牌已保存，但连接失败；请检查权限": "Token saved, but connection failed; check permissions",
+      "已添加默认仓库": "Default repository added",
+      "已连接 @": "Connected as @",
+      "更换令牌": "Change token",
+      "令牌": "Token",
+      "保存令牌": "Save token",
+      "还没有默认仓库": "No default repositories",
+      "添加默认仓库": "Add default repository",
+      "添加仓库": "Add repository",
+      "使用统计": "Usage",
+      "总点击 ": "",
+      " 次": "",
+      "还没有使用统计。": "No usage data yet.",
+      "通知": "Notifications",
+      "工具": "Tools",
+      "← 聊天": "← Chat",
+      "已发送，但没能唤醒 Agent：": "Sent, but could not wake the Agent: ",
+      "没有活跃的 Session": "No active Session",
+      "已发送，已唤醒 Agent 处理": "Sent — Agent woken to handle it",
+      "已交给当前 Session 的 Agent": "Handed to this Session’s Agent",
+      "失败：": "Failed: ",
+      "正在连接…": "Connecting…",
+      "仓库格式应为 owner/name": "Repository should be owner/name",
+      "隐藏已归档": "Hide archived",
+      "隐藏已关闭": "Hide closed",
+      "项目": "Projects",
+      "＋ 添加项目": "＋ Add project",
+      "添加项目": "Add project",
+      "发送失败：": "Send failed: ",
+      "加载分支…": "Loading branches…",
+      "无法读取分支：": "Could not load branches: ",
+      "未选择仓库": "No repository selected",
+      "仓库分支": "Branches",
+      "这个仓库没有分支。": "No branches in this repository.",
+      "在网页打开": "Open in browser",
+      "提及": "Mention",
+      "提及团队": "Team mention",
+      "请求 review": "Review requested",
+      "指派": "Assigned",
+      "定时提醒": "Reminder",
+      "等待 PR 合并": "Wait for PR merge",
+      "定时问进度": "Scheduled check-in",
+      "预先答复": "Pre-answer",
+      "共享决定": "Shared decision",
+      "认领任务": "Claim task",
+      "请求交接": "Request handoff",
+      "请选择将来的时间。": "Choose a future time.",
+      "跟进方式": "Follow-up type",
+      "私人标题": "Private title",
+      "GitHub 仓库": "Repository",
+      "PR 编号": "PR number",
+      "原帖编号": "Thread number",
+      "关注路径（可选）": "Watch paths (optional)",
+      "对方的 GitHub 账号": "Their GitHub username",
+      "提醒时间": "Remind at",
+      "询问时间": "Ask at",
+      "答复授权截止时间": "Share valid until",
+      "公开评论内容": "Public comment",
+      "保存跟进": "Save follow-up",
+      "预览评论": "Preview comment",
+      "未获桌面通知权限。": "Desktop notification permission was not granted.",
+      "无法保存本机通知设置。": "Could not save local notification settings.",
+      "桌面通知": "Desktop notifications",
+      "当前窗口不支持桌面通知。": "This window does not support desktop notifications.",
+      "免打扰": "Quiet hours",
+      "开始": "Start",
+      "结束": "End",
+      "个人": "Personal",
+      "到时间了": "Due",
+      "PR 已合并": "PR merged",
+      "PR 已关闭，未合并": "PR closed without merging",
+      "已关闭，未发送": "Closed, not sent",
+      " 已答复": " answered",
+      "已回复 @": "Replied to @",
+      "24 小时内未收到关联答复": "No linked reply within 24h",
+      "已过期，未发送": "Expired, not sent",
+      "账号已切换，已停止": "Account changed — stopped",
+      "暂时无法读取，稍后重试": "Unavailable — retrying later",
+      "决定已发布": "Decision published",
+      "已发布认领声明": "Claim published",
+      "已请求 @": "Requested @",
+      " 接手": " to take over",
+      "发送结果不明，请检查原帖": "Send result unknown — check the original post",
+      "待确认": "Needs approval",
+      "正在发送": "Sending",
+      "等 @": "Waiting for @",
+      " 回复": " to reply",
+      "已批准，待发送": "Approved, pending send",
+      "待提醒": "Reminder pending",
+      "等待合并": "Waiting for merge",
+      "已安排询问": "Check-in scheduled",
+      "等待询问": "Waiting to ask",
+      " 再提醒": " snooze",
+      " 已询问": " asked",
+      " 前有效": " valid until",
+      "关注：": "Watching: ",
+      "未能核对文件变更": "Could not check file changes",
+      "\\n仅显示前 20 条": "\nShowing first 20",
+      "未改动关注路径": "Watched paths unchanged",
+      " 评论，所有能看此帖的人可见。": " — visible to everyone who can see this thread.",
+      "仅答复 @": "Answers @",
+      " 的一次进度询问。": "’s one-time check-in only.",
+      "批准后即发送。": "Sends immediately after approval.",
+      "{n} 条跟进待处理": "{n} follow-ups need attention",
+      "允许一次": "Allow once",
+      "1 小时后": "In 1 hour",
+      "完成": "Done",
+      "停止跟进": "Stop follow-up",
+      "查看原帖": "View thread",
+      " 条待处理": " pending",
+      "通知设置": "Notification settings",
+      "我的跟进 · ": "Follow-ups · ",
+      "待处理": "Pending",
+      "没有待处理的通知。": "No pending notifications.",
+      "放行给 Agent：送进对话处理，并跳到这条线程": "Approve for Agent: deliver to the conversation and open this thread",
+      "放行中…": "Approving…",
+      "放行": "Approve",
+      "在右侧栏打开接力（对话与输入框保持可见）": "Open Relay in the right sidebar (chat and composer stay visible)",
+      "把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看；收件箱、成员、分支、记忆与 Agent 动态在同一面板内切换": "View GitHub / Gitee issues and PRs as chat channels beside the conversation; Inbox, Members, Branches, Memory and Agent Activity are in the same panel.",
+      "Issue / PR": "Issues & PRs",
+      "语言": "Language",
+      "跟随系统": "System",
+      "跟随系统时使用浏览器语言（{lang}）": "Use the browser language while on System ({lang})",
+      "系统语言：": "System language: ",
+      "中文": "中文",
+      "English": "English"
+}
+    const RULES = [
+      [/^(\d+)\s*分钟前$/, '$1 min ago'],
+      [/^(\d+)\s*小时前$/, '$1 hr ago'],
+      [/^(\d+) 条回复$/, (m) => m[1] === '1' ? '1 reply' : m[1] + ' replies'],
+      [/^(\d+) 条消息$/, '$1 messages'],
+      [/^(\d+) 条$/, '$1 messages'],
+      [/^频道 · (\d+)$/, 'Channels · $1'],
+      [/^Issue \/ PR · (\d+)$/, 'Issues & PRs · $1'],
+      [/^已归档 · (\d+)$/, 'Archived · $1'],
+      [/^已关闭 · (\d+)$/, 'Closed · $1'],
+      [/^我的跟进 · (\d+)$/, 'Follow-ups · $1'],
+      [/^Agent 动态 · (\d+)$/, 'Agent Activity · $1'],
+      [/^收件箱 · (\d+)$/, 'Inbox · $1'],
+      [/^总点击 (\d+) 次$/, '$1 total clicks'],
+      [/^回复 (.+)$/, 'Reply to $1'],
+      [/^切换 (.+)$/, 'Switch $1'],
+      [/^已连接 @(.+)$/, 'Connected as @$1'],
+      [/^已连接为 @(.+)$/, 'Connected as @$1'],
+      [/^已选择 (.+)，正在打开…$/, 'Selected $1 — opening…'],
+      [/^发消息到 (.+)$/, 'Message $1'],
+      [/^@(.+) 已答复$/, '@$1 answered'],
+      [/^已回复 @(.+)$/, 'Replied to @$1'],
+      [/^已请求 @(.+) 接手$/, 'Requested @$1 to take over'],
+      [/^等 @(.+) 回复$/, 'Waiting for @$1 to reply'],
+      [/^回复了 (.+)$/, 'Replied to $1'],
+      [/^处理了 (.+)$/, 'Handled $1'],
+      [/^更新了记忆 · (.+)$/, 'Updated memory · $1'],
+      [/^以 @(.+) 评论，所有能看此帖的人可见。$/, 'Comment as @$1 — visible to everyone who can see this thread.'],
+      [/^仅答复 @(.+) 的一次进度询问。$/, 'Answers @$1’s one-time check-in only.'],
+      [/^(\d+)月(\d+)日 周(.)$/, '$1/$2'],
+      [/^(\d{4})年(\d+)月(\d+)日 周(.)$/, '$1-$2-$3'],
+    ]
+    function translateString(str) {
+      if (activeLang() !== 'en' || typeof str !== 'string' || !/[\u4e00-\u9fff]/.test(str)) return str
+      if (Object.prototype.hasOwnProperty.call(EN, str)) return EN[str]
+      for (const [re, rep] of RULES) {
+        const m = re.exec(str)
+        if (m) return typeof rep === 'function' ? rep(m) : str.replace(re, rep)
+      }
+      return str
+    }
+    function tr(zh, vars) {
+      let out = activeLang() === 'en' ? translateString(zh) : zh
+      if (vars) out = String(out).replace(/\{(\w+)\}/g, (_, k) => vars[k] == null ? '' : String(vars[k]))
+      return out
+    }
+    function translateChild(c) {
+      if (typeof c === 'string') return translateString(c)
+      if (Array.isArray(c)) return c.map(translateChild)
+      return c
+    }
+    function translateProps(props) {
+      if (!props || typeof props !== 'object' || Array.isArray(props)) return props
+      let out = null
+      for (const key of ['title', 'placeholder', 'aria-label', 'aria-description', 'alt', 'label']) {
+        const val = props[key]
+        if (typeof val === 'string') {
+          const tv = translateString(val)
+          if (tv !== val) { if (!out) out = { ...props }; out[key] = tv }
+        }
+      }
+      return out || props
+    }
+    const h = (type, props, ...children) => rawH(type, translateProps(props), ...children.map(translateChild))
 
     /**
      * Which repository a Session-bound chat panel should show, as a pure
@@ -918,6 +1357,9 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 .rl-settings-header { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; }
 .rl-settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 54px; display: flex; flex-direction: column; gap: 18px; }
 .rl-settings-section { display: flex; flex-direction: column; gap: 8px; }
+.rl-lang-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rl-lang-btn.is-active { background: var(--rl-accent); color: #fff; }
+.rl-lang-btn.is-active:hover:not(:disabled) { background: var(--rl-accent-hover); }
 .rl-settings-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rl-setting-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--rl-rule); border-radius: 10px; background: var(--rl-panel); }
 .rl-setting-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1243,8 +1685,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-thread-menu { min-width: 224px; }
 .rl-menu-item-rich { flex-wrap: wrap; row-gap: 1px; align-items: flex-start; }
 .rl-menu-item-rich > svg { margin-top: 1px; }
-.rl-menu-item-sub { flex: 0 0 100%; padding-left: 23px; color: var(--rl-muted); font-size: 10.5px; font-weight: 500; line-height: 1.4; }
-.rl-menu-item-rich:hover .rl-menu-item-sub { color: var(--rl-muted); }
 .rl-menu-item:hover svg { color: inherit; }
 .rl-menu-item-danger { color: var(--rl-danger); }
 .rl-menu-item-danger svg { color: var(--rl-danger); }
@@ -1609,6 +2049,33 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-project-add-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 .rl-project-manual { margin: 6px 6px 2px; }
 .rl-project-manual .rl-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: 11px; }
+
+/* =====================================================================
+   Layout pass (impeccable): one gutter, one measure, one sidebar rhythm.
+   - The reading column stops at 760px however wide the pane gets; the
+     composer shares the same measure, so all left edges line up.
+   - Every sidebar row starts at the same x: 8px pane padding + 10px row padding.
+   - Narrow panes keep the 12px gutter (the container query below).
+   ===================================================================== */
+.rl-root { --rl-gutter: 22px; --rl-measure: 760px; }
+.rl-thread-head, .rl-scroll { width: 100%; max-width: calc(var(--rl-measure) + var(--rl-gutter) * 2); margin-inline: auto; }
+.rl-thread-head { padding-left: var(--rl-gutter); padding-right: var(--rl-gutter); }
+.rl-scroll { padding-left: var(--rl-gutter); padding-right: var(--rl-gutter); }
+/* padding, not max-width: the composer's top border still spans the whole pane */
+.rl-composer { padding-left: max(var(--rl-gutter), calc((100% - var(--rl-measure)) / 2)); padding-right: max(var(--rl-gutter), calc((100% - var(--rl-measure)) / 2)); }
+/* sidebar rhythm: every row starts at 8 + 10 = 18px */
+.rl-sidebar-brand { padding: 6px 10px 10px; }
+.rl-sidebar .rl-inbox-entry { width: 100%; margin: 0 0 8px; padding: 9px 10px; }
+.rl-section-head { padding: 8px 10px 4px; }
+.rl-projects-head { padding: 8px 10px 4px; }
+.rl-project-add-btn { margin: 6px 0 0; padding: 5px 10px; }
+/* title scale: one channel title size, one topic size, one body size */
+.rl-thread-title, .rl-thread-head.is-channel .rl-thread-title { font-size: 17px; line-height: 1.25; letter-spacing: -0.012em; }
+.rl-topic { font-size: 12.5px; line-height: 1.5; }
+.rl-msg .rl-body-text { font-size: 13.5px; line-height: 1.6; }
+@container ghc (max-width: 560px) {
+  .rl-root { --rl-gutter: 12px; }
+}
 `
 
     const S = {
@@ -1879,7 +2346,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }
       const removeComment = (c) => {
         if (!repo || busyId) return
-        const ok = typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm('删除这条评论？') : true
+        const ok = typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm(tr('删除这条评论？')) : true
         if (!ok) return
         setBusyId('del:' + c.id)
         api('/comment/delete', { method: 'POST', body: { repo, id: c.id } })
@@ -2139,29 +2606,26 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               channelMenuOpen ? h('div', { className: 'rl-menu rl-thread-menu', role: 'menu' },
                 channelActions ? [
                   h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } },
-                    h(EditIcon, { size: 15 }), '编辑频道', h('span', { className: 'rl-menu-item-sub' }, '修改名称和话题')),
+                    h(EditIcon, { size: 15 }), '编辑频道'),
                   h('button', {
                     key: 'pin',
                     type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
                     className: 'rl-menu-item rl-menu-item-rich' + (channelActions.pinned ? ' is-checked' : ''),
                     onClick: () => { setChannelMenuOpen(false); channelActions.onTogglePin() },
                   }, h(PinIcon, { size: 15 }), '置顶',
-                    h('span', { className: 'rl-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : ''),
-                    h('span', { className: 'rl-menu-item-sub' }, channelActions.pinned ? '已置顶 · 仅自己可见' : '显示在列表顶部 · 仅自己可见')),
+                    h('span', { className: 'rl-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : '')),
                 ] : null,
                 channelActions && issueActions && issueActions.canClose ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 issueActions && issueActions.canClose ? h('button', {
                   type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
                   onClick: () => { setChannelMenuOpen(false); issueActions.onToggle() },
                 }, issueActions.closed ? h(ReopenIcon, { size: 15 }) : h(CloseIcon, { size: 15 }),
-                  issueActions.closed ? '重新打开' : (issueActions.isPull ? '关闭 PR' : '关闭 Issue'),
-                  h('span', { className: 'rl-menu-item-sub' }, issueActions.closed ? '对所有人可见' : '对所有人可见 · 可重新打开')) : null,
+                  issueActions.closed ? '重新打开' : (issueActions.isPull ? '关闭 PR' : '关闭 Issue')) : null,
                 (channelActions || (issueActions && issueActions.canClose)) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 (channelActions || issueActions) ? h('button', {
                   type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
                   onClick: () => { setChannelMenuOpen(false); (channelActions || issueActions).onArchive() },
-                }, h(ArchiveIcon, { size: 15 }), (channelActions || issueActions).archived ? '取消归档' : '归档',
-                  h('span', { className: 'rl-menu-item-sub' }, (channelActions || issueActions).archived ? '恢复显示在列表中' : '仅自己可见 · 可在已归档中找回')) : null,
+                }, h(ArchiveIcon, { size: 15 }), (channelActions || issueActions).archived ? '取消归档' : '归档') : null,
               ) : null,
             ) : null,
           ),
@@ -2910,7 +3374,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       const remove = (e) => {
         if (!e || busyId) return
-        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('删除这条 Agent 回复？')) return
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tr('删除这条 Agent 回复？'))) return
         setBusyId(e.id)
         const p = Promise.resolve(e.commentId == null ? null : api('/comment/delete', { method: 'POST', body: { repo: e.repo, id: e.commentId } }))
         p.then(() => api('/agent-activity/forget', { method: 'POST', body: { id: e.id } }))
@@ -3223,13 +3687,28 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           error ? h('div', { className: 'rl-form-error', role: 'alert' }, error) : null,
           note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
           h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-wizard-section-title' }, '语言'),
+            h('div', { className: 'rl-lang-opts', role: 'group', 'aria-label': '语言' },
+              [['system', '跟随系统'], ['zh', '中文'], ['en', 'English']].map(([id, label]) => h('button', {
+                key: id, type: 'button',
+                className: 'rl-btn rl-btn-mini rl-lang-btn' + (((props && props.langPref) || readLangPref()) === id ? ' is-active' : ''),
+                'aria-pressed': (((props && props.langPref) || readLangPref()) === id) ? 'true' : 'false',
+                onClick: () => {
+                  track('settings.language')
+                  if (props && typeof props.onLangChange === 'function') props.onLangChange(id)
+                  else setLangPref(id)
+                },
+              }, label)),
+            ),
+            h('div', { className: 'rl-wizard-hint' }, '跟随系统时使用浏览器语言（' + (((props && props.lang) || activeLang()) === 'en' ? 'English' : '中文') + '）'),
+          ),
+          h('section', { className: 'rl-settings-section' },
             h('h3', { className: 'rl-wizard-section-title' }, '账号'),
             providerRow('github', 'GitHub'),
             providerRow('gitee', 'Gitee'),
             tab ? h('div', { className: 'rl-token-form' },
               h('input', { type: 'password', className: 'rl-input', 'aria-label': '令牌', placeholder: tab === 'gitee' ? '粘贴 Gitee 私人令牌' : '粘贴 GitHub token', value: token, onChange: (e) => setToken(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && token.trim()) saveToken(tab) } }),
               h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: () => saveToken(tab) }, busy ? '保存中…' : '保存令牌'),
-              h('div', { className: 'rl-wizard-hint' }, tab === 'gitee' ? '在 Gitee → 设置 → 私人令牌 生成，勾选 projects / issues 权限。' : 'GitHub → Settings → Developer settings → Personal access tokens；本机已 gh auth login 的话无需填写。'),
             ) : null,
             h('div', { className: 'rl-settings-repos' }, repoList.length ? repoList.map((r) => h('span', { key: r, className: 'rl-settings-repo' }, r)) : h('span', { className: 'rl-wizard-hint' }, '还没有默认仓库')),
             h('div', { className: 'rl-settings-add-repo' },
@@ -3238,7 +3717,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ),
           ),
           h('section', { className: 'rl-settings-section' },
-            h('div', { className: 'rl-settings-section-head' }, h('h3', { className: 'rl-wizard-section-title' }, '使用统计'), h('span', { className: 'rl-wizard-hint' }, '仅本机 · 动作名 + 次数')),
+            h('div', { className: 'rl-settings-section-head' }, h('h3', { className: 'rl-wizard-section-title' }, '使用统计')),
             usage && usage.total ? h('div', { className: 'rl-usage-list' },
               h('div', { className: 'rl-usage-total' }, '总点击 ' + usage.total + ' 次'),
               actions.map((a) => h('div', { key: a.action, className: 'rl-usage-row' },
@@ -3276,6 +3755,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       useEffect(() => { try { localStorage.setItem(RELAY_VIEW_STORAGE, view) } catch { /* private mode */ } }, [view])
       // Other parts of the plugin (alerts, inbox jumps) ask for a view through the store.
       useEffect(() => viewRequestStore.subscribe((v) => { if (RELAY_VIEWS[v]) setView(v) }), [])
+      const [lang, setLang] = useState(activeLang())
+      useEffect(() => subscribeLang(() => setLang(activeLang())), [])
       const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
       return h('div', { className: 'rl-root rl-shell' },
         // No header in the chat view: the brand lives in the sidebar's own
@@ -3293,7 +3774,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               : view === 'members' ? h(MembersPanel, {})
                 : view === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
                   : view === 'memory' ? h(MemoryPanel, {})
-                    : view === 'settings' ? h(SettingsPanel, { onOpenView: go })
+                    : view === 'settings' ? h(SettingsPanel, { onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
                       : h(AgentActivityPanel, {}),
         ),
         h('button', {
@@ -4223,7 +4704,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           const seen = JSON.parse(localStorage.getItem(alertSeenKey) || '[]')
           const keys = alertKeys(followups, alertPrefs(), new Date().toTimeString().slice(0, 5), seen)
           if (!keys.length) return
-          const alert = new Notification('接力', { body: `${keys.length} 条跟进待处理`, tag: 'relay-followup' })
+          const alert = new Notification(tr('接力'), { body: tr('{n} 条跟进待处理', { n: keys.length }), tag: 'relay-followup' })
           alert.onclick = () => { window.focus(); open(); alert.close() }
           const ids = new Set(followups.map(r => r.id))
           for (const key of keys) ids.delete(key.split(':')[0])
@@ -4353,7 +4834,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           track('inbox.accept')
           setTick((v) => v + 1)
           openThread(e)
-        } catch (err) { setActionError(String((err && err.message) || err)) } finally { setAccepting(0) }
+        } catch (err) {
+          setActionError(String((err && err.message) || err))
+          // A failed delivery is re-parked by the server under a NEW seq;
+          // refresh so a retry sends the current one instead of a stale 404.
+          setTick((v) => v + 1)
+        } finally { setAccepting(0) }
       }
       useEffect(() => {
         const timer = setInterval(() => setTick(v => v + 1), 12000)
@@ -4453,6 +4939,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
     /** Compact button shown in the Session title row; opens the right-sidebar tab. */
     function HeaderOpenButton(props) {
+      const [, bump] = useState(0)
+      useEffect(() => subscribeLang(() => bump((v) => v + 1)), [])
       return h('button', {
         type: 'button',
         className: 'rl-header-action',
@@ -4529,12 +5017,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: TAB_ID,
           kind: TAB_KIND,
-          title: () => '接力',
+          title: () => tr('接力'),
           guide: [{
             id: TAB_KIND,
             order: 50,
-            title: () => '接力',
-            description: () => '把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看；收件箱、成员、分支、记忆与 Agent 动态在同一面板内切换',
+            title: () => tr('接力'),
+            description: () => tr('把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看；收件箱、成员、分支、记忆与 Agent 动态在同一面板内切换'),
           }],
         }))
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
@@ -4545,7 +5033,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           name: 'conversation.session.header.actions',
           id: 'relay-open',
           order: 50,
-          label: '接力',
+          label: tr('接力'),
           inject: () => ({ open: () => { track('tab.relay'); ctx.sidebarRight.openTab(TAB_KIND) } }),
         }, HeaderOpenButton)))
       },
