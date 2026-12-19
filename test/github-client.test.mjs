@@ -181,6 +181,20 @@ await t('listOpenPulls returns number, title, head branch and url', async () => 
   assert.match(calls[0].url, /\/repos\/acme\/pair-mesh\/pulls\?state=open&per_page=50/)
 })
 
+await t('listThreads passes a labels filter; createIssue can send labels', async () => {
+  const { client, calls } = makeClient((url, init) => {
+    if (init.method === 'POST') return new Response(JSON.stringify({
+      number: 21, title: '#产品', state: 'open', user: { login: 'me' }, comments: 0,
+      created_at: 't', updated_at: 't', html_url: 'u', body: 'topic',
+    }), { status: 201 })
+    return json([issue()])
+  })
+  await client.listThreads('acme/chat', { labels: 'channel' })
+  assert.match(calls[0].url, /labels=channel/)
+  await client.createIssue('acme/chat', '#产品', 'topic', ['channel'])
+  assert.deepEqual(JSON.parse(calls[1].init.body).labels, ['channel'])
+})
+
 await t('non-OK responses throw GitHubError with status and message', async () => {
   const { client } = makeClient(() => json({ message: 'Not Found' }, { status: 404 }))
   await assert.rejects(() => client.getThread('acme/pair-mesh', 999), (e) => {

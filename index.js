@@ -40,8 +40,12 @@ export const Config = Schema.object({
   repos: Schema.array(Schema.string()).default([]),
   /** How often the Host polls GitHub notifications, in seconds. */
   pollSeconds: Schema.number().default(15),
-  /** How often the Host polls the thread the panel is looking at (SSE push), in seconds. */
-  watchSeconds: Schema.number().default(4),
+  /** How often the Host polls the thread the panel is looking at (SSE push), in seconds. Unchanged polls are ETag 304s. */
+  watchSeconds: Schema.number().default(2),
+  /** Dedicated chat repo for Slack-like channels (issues carrying channelLabel). Empty disables channels. */
+  chatRepo: Schema.string().default(''),
+  /** Label that marks a channel issue in chatRepo. */
+  channelLabel: Schema.string().default('channel'),
   /**
    * What happens to a new mention/review request/assignment. `inbox` (default)
    * parks it until a human runs /gh-accept; `steer` delivers straight into the
@@ -376,6 +380,7 @@ export function apply(ctx, config) {
       deliverEvent,
       getProject: resolveProject,
       watchHub,
+      getChatConfig: () => ({ chatRepo: String(config.chatRepo ?? '').trim(), channelLabel: String(config.channelLabel ?? 'channel').trim() || 'channel' }),
     })
     ctx.inject(['webServer'], (scope) => {
       scope.effect(() => scope.webServer.register({

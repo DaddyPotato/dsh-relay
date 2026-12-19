@@ -4,3 +4,5 @@
       config:
         repos:
           - octocat/hello-world
+        chatRepo: octocat/team-chat
+        channelLabel: channel

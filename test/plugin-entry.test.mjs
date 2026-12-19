@@ -8,6 +8,7 @@
 //   - dedupe on a second poll
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -35,7 +36,7 @@ const commentsFor12 = [{
 }]
 
 async function startMockGitHub() {
-  const state = { posts: [], issues: [], comments: [...commentsFor12], notifications: [{
+  const state = { posts: [], issues: [], createdChannels: [], comments: [...commentsFor12], notifications: [{
     id: 'n-1', reason: 'mention', updated_at: '2026-12-19T10:00:00Z',
     subject: { title: '后端通讯协议', url: 'https://api.github.com/repos/acme/pair-mesh/issues/12', type: 'Issue' },
     repository: { full_name: 'acme/pair-mesh' },
@@ -43,13 +44,41 @@ async function startMockGitHub() {
 
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x')
-    const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
+    const send = (code, obj) => {
+      const body = JSON.stringify(obj)
+      if (req.method === 'GET' && code === 200) {
+        // ETag support so WatchHub's conditional GETs can 304 like GitHub.
+        const etag = '"' + crypto.createHash('sha1').update(body).digest('hex') + '"'
+        if (req.headers['if-none-match'] === etag) { res.writeHead(304, { etag }); res.end(); return }
+        res.writeHead(code, { 'content-type': 'application/json', etag }); res.end(body); return
+      }
+      res.writeHead(code, { 'content-type': 'application/json' }); res.end(body)
+    }
     state.auth.push(req.headers.authorization)
     const p = u.pathname
 
     if (req.method === 'GET' && p === '/user') return send(200, { login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
+    if (req.method === 'GET' && p === '/repos/acme/chat/issues') return send(200, [{
+      number: 11, title: '#后端', state: 'open', user: { login: 'xiaoli' }, comments: 2,
+      created_at: '2026-12-18T10:00:00Z', updated_at: '2026-12-19T10:00:00Z',
+      html_url: 'https://github.com/acme/chat/issues/11', body: '后端话题', labels: [{ name: 'channel' }],
+    }])
+    if (req.method === 'POST' && p === '/repos/acme/chat/issues') {
+      let raw = ''
+      req.on('data', (c) => { raw += c })
+      req.on('end', () => {
+        const parsed = JSON.parse(raw || '{}')
+        state.createdChannels.push(parsed)
+        send(201, {
+          number: 21, title: parsed.title, state: 'open', user: { login: 'tester' }, comments: 0,
+          created_at: '2026-12-19T12:00:00Z', updated_at: '2026-12-19T12:00:00Z',
+          html_url: 'https://github.com/acme/chat/issues/21', body: parsed.body || '', labels: [{ name: 'channel' }],
+        })
+      })
+      return
+    }
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/pulls') return send(200, [
       { number: 5, title: 'feature PR', html_url: 'https://github.com/acme/pair-mesh/pull/5', head: { ref: 'feature/x' } },
     ])
@@ -68,7 +97,7 @@ async function startMockGitHub() {
       return
     }
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12') return send(200, threadIssue)
-    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, state.comments)
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, [...state.comments].reverse())
     if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues') {
       let raw = ''
       req.on('data', (c) => { raw += c })
@@ -148,7 +177,9 @@ await t('module metadata + Config defaults', () => {
   assert.equal(c.apiBase, 'https://api.github.com')
   assert.equal(c.token, '')
   assert.equal(c.httpApi, true)
-  assert.equal(c.watchSeconds, 4)
+  assert.equal(c.watchSeconds, 2)
+  assert.equal(c.chatRepo, '')
+  assert.equal(c.channelLabel, 'channel')
 })
 
 const mock = await startMockGitHub()
@@ -156,6 +187,7 @@ const world = makeCtx()
 apply(world.ctx, {
   repos: ['acme/pair-mesh'], pollSeconds: 3600, watchSeconds: 0.05, inbound: 'inbox',
   apiBase: mock.url, token: 'test-token', httpApi: true,
+  chatRepo: 'acme/chat', channelLabel: 'channel',
 })
 const gc = world.ctx.githubChat
 
@@ -355,6 +387,30 @@ await t('second poll emits nothing (dedupe by notification id + updated_at)', as
   const r = await gc.state.watcher.pollOnce()
   assert.equal(r.emitted, 0)
   assert.equal(gc.inbox.size, 0)
+})
+
+await t('GET /channels lists labeled channel issues; POST /channel creates one with the channel label', async () => {
+  const r = await getJson('/channels')
+  assert.equal(r.status, 200)
+  assert.equal(r.body.repo, 'acme/chat')
+  assert.equal(r.body.label, 'channel')
+  assert.equal(r.body.channels.length, 1)
+  assert.equal(r.body.channels[0].title, '#后端')
+  assert.equal(r.body.channels[0].topic, '后端话题')
+
+  const c = await getJson('/channel', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: '#产品', topic: '产品讨论' }),
+  })
+  assert.equal(c.status, 200)
+  assert.equal(c.body.issue.number, 21)
+  assert.equal(c.body.issue.title, '#产品')
+  assert.deepEqual(mock.state.createdChannels.at(-1).labels, ['channel'])
+  assert.equal(mock.state.createdChannels.at(-1).body, '产品讨论')
+
+  const me = await getJson('/me')
+  assert.equal(me.body.chatRepo, 'acme/chat')
+  assert.equal(me.body.channelLabel, 'channel')
 })
 
 await t('GET /events (SSE) pushes a thread event when the open thread changes', async () => {
