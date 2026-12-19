@@ -1377,6 +1377,7 @@ window.__ModuleLoader__.load({
                 onWake && channelActions ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
                 channelActions ? [
                   h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
+                  h('button', { key: 'archive', type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onArchive() } }, channelActions.archived ? '重新打开频道' : '归档频道'),
                   h('button', {
                     key: 'pin',
                     type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
@@ -2143,6 +2144,16 @@ window.__ModuleLoader__.load({
       // Let the branches / members tabs trigger the same action.
       useEffect(() => repoStore.onBack(backToProject), [backToProject])
 
+      const changeChannelState = (state) => {
+        if (!detail) return
+        api('/channel/update', { method: 'POST', body: { repo, number: detail.number, state } })
+          .then(() => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + detail.number))
+          .then((d) => setDetail(d))
+          .then(() => api('/channels?repo=' + encodeURIComponent(repo)))
+          .then((d) => setChannels(d.channels || []))
+          .catch((e) => setSendError(String((e && e.message) || e)))
+      }
+
       const changeIssueState = (state) => {
         if (!detail) return
         api('/issue/state', { method: 'POST', body: { repo, number: detail.number, state } })
@@ -2369,6 +2380,8 @@ window.__ModuleLoader__.load({
                       } : null,
                        channelActions: mode === 'channels' && detail ? {
                          onEdit: () => setEditingChannel(true),
+                         archived: detail.thread.state === 'closed' || detail.thread.state === 'rejected',
+                         onArchive: () => changeChannelState(detail.thread.state === 'open' ? 'closed' : 'open'),
                          pinned: pinned.includes(channelKey(detail.number)),
                          onTogglePin: () => togglePin(channelKey(detail.number)),
                          // Subscription lives on the channel (assignee); the
