@@ -51,6 +51,14 @@ export const Config = Schema.object({
   pollSeconds: Schema.number().default(15),
   /** How often the Host polls the thread the panel is looking at (SSE push), in seconds. Unchanged polls are ETag 304s. */
   watchSeconds: Schema.number().default(2),
+  /**
+   * How long the Host serves repeated reads (thread lists, channel lists,
+   * thread details) from memory before asking GitHub/Gitee again. Every
+   * upstream call costs ~0.8s; tab switches and the panel's periodic
+   * refetches reuse the same data, so a short TTL turns them into ~0ms.
+   * Writes and detected thread changes evict immediately. 0 disables.
+   */
+  cacheSeconds: Schema.number().default(30),
   /** Dedicated chat repo for Slack-like channels (issues carrying channelLabel). Empty disables channels. */
   chatRepo: Schema.string().default(''),
   /** Label that marks a channel issue in chatRepo. */
