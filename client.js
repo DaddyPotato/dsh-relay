@@ -1064,6 +1064,18 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Person outline with a "+" — invite someone in. */
+    function InviteIcon({ size = 15 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+      },
+        h('circle', { cx: 9, cy: 8, r: 3.5 }),
+        h('path', { d: 'M3 20a6 6 0 0 1 12 0' }),
+        h('path', { d: 'M18 9v6M15 12h6' }),
+      )
+    }
+
     function PinIcon({ size = 15 }) {
       return h('svg', {
         width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
@@ -1320,6 +1332,11 @@ window.__ModuleLoader__.load({
         return {
           channel: {
             onEdit: h.onEdit || (() => {}),
+            onInvite: h.onInvite || (() => {}),
+            inviteNote: h.inviteNote || '',
+            inviting: Boolean(h.inviting),
+            collaborators: Array.isArray(h.collaborators) ? h.collaborators : [],
+            members: Array.isArray(t.assignees) ? t.assignees : [],
             pinned: Boolean(h.pinned),
             onTogglePin: h.onTogglePin || (() => {}),
             subscribed: Boolean(h.subscribed),
@@ -2316,7 +2333,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-projects-head { padding: 8px 10px 4px; }
 /* Team group: the chat repo's channels, pinned above the project list. */
 .rl-team { display: flex; flex-direction: column; }
-.rl-team-head { padding-bottom: 0; }
 /* Unread inside the team group: bold name + small count, so a folded group still signals. */
 .rl-section-toggle.has-unread .rl-projects-title { font-weight: 800; color: var(--rl-ink); }
 .rl-team-unread { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; margin-left: 4px; border-radius: 999px; background: var(--rl-accent); color: var(--rl-on-accent, #fff); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -2419,7 +2435,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-team, .rl-projects { margin-top: 0; }
 .rl-team { gap: 0; }
 .rl-projects-head { padding: 4px 10px 4px; gap: 6px; min-height: 30px; }
-.rl-team-head { padding-bottom: 2px; }
+.rl-team-head { padding: 4px 10px 4px; gap: 6px; min-height: 30px; }
 .rl-team + .rl-projects { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rl-rule); }
 .rl-projects-title { font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; color: var(--rl-muted); }
 .rl-section-toggle { gap: 5px; }
@@ -2427,6 +2443,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-team.is-active .rl-section-toggle .rl-projects-title { color: var(--rl-accent); }
 .rl-team.is-active .rl-section-toggle .rl-project-caret { color: var(--rl-accent); }
 .rl-projects-head .rl-btn.rl-icon-btn { width: 22px; height: 22px; border-radius: 7px; color: var(--rl-muted); }
+.rl-projects-head > .rl-btn.rl-icon-btn { flex: 0 0 auto; }
 .rl-projects-head .rl-btn.rl-icon-btn:hover { color: var(--rl-accent); background: var(--rl-tint); }
 .rl-projects-head .rl-identity { max-width: 42%; padding: 1px 4px; border-radius: 0; background: transparent; font-size: 10.5px; font-weight: 500; color: var(--rl-muted); opacity: 0.85; }
 .rl-project-row { padding: 7px 10px; border-radius: 9px; gap: 6px; font-size: 12.5px; }
@@ -2666,6 +2683,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }, [menuId, pickerId])
       const [cardId, setCardId] = useState(null)
       const [channelMenuOpen, setChannelMenuOpen] = useState(false)
+      const [inviteOpen, setInviteOpen] = useState(false)
+      const [inviteDraft, setInviteDraft] = useState('')
       // Close the channel menu on outside click or Escape, like a native menu.
       useEffect(() => {
         if (!channelMenuOpen) return undefined
@@ -3019,6 +3038,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 channelActions ? [
                   h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } },
                     h(EditIcon, { size: 15 }), '编辑频道'),
+                  channelActions.onInvite ? h('button', {
+                    key: 'invite', type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
+                    onClick: () => { setChannelMenuOpen(false); setInviteOpen((v) => !v) },
+                  }, h(InviteIcon, { size: 15 }), '邀请成员') : null,
                   h('button', {
                     key: 'pin',
                     type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
@@ -3047,6 +3070,45 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ? (t.body ? h('div', { className: 'rl-topic', title: t.body }, t.body) : null)
             : h('div', { className: 'rl-meta' }, (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt)),
         ),
+        // Invite into this channel. Collaborators are one tap (they already
+        // can see the repo); anyone else needs a GitHub username, and the
+        // server sends the repo invitation in the same call. GitHub resolves
+        // logins only — there is no email invite on a personal repo.
+        channelActions && (inviteOpen || channelActions.inviteNote) ? h('div', { className: 'rl-invite', role: 'region', 'aria-label': '邀请成员' },
+          h('div', { className: 'rl-invite-row' },
+            h(InviteIcon, { size: 14 }),
+            channelActions.collaborators.filter((l) => l !== viewerLogin && !channelActions.members.includes(l)).length
+              ? h('div', { className: 'rl-invite-chips' },
+                  channelActions.collaborators
+                    .filter((l) => l !== viewerLogin && !channelActions.members.includes(l))
+                    .slice(0, 12)
+                    .map((l) => h('button', {
+                      key: l, type: 'button', className: 'rl-invite-chip', disabled: channelActions.inviting,
+                      title: '把 @' + l + ' 加进频道', onClick: () => channelActions.onInvite(l),
+                    }, '@' + l)),
+                )
+              : h('span', { className: 'rl-invite-hint' }, channelActions.members.length > 1 ? '频道里的协作者都在了。' : '还没有其他协作者，用 GitHub 用户名邀请：'),
+            h('span', { className: 'rl-grow' }),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => { setInviteOpen(false); setInviteDraft('') }, 'aria-label': '收起邀请' }, '收起'),
+          ),
+          h('form', {
+            className: 'rl-invite-form',
+            onSubmit: (e) => {
+              e.preventDefault()
+              const login = inviteDraft.trim().replace(/^@/, '')
+              if (!login) return
+              channelActions.onInvite(login)
+              setInviteDraft('')
+            },
+          },
+            h('input', {
+              className: 'rl-input rl-invite-input', value: inviteDraft, placeholder: 'GitHub 用户名', 'aria-label': 'GitHub 用户名',
+              disabled: channelActions.inviting, onChange: (e) => setInviteDraft(e.target.value),
+            }),
+            h('button', { type: 'submit', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: channelActions.inviting || !inviteDraft.trim() }, channelActions.inviting ? '邀请中…' : '邀请'),
+          ),
+          channelActions.inviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, channelActions.inviteNote) : null,
+        ) : null,
         repo && detail ? h(ThreadContextPanel, {
           repo, number: detail.number,
           isChannel: Boolean(channelActions),
@@ -4878,6 +4940,26 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           })
       }, [repo, myLoginEarly])
 
+      // Invite someone into a channel: one call does repo invitation (if they
+      // are not a collaborator yet) + channel membership. The note tells the
+      // human the one thing they cannot see from here: "waiting to accept".
+      const [inviteNote, setInviteNote] = useState('')
+      const [inviting, setInviting] = useState(false)
+      const inviteToChannel = useCallback(async (th, login) => {
+        if (!th || !login || inviting) return
+        setInviting(true); setInviteNote('')
+        try {
+          const r = await api('/channel/invite', { method: 'POST', body: { repo, number: th.number, login } })
+          track('channel.invite')
+          if (r && r.thread) setDetail((prev) => (prev && prev.number === th.number ? { ...prev, thread: { ...prev.thread, assignees: r.thread.assignees || [] } } : prev))
+          setInviteNote(r && r.repoInvite && r.repoInvite.pending
+            ? '已邀请 @' + login + '：TA 需要在 GitHub 上接受仓库邀请，然后装上 Relay 就能进这个频道'
+            : '已把 @' + login + ' 加进频道')
+        } catch (e) {
+          setInviteNote('邀请失败：' + String((e && e.message) || e))
+        } finally { setInviting(false) }
+      }, [repo, inviting])
+
       if (status.phase === 'loading') return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '正在连接…'))
 
       const connected = status.connected
@@ -4926,6 +5008,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       const teamList = teamRepo && teamRepo === repo ? channels : teamChannels
       const teamUnread = teamRepo ? teamUnreadCount(teamList || [], teamRepo, readMap) : 0
+      const teamProvider = teamRepo ? repoProvider(teamRepo, status.provider) : (status.provider || 'github')
+      const teamViewer = (status.viewers && status.viewers[teamProvider]) || (teamProvider === (status.provider || 'github') ? status.viewer : null)
+      const teamLogin = (teamViewer && teamViewer.login) || ''
+      const teamChannelRows = (teamList || []).map((c) => ({
+        ...c,
+        subscribed: !teamLogin || !Array.isArray(c.assignees) || c.assignees.includes(teamLogin),
+      }))
       const strip = repoStatus({ repo, repoSource, projectRepo, chatRepo: status.chatRepo })
       const hasMain = selected != null || newOpen || newChannelOpen || (editingChannel && !!detail)
       // Channels are issues too — keep them out of the Issue/PR section so the
@@ -4951,10 +5040,25 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const archivedThreadCount = thParts.archived.length
 
       // Group workspace options by provider; the current/project repo always included.
+      // The chatRepo/Team workspace lives in its own group; never list it a
+      // second time as a project just because it also appears in config.repos.
+      const repoRefKey = (r) => {
+        const raw = String(r || '').trim()
+        const m = /^(github|gitee):(.+)$/i.exec(raw)
+        return (m ? m[1].toLowerCase() : (status.provider || 'github')) + ':' + (m ? m[2] : raw).toLowerCase()
+      }
+      const teamKey = teamRepo ? repoRefKey(teamRepo) : ''
+      const isTeamRef = (r) => Boolean(teamKey) && repoRefKey(r) === teamKey
+      // When the chatRepo is itself the active project/default repo, keep its
+      // project row (channels + issues) and hide the separate Team group; in
+      // every other case Team is the single home for chatRepo and it must not
+      // also appear in the Projects list.
+      const keepTeamAsProject = Boolean(teamRepo) && repo === teamRepo && repoSource !== 'team'
+      const notTeamRepo = (r) => !isTeamRef(r) || keepTeamAsProject
       const workspaceList = []
-      if (repo) workspaceList.push(repo)
-      if (projectRepo && !workspaceList.includes(projectRepo)) workspaceList.push(projectRepo)
-      for (const r of repos) if (!workspaceList.includes(r)) workspaceList.push(r)
+      if (repo && notTeamRepo(repo)) workspaceList.push(repo)
+      if (projectRepo && notTeamRepo(projectRepo) && !workspaceList.includes(projectRepo)) workspaceList.push(projectRepo)
+      for (const r of repos) if (notTeamRepo(r) && !workspaceList.includes(r)) workspaceList.push(r)
       const workspaceGroups = { github: [], gitee: [] }
       for (const r of workspaceList) workspaceGroups[repoProvider(r, status.provider)].push(r)
       const repoBase = (r) => {
@@ -4968,8 +5072,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         const base = bare.split('/').pop() || bare
         return baseCounts[base.toLowerCase()] > 1 ? bare : base
       }
-      const localSuggestions = onlineLocalRepos.filter((item) => item && item.repo && !workspaceList.includes(item.repo))
-      const accountImportable = (accountRepos || []).filter((r) => r && r.ref && !r.configured)
+      const localSuggestions = onlineLocalRepos.filter((item) => item && item.repo && !isTeamRef(item.repo) && !workspaceList.includes(item.repo))
+      const accountImportable = (accountRepos || []).filter((r) => r && r.ref && !r.configured && !isTeamRef(r.ref))
       const pickerItems = [
         ...localSuggestions.map((item) => ({ ...item, ref: item.repo, provider: repoProvider(item.repo, status.provider), source: 'local' })),
         ...accountImportable.map((r) => ({ ...r, source: 'account' })),
@@ -5060,7 +5164,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               }, h(InboxIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '跟进'), h(InboxBadge)),
               // The team sits above projects: conversations that belong to no
               // project. It is the chat repo's channels, always visible.
-              teamRepo ? h('div', { className: 'rl-team' + (repoSource === 'team' ? ' is-active' : '') },
+              teamRepo && (repoSource === 'team' || repo !== teamRepo) ? h('div', { className: 'rl-team' + (repoSource === 'team' ? ' is-active' : '') },
                 h('div', { className: 'rl-projects-head rl-team-head' },
                   h('button', {
                     type: 'button', className: 'rl-section-toggle' + (teamUnread ? ' has-unread' : ''), 'aria-expanded': teamOpen ? 'true' : 'false',
@@ -5078,16 +5182,16 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 ),
                 // When the team repo is the active one its channels are already in `channels`.
                 teamOpen
-                  ? ((teamRepo === repo ? channels : teamChannels).length
+                  ? teamChannelRows.length
                     ? h(ChannelList, {
-                        channels: (teamRepo === repo ? channels : teamChannels).map((c) => ({ ...c, subscribed: c.subscribed !== false })),
+                        channels: teamChannelRows,
                         selected: teamRepo === repo && mode === 'channels' ? selected : null,
                         onSelect: (num) => openTeamChannel(num),
                         loading: false, error: '',
                         onPin: teamRepo === repo ? (c) => togglePin(channelKey(c.number)) : null,
                       })
                     : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null) },
-                        repoSource === 'team' ? '还没有团队频道' : '打开团队频道'))
+                        repoSource === 'team' ? '还没有团队频道' : '打开团队频道')
                   : null,
               ) : null,
               h('div', { className: 'rl-projects' },
@@ -5217,6 +5321,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                           : Boolean(me && (me.role === 'admin' || me.role === 'write'))
                         const a = threadActions(mode, th, {
                           onEdit: () => { track('channel.edit'); setEditingChannel(true) },
+                          onInvite: (login) => inviteToChannel(th, login),
+                          inviteNote, inviting,
+                          collaborators: members.map((m) => m.login).filter(Boolean),
                           pinned: pinned.includes(channelKey(th.number)),
                           onTogglePin: () => togglePin(channelKey(th.number)),
                           archived: archived.includes(channelKey(th.number)),
