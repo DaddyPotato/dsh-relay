@@ -1,6 +1,6 @@
 // ChatService unit tests with a stub GitHub client.
 import assert from 'node:assert/strict'
-import { ChatService, threadSummary, MAX_COMMENT_CHARS } from '../lib/chat-service.js'
+import { ChatService, threadSummary, MAX_COMMENT_CHARS, parseReplyMarker } from '../lib/chat-service.js'
 
 let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
@@ -249,6 +249,20 @@ await t('createChannel subscribes the creator', async () => {
 await t('threadSummary carries assignees', () => {
   assert.deepEqual(threadSummary({ ...thread, assignees: ['x'] }).assignees, ['x'])
   assert.deepEqual(threadSummary(thread).assignees, [])
+})
+
+await t('thread replies: postComment appends a hidden reply marker and getThread strips it', async () => {
+  const { github, calls } = makeStub()
+  const svc = new ChatService({ github, config: { chatRepo: 'acme/chat', repos: [] } })
+  const r = await svc.postComment({ repo: 'acme/chat', number: 12, body: 'reply', replyTo: 701 })
+  assert.equal(r.comment.replyTo, 701)
+  assert.equal(r.comment.body, 'reply')
+  assert.deepEqual(calls.at(-1), ['postComment', 'acme/chat', 12, 'reply\n\n<!-- dsh-reply-to:701 -->'])
+  github.listComments = async () => [{ id: 9, author: 'me', body: 'reply\n\n<!-- dsh-reply-to:701 -->', createdAt: 'c', url: 'u' }]
+  const th = await svc.getThread({ repo: 'acme/chat', number: 12 })
+  assert.equal(th.comments[0].replyTo, 701)
+  assert.equal(th.comments[0].body, 'reply')
+  assert.equal(parseReplyMarker({ body: 'plain' }).replyTo, undefined)
 })
 
 console.log(`chat service: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
