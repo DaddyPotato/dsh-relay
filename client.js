@@ -371,6 +371,14 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      "另有 {n} 个本地仓库未找到可访问的在线仓库": "{n} other local repositories have no accessible online match",
+      "当前工作区没有发现带 GitHub / Gitee remote 的本地 Git 仓库": "No local Git repositories with a GitHub / Gitee remote found in the current workspace.",
+      "本地发现了 Git 仓库，但没有可访问的在线仓库": "Local Git repositories found, but none matches an accessible online repository",
+      "没有发现带 GitHub / Gitee remote 的本地 Git 仓库": "No local Git repositories with a GitHub / Gitee remote found.",
+      "正在扫描当前工作区…": "Scanning the current workspace…",
+      "扫描中…": "Scanning…",
+      "重新扫描": "Rescan",
+      "本地 Git 仓库": "Local Git repositories",
       "空": "Empty",
       "添加": "Add",
       "唤醒注入上限 {n} 字，超出部分会截断": "Injected on wake: up to {n} chars; excess is truncated",
@@ -499,6 +507,22 @@ window.__ModuleLoader__.load({
      *
      * @returns {{ repo: string, source: '' | 'manual' | 'default' | 'project' }}
      */
+    /**
+     * Channel names are stored WITHOUT the hash: `#` is the channel symbol the
+     * UI adds, not part of the name. Users used to type "#后端" by hand and it
+     * was stored verbatim, so the hash travelled with the data. Strip it on
+     * input; `C#` and "#12" keep their hash because it is not a leading marker.
+     */
+    function channelName(input) {
+      return String(input ?? '').replace(/^\s*#+\s*/, '').trim()
+    }
+
+    /** Display form of a channel name: always exactly one leading `#`. */
+    function channelLabel(title) {
+      const name = channelName(title)
+      return name ? '#' + name : ''
+    }
+
     /** The relay shell now carries the brand + title; chat shows no second title bar. */
     function paneChrome({ connected, viewer } = {}) {
       return { showTitleBar: false, identity: connected && viewer ? String(viewer) : '' }
@@ -787,33 +811,49 @@ window.__ModuleLoader__.load({
     const REACTION_EMOJI = { '+1': '👍', '-1': '👎', laugh: '😄', hooray: '🎉', confused: '😕', heart: '❤️', rocket: '🚀', eyes: '👀' }
     const QUICK_REACTIONS = ['+1', 'heart', 'hooray', 'rocket', 'eyes']
 
+    /**
+     * Text we POST to wake the Agent. The robot mark is a GitHub-side routing
+     * signal (mentionRoute reads it); our own Markdown renderer consumes it
+     * and draws the Agent avatar chip instead of ever showing the emoji.
+     */
+    function agentMentionBody(login) {
+      return '@' + String(login || '').trim() + ' 🤖 '
+    }
+
     /** Parse inline Markdown to React nodes (safe: no innerHTML). */
     function renderInline(text, keyPrefix, mention) {
       const s = String(text ?? '')
       const out = []
-      const re = /(`[^`]+`)|(\[([^\]]+)\]\(([^)\s]+)\))|(\*\*[^*]+\*\*)|(__[^_]+__)|(~~[^~]+~~)|(\*[^*\n]+\*)|(_[^_\n]+_)|(@[A-Za-z0-9][A-Za-z0-9_.-]*)|(https?:\/\/[^\s<>()]+)/g
+      // Named groups keep the branches readable: an @mention optionally
+      // carries the Agent mark (🤖 | :robot: | /agent) after OR before it.
+      // The mark is a GitHub-side routing signal; here it is consumed and
+      // the renderer draws the Agent avatar chip instead of the emoji.
+      const re = /(?<code>`[^`]+`)|(?<link>\[(?<text>[^\]]+)\]\((?<href>[^)\s]+)\))|(?<strong>\*\*[^*]+\*\*)|(?<dunder>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\*[^*\n]+\*)|(?<und>_[^_\n]+_)|(?<mentionAgent>@[A-Za-z0-9][A-Za-z0-9_.-]*\s*(?:🤖|:robot:|\/agent\b))|(?<agentMention>(?:🤖|:robot:|\/agent\b)\s*@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<mention>@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<url>https?:\/\/[^\s<>()]+)/g
+      const AGENT_MARK = /\s*(?:🤖|:robot:|\/agent\b)\s*/g
+      const loginOf = (tok) => tok.replace(AGENT_MARK, '').replace(/^@/, '')
       let last = 0
       let m
       let i = 0
       while ((m = re.exec(s)) !== null) {
         if (m.index > last) out.push(s.slice(last, m.index))
+        const g = m.groups
         const tok = m[0]
-        if (m[1]) out.push(h('code', { key: keyPrefix + '-c' + i, className: 'rl-inline-code' }, tok.slice(1, -1)))
-        else if (m[2]) {
-          const href = SAFE_URL.test(m[4]) ? m[4] : null
+        if (g.code) out.push(h('code', { key: keyPrefix + '-c' + i, className: 'rl-inline-code' }, tok.slice(1, -1)))
+        else if (g.link) {
+          const href = SAFE_URL.test(g.href) ? g.href : null
           out.push(href
-            ? h('a', { key: keyPrefix + '-l' + i, className: 'rl-md-link', href, target: '_blank', rel: 'noreferrer' }, m[3])
-            : m[3])
-        } else if (m[5] || m[6]) out.push(h('strong', { key: keyPrefix + '-b' + i }, tok.slice(2, -2)))
-        else if (m[7]) out.push(h('del', { key: keyPrefix + '-s' + i }, tok.slice(2, -2)))
-        else if (m[8] || m[9]) out.push(h('em', { key: keyPrefix + '-i' + i }, tok.slice(1, -1)))
-        else if (m[10]) {
-          const login = tok.slice(1)
+            ? h('a', { key: keyPrefix + '-l' + i, className: 'rl-md-link', href, target: '_blank', rel: 'noreferrer' }, g.text)
+            : g.text)
+        } else if (g.strong || g.dunder) out.push(h('strong', { key: keyPrefix + '-b' + i }, tok.slice(2, -2)))
+        else if (g.del) out.push(h('del', { key: keyPrefix + '-s' + i }, tok.slice(2, -2)))
+        else if (g.em || g.und) out.push(h('em', { key: keyPrefix + '-i' + i }, tok.slice(1, -1)))
+        else if (g.mentionAgent || g.agentMention || g.mention) {
+          const login = g.mention ? g.mention.slice(1) : loginOf(tok)
+          const agent = Boolean(g.mentionAgent || g.agentMention)
           out.push(mention
-            ? h('span', { key: keyPrefix + '-m' + i, className: 'rl-mention-wrap' }, mention(login, keyPrefix + '-m' + i))
-            : h('span', { key: keyPrefix + '-m' + i, className: 'rl-mention' }, tok))
-        }
-        else if (m[11]) {
+            ? h('span', { key: keyPrefix + '-m' + i, className: 'rl-mention-wrap' }, mention(login, keyPrefix + '-m' + i, agent))
+            : h('span', { key: keyPrefix + '-m' + i, className: 'rl-mention' }, '@' + login))
+        } else if (g.url) {
           out.push(h('a', { key: keyPrefix + '-u' + i, className: 'rl-md-link', href: tok, target: '_blank', rel: 'noreferrer' }, tok))
         }
         last = m.index + tok.length
@@ -2079,6 +2119,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-project-children .rl-list { padding: 0; }
 .rl-project-children .rl-section + .rl-section { margin-top: 10px; }
 .rl-project-children .rl-item { padding: 7px 8px; }
+.rl-local-projects { display: flex; flex-direction: column; gap: 6px; margin: 6px 6px 4px; padding: 8px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-bg); }
+.rl-local-projects-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.rl-local-projects-title { font-size: 11px; font-weight: 700; color: var(--rl-muted); }
+.rl-local-rescan { appearance: none; border: 0; background: transparent; color: var(--rl-accent); font: inherit; font-size: 10.5px; font-weight: 600; padding: 2px 5px; border-radius: 6px; cursor: pointer; }
+.rl-local-rescan:hover:not(:disabled) { background: var(--rl-tint); }
+.rl-local-rescan:disabled { opacity: 0.5; cursor: default; }
+.rl-local-list { display: flex; flex-direction: column; gap: 3px; }
+.rl-local-repo { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: var(--rl-surface); color: var(--rl-ink); font: inherit; font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.rl-local-repo:hover { background: var(--rl-tint); color: var(--rl-accent); }
+.rl-local-repo:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-local-repo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-local-repo-add { flex: 0 0 auto; color: var(--rl-accent); font-weight: 700; }
+.rl-local-repo-status { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-rule-strong); }
+.rl-local-repo-status.is-online { background: #33b98a; }
 .rl-project-add-btn { appearance: none; display: inline-flex; align-items: center; gap: 4px; margin: 6px 6px 0; padding: 5px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--rl-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
 .rl-project-add-btn:hover { color: var(--rl-accent); background: var(--rl-tint); }
 .rl-project-add-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
@@ -2716,7 +2770,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             }, channelActions.subscribed ? '★' : '☆') : null,
             // A channel's name already reads "#lobby"; the issue number is
             // storage detail, so only issue/PR threads show "#12 · title".
-            h('span', { className: 'rl-grow' }, channelActions ? t.title : '#' + t.number + ' · ' + t.title),
+            h('span', { className: 'rl-grow' }, channelActions ? channelLabel(t.title) : '#' + t.number + ' · ' + t.title),
             // The panel only shows the conversation; open the full issue/PR
             // on the provider for diffs, checks and everything else.
             !channelActions && t.url ? h('a', {
@@ -2808,7 +2862,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           h('div', { className: 'rl-composer-box' },
             h('textarea', {
               ref: draftRef, rows: 1,
-              className: 'rl-textarea', value: draft, placeholder: '发消息到 ' + t.title, 'aria-label': '写评论',
+              className: 'rl-textarea', value: draft, placeholder: channelActions ? '发消息到 ' + channelLabel(t.title) : '发消息到 ' + t.title, 'aria-label': '写评论',
               onChange: (e) => setDraft(e.target.value),
               onKeyDown: (e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendNow() }
@@ -2932,7 +2986,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           h('div', { className: 'rl-item-title' },
             h('span', { className: 'rl-grow' },
               c.pinned ? h('span', { className: 'rl-badge', style: { marginRight: 6 } }, '置顶') : null,
-              c.title,
+              channelLabel(c.title),
               // A closed channel issue is the repo owner's doing, not this
               // viewer's archive; name it plainly and keep the two apart.
               c.state && c.state !== 'open' ? h('span', { className: 'rl-badge', style: { marginLeft: 6 } }, '已关闭') : null,
@@ -2972,10 +3026,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       const submit = async () => {
         if (busy) return
-        if (!title.trim()) { setErr('频道名不能为空'); return }
+        const name = channelName(title)
+        if (!name) { setErr('频道名不能为空'); return }
         setBusy(true); setErr('')
         try {
-          const r = await api('/channel', { method: 'POST', body: { repo, title, topic } })
+          const r = await api('/channel', { method: 'POST', body: { repo, title: name, topic } })
           if (onDone) onDone(r.issue)
         } catch (e) {
           setErr(String((e && e.message) || e))
@@ -2992,7 +3047,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ),
             h('div', { className: 'rl-form-body' },
               h('label', { className: 'rl-field' },
-                h('input', { className: 'rl-input rl-input-title', placeholder: '频道名', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
+                h('input', { className: 'rl-input rl-input-title', placeholder: '如：后端（不需要打 #）', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
               ),
               h('label', { className: 'rl-field' },
                 h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: 'Topic', 'aria-label': 'Topic', value: topic, onChange: (e) => setTopic(e.target.value) }),
@@ -3011,17 +3066,18 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     }
 
     function ChannelEditForm({ repo, detail, onDone, onCancel }) {
-      const [title, setTitle] = useState(detail.thread.title)
+      const [title, setTitle] = useState(channelName(detail.thread.title))
       const [topic, setTopic] = useState(detail.thread.body)
       const [busy, setBusy] = useState(false)
       const [err, setErr] = useState('')
 
       const submit = async () => {
         if (busy) return
-        if (!title.trim()) { setErr('频道名不能为空'); return }
+        const name = channelName(title)
+        if (!name) { setErr('频道名不能为空'); return }
         setBusy(true); setErr('')
         try {
-          const r = await api('/channel/update', { method: 'POST', body: { repo, number: detail.number, title, topic } })
+          const r = await api('/channel/update', { method: 'POST', body: { repo, number: detail.number, title: name, topic } })
           if (onDone) onDone(r.issue)
         } catch (e) {
           setErr(String((e && e.message) || e))
@@ -3038,7 +3094,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ),
             h('div', { className: 'rl-form-body' },
               h('label', { className: 'rl-field' },
-                h('input', { className: 'rl-input rl-input-title', placeholder: '频道名', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value) }),
+                h('input', { className: 'rl-input rl-input-title', placeholder: '如：后端（不需要打 #）', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value) }),
               ),
               h('label', { className: 'rl-field' },
                 h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: 'Topic', 'aria-label': 'Topic', value: topic, onChange: (e) => setTopic(e.target.value) }),
@@ -3227,7 +3283,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             h('h3', { className: 'rl-section-title' }, '频道参与者'),
             h('select', { className: 'rl-select', value: channelNumber, 'aria-label': '频道', onChange: (e) => setChannelNumber(e.target.value) },
               h('option', { value: '' }, '选择频道'),
-              channels.map((c) => h('option', { key: c.number, value: String(c.number) }, c.title)),
+              channels.map((c) => h('option', { key: c.number, value: String(c.number) }, channelLabel(c.title))),
             ),
             channelNumber && data && data.participants
               ? h('div', { className: 'rl-col' },
@@ -4000,6 +4056,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [repoDraft, setRepoDraft] = useState('')
       // True while the user is typing an owner/name outside config.repos.
       const [otherRepo, setOtherRepo] = useState(false)
+      const [localRepos, setLocalRepos] = useState(null)
+      const [localScanBusy, setLocalScanBusy] = useState(false)
+      const [localScanError, setLocalScanError] = useState('')
       // This Session's git remote as resolved by the Host ('' until known or none).
       const [projectRepo, setProjectRepo] = useState('')
 
@@ -4542,6 +4601,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         })
       }
       const repos = status.repos || []
+      const onlineLocalRepos = (localRepos || []).filter((item) => item && item.online === true)
+      const offlineLocalCount = localRepos ? Math.max(0, localRepos.length - onlineLocalRepos.length) : 0
       // Which provider this repo routes to, and who "I" am there. Needed by
       // the subscription view below, so declared before it (TDZ).
       const currentProvider = repoProvider(repo, status.provider)
@@ -4619,6 +4680,26 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(nr)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
         setThreadRepo(nr); setRepo(nr); setRepoSource('manual'); setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setNewOpen(false); setNewChannelOpen(false); setCollapsedProject('')
       }
+      const scanLocalProjects = () => {
+        const sid = props && props.sessionId
+        setLocalScanBusy(true); setLocalScanError('')
+        api('/local-projects' + (sid ? '?sessionId=' + encodeURIComponent(sid) : ''))
+          .then((d) => {
+            setLocalRepos((d && Array.isArray(d.repos)) ? d.repos : [])
+            setLocalScanError((d && d.error) || '')
+          })
+          .catch((e) => { setLocalRepos([]); setLocalScanError(String((e && e.message) || e)) })
+          .finally(() => setLocalScanBusy(false))
+      }
+      const addLocalRepo = (repoRef) => {
+        if (!repoRef) return
+        api('/setup/repo', { method: 'POST', body: { repo: repoRef } }).then((d) => {
+          const list = (d && Array.isArray(d.repos)) ? d.repos : []
+          setStatus((st) => ({ ...st, repos: list }))
+          setOtherRepo(false); setLocalRepos(null); setRepoDraft('')
+          switchRepo(repoRef)
+        }).catch((e) => setLocalScanError(String((e && e.message) || e)))
+      }
       const channelSection = h('section', { className: 'rl-section' },
         h('div', { className: 'rl-section-head' },
           h('h3', { className: 'rl-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
@@ -4671,16 +4752,44 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                     active && open ? h('div', { key: 'children:' + r, className: 'rl-project-children' }, channelSection, issueSection) : null,
                   ]
                 }),
-                h('button', { type: 'button', className: 'rl-project-add-btn', onClick: () => { setOtherRepo(true); setRepoDraft('') } }, '＋ 添加项目'),
-                otherRepo ? h('div', { className: 'rl-row rl-workspace-manual rl-project-manual' },
-                  h('input', {
-                    className: 'rl-input', placeholder: 'owner/name', 'aria-label': '添加项目', autoFocus: true,
-                    value: repoDraft, onChange: (e) => setRepoDraft(e.target.value),
-                    onKeyDown: (e) => { if (e.key === 'Enter') switchRepo(repoDraft.trim()); if (e.key === 'Escape') { setOtherRepo(false); setRepoDraft('') } },
-                  }),
-                  h('button', { type: 'button', className: 'rl-btn', onClick: () => switchRepo(repoDraft.trim()) }, '打开'),
-                  h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => { setOtherRepo(false); setRepoDraft('') } }, '取消'),
-                ) : null,
+                h('button', { type: 'button', className: 'rl-project-add-btn', onClick: () => { setOtherRepo(true); setRepoDraft(''); setLocalRepos(null); setLocalScanError(''); scanLocalProjects() } }, '＋ 添加项目'),
+                otherRepo ? [
+                  h('div', { key: 'local-scan', className: 'rl-local-projects' },
+                    h('div', { className: 'rl-local-projects-head' },
+                      h('span', { className: 'rl-local-projects-title' }, '本地 Git 仓库'),
+                      h('button', { type: 'button', className: 'rl-local-rescan', disabled: localScanBusy, onClick: scanLocalProjects }, localScanBusy ? '扫描中…' : '重新扫描'),
+                    ),
+                    localScanBusy ? h('div', { className: 'rl-wizard-hint' }, '正在扫描当前工作区…') : null,
+                    localScanError ? h('div', { className: 'rl-form-error', role: 'alert' }, localScanError) : null,
+                    !localScanBusy && localRepos
+                      ? [
+                          onlineLocalRepos.length
+                            ? h('div', { key: 'list', className: 'rl-local-list' }, onlineLocalRepos.map((item) => h('button', {
+                                key: item.repo, type: 'button', className: 'rl-local-repo',
+                                title: item.url || item.repo,
+                                onClick: () => addLocalRepo(item.repo),
+                              },
+                                h('span', { className: 'rl-local-repo-name' }, projectLabel(item.repo) || item.repo.replace(/^(?:github|gitee):/i, '')),
+                                h('span', { className: 'rl-local-repo-status is-online', 'aria-hidden': 'true' }),
+                                h('span', { className: 'rl-local-repo-add', 'aria-hidden': 'true' }, '+'),
+                              )))
+                            : h('div', { key: 'none', className: 'rl-wizard-hint' }, localRepos.length ? '本地发现了 Git 仓库，但没有可访问的在线仓库' : '当前工作区没有发现带 GitHub / Gitee remote 的本地 Git 仓库'),
+                          onlineLocalRepos.length && offlineLocalCount > 0
+                            ? h('div', { key: 'offline', className: 'rl-wizard-hint' }, tr('另有 {n} 个本地仓库未找到可访问的在线仓库', { n: offlineLocalCount }))
+                            : null,
+                        ]
+                      : null,
+                  ),
+                  h('div', { key: 'manual', className: 'rl-row rl-workspace-manual rl-project-manual' },
+                    h('input', {
+                      className: 'rl-input', placeholder: 'owner/name', 'aria-label': '添加项目', autoFocus: true,
+                      value: repoDraft, onChange: (e) => setRepoDraft(e.target.value),
+                      onKeyDown: (e) => { if (e.key === 'Enter') switchRepo(repoDraft.trim()); if (e.key === 'Escape') { setOtherRepo(false); setRepoDraft(''); setLocalRepos(null) } },
+                    }),
+                    h('button', { type: 'button', className: 'rl-btn', onClick: () => switchRepo(repoDraft.trim()) }, '打开'),
+                    h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => { setOtherRepo(false); setRepoDraft(''); setLocalRepos(null) } }, '取消'),
+                  ),
+                ] : null,
               ),
             ),
           ),
@@ -5156,6 +5265,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       partitionByArchive,
       relativeWhen,
       renderMarkdown,
+      agentMentionBody,
       repoStatus,
       repoStore,
       sortForList,
@@ -5168,6 +5278,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       threadActions,
       userCardFacts,
       messageMarks,
+      channelName,
+      channelLabel,
       // Panels, exported so tests can mount a view without the shell.
       RelayShell, ChatPanel, BranchesPanel, MembersPanel, MemoryPanel, AgentActivityPanel, InboxPanel, SettingsPanel,
       RELAY_VIEWS,
