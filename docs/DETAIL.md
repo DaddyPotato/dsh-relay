@@ -167,6 +167,7 @@ followupProjects:
 | `relay_memory_search` | 对本机记忆槽位做关键词检索（无 embedding），返回命中的 scope/slot 与摘录 |
 | `relay_task` | 共享任务（带 `relay-task` 标签的 Issue）：`list`（按仓库或按项目跨仓库）、`create`、`update`、`claim`（认领）、`handoff`（请求交接，负责人不变）、`accept`（目标本人接受后才改负责人）。任务块里带 owner / executor / status / deps / acceptance / deliverable |
 | `relay_request` | Agent 请求：`ask`（向另一位成员发带编号的请求，评论里带隐藏标记，可见文本含 `@对方`）、`reply`（用 `requestCommentId` 回复，答复沿原请求回到发起 Session）、`list`、`close`。类型：ask / assist / delegate / notify / review / handoff |
+| `relay_conventions` | 项目共享约定（仓库 `.pair/CONVENTIONS.md`）：`read` 读全队已确认的约定；`propose` 只提议，人在面板确认后才写入；`list` 看待确认的提议 |
 | `relay_summary` | 「今天还有什么没弄完」：未完成任务（含被什么依赖卡住）、等答复 / 已答复的请求、到期的跟进、待批准的发布 |
 
 ## 协作：项目、任务、Agent 请求、权限
@@ -179,9 +180,17 @@ followupProjects:
 
 **权限按行为**：读取已公开的代码 / 约定 / 任务进度可以自动回答；看未提交的本地代码、接受任务、改代码、发评论要先问你；私人会话 / 本机记忆 / 本地文件永远不给。你可以在面板「权限」里临时放开一项（1 小时或到重启），或用 `/relay-permit <行为> [分钟]`、`/relay-revoke <行为>`。公开评论里的文字不会改变这些规则。
 
-**主动跟进**：每 5 分钟比对一次任务列表——我负责的任务的依赖完成了、有人请我接手、任务转给了我，会进收件箱（`reason: task`），不会自动发评论。
+**共享约定**（`.pair/CONVENTIONS.md`，在仓库里）：讨论里定下的东西，让自己的 Agent 用 `relay_conventions propose` 提议；在「跟进」或面板里确认后才写进仓库，带确认人和时间。同伴的 Agent 被请求唤醒时会读到同一份；「欢迎」页也先显示它。GitHub / Gitee 都通过 contents API 写。
 
-接口：`GET /api/relay/tasks`、`POST /api/relay/tasks/claim`、`POST /api/relay/tasks/accept`、`GET /api/relay/requests`、`GET /api/relay/summary`、`GET /api/relay/permissions`、`POST /api/relay/permissions/grant`、`POST /api/relay/permissions/revoke`。
+**只读模式**：Agent 被协作请求叫醒后只能读和回答（`relay_read / relay_list / relay_memory_read / relay_conventions read / relay_request reply`），改文件、跑命令、发普通评论都会被拒绝，直到你在这个对话里说话或它用完步数。
+
+**转为任务**：消息悬停菜单「转为任务」→ 确认标题 / 负责人 / 依赖 / 验收 → 「保存为待确认」。此时什么都不创建；到「任务」里点「创建」才会建 Issue。
+
+**交接**：`relay_task handoff` 会在任务 Issue 上向对方发一条带编号的交接请求，进对方收件箱；对方接受后负责人才变。
+
+**主动跟进**：每 5 分钟比对一次任务列表——我负责的任务的依赖完成了、有人请我接手、任务转给了我，会进收件箱（`reason: task`）；收件箱「等待中」持续列出被依赖卡住和等我接手的任务。不会自动发评论。
+
+接口：`GET /api/relay/tasks`（含 `proposals`）、`POST /api/relay/tasks/claim`、`POST /api/relay/tasks/accept`、`POST /api/relay/tasks/propose`、`POST /api/relay/tasks/proposals/confirm|reject`、`GET /api/relay/conventions`、`POST /api/relay/conventions/propose|approve|reject`、`GET /api/relay/requests`、`GET /api/relay/summary`、`GET /api/relay/permissions`、`POST /api/relay/permissions/grant`、`POST /api/relay/permissions/revoke`。
 
 ## 配置
 
