@@ -35,7 +35,7 @@ import { Inbox, formatEntry } from './lib/inbox.js'
 import { AgentActivity } from './lib/agent-activity.js'
 import { mentionRoute } from './lib/mentions.js'
 import { createApiHandler } from './lib/http-api.js'
-import { detectRepoRef , scanLocalRepos } from './lib/project.js'
+import { detectRepoRef , scanLocalRepos , gitRemoteReachable } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
 import { MemoryStore, SCOPE_SLOTS, SCOPE_LABELS, scopeKey, MAX_SLOT_CHARS } from './lib/memory-store.js'
 import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS } from './lib/memory-context.js'
@@ -268,7 +268,7 @@ export function apply(ctx, config) {
   const projects = new Projects(config.followupProjects ?? [])
   const permissions = new Permissions()
   const requestBook = new RequestBook({ file: join(dirname(memoryStore.file), 'requests.json') })
-  const tasksFor = () => new Tasks({ router: state.service.router, projects })
+  const tasksFor = () => new Tasks({ router: state.service.router, projects, repos: [...(config.repos ?? []), config.chatRepo].filter(Boolean) })
   const selfLogin = () => state.viewers?.github?.login || state.viewer?.login || ''
 
   // ---- local memory helpers ------------------------------------------------
@@ -1077,6 +1077,15 @@ export function apply(ctx, config) {
         const info = await service.repoInfo({ repo: item.repo })
         return { ...item, online: true, private: Boolean(info && info.private), viewerCanWrite: Boolean(info && info.viewerCanWrite), url: String((info && info.url) || '') }
       } catch (e) {
+        if (await gitRemoteReachable(item.path)) {
+          const pref = /^(github|gitee):/i.exec(item.repo)
+          const provider = pref ? pref[1].toLowerCase() : (state.provider || config.provider || 'github')
+          const bare = item.repo.replace(/^(github|gitee):/i, '')
+          return {
+            ...item, online: true, verifiedByGit: true,
+            url: provider === 'gitee' ? 'https://gitee.com/' + bare : 'https://github.com/' + bare,
+          }
+        }
         return { ...item, online: false, onlineError: String((e && e.message) || e) }
       }
     }))
@@ -1317,6 +1326,7 @@ export function apply(ctx, config) {
     notify: (e) => { inbox.push({ reason: 'task', title: e.title, repo: e.task.repo, number: e.task.number, url: e.task.url || '', taskId: e.task.id, signal: e.signal }); },
     login: selfLogin,
     intervalMs: Number(config.dependencyWatchMinutes ?? 5) * 60000,
+    beforePoll: () => state.service?.router?.invalidateAll?.(),
   })
   ctx.effect(() => {
     let disposed = false

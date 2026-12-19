@@ -371,6 +371,7 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      "本地": "Local",
       "没有匹配的仓库": "No matching repositories",
       "全部": "All",
       "搜索账号仓库": "Search account repositories",
@@ -463,7 +464,6 @@ window.__ModuleLoader__.load({
       [/^最后回复 @(.+) · (.+)$/, 'Last reply @$1 · $2'],
       [/^至 (.+)$/, 'until $1'],
       [/^用 (.+) 回应$/, 'React with $1'],
-      [/^让 Agent 接手：发出后写成 @(.+) 🤖$/, 'Let the Agent take over: sends as @$1 🤖'],
     ]
     function translateString(str) {
       if (activeLang() !== 'en' || typeof str !== 'string' || !/[\u4e00-\u9fff]/.test(str)) return str
@@ -590,7 +590,7 @@ window.__ModuleLoader__.load({
       if (repoSource === 'team') {
         // The team is a legitimate place, so it never reads as a deviation;
         // from a project Session it still offers the one-step way back.
-        const back = project && project !== current
+        const back = Boolean(project) && project !== current
         return { ...none, tone: 'anchor', label: '团队', showBack: back, backTo: back ? project : '', backLabel: back ? '← 回到当前项目' : '' }
       }
       // manual: a deviation, with the way back when an anchor exists
@@ -827,12 +827,15 @@ window.__ModuleLoader__.load({
     const QUICK_REACTIONS = ['+1', 'heart', 'hooray', 'rocket', 'eyes']
 
     /**
-     * Text we POST to wake the Agent. The robot mark is a GitHub-side routing
-     * signal (mentionRoute reads it); our own Markdown renderer consumes it
-     * and draws the Agent avatar chip instead of ever showing the emoji.
+     * Text we POST to wake the Agent: "@login /agent". The slash form is the
+     * one we write — it sits naturally beside GitHub's own /assign, /close,
+     * and it carries no emoji (DESIGN.md: no emoji as UI). mentionRoute still
+     * READS 🤖 and :robot: so history and other people's habits keep working;
+     * our Markdown renderer consumes any of the three and draws the Agent
+     * avatar chip instead.
      */
     function agentMentionBody(login) {
-      return '@' + String(login || '').trim() + ' 🤖 '
+      return '@' + String(login || '').trim() + ' /agent '
     }
 
     /** Parse inline Markdown to React nodes (safe: no innerHTML). */
@@ -2166,6 +2169,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-account-repo-provider.is-gitee { color: #b4532a; }
 .rl-account-repo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-account-repo-private { flex: 0 0 auto; color: var(--rl-muted); font-size: 9px; font-weight: 500; opacity: 0.8; }
+.rl-account-repo-source { flex: 0 0 auto; padding: 1px 4px; border-radius: 4px; background: var(--rl-tint); color: var(--rl-accent); font-size: 8.5px; font-weight: 600; }
 .rl-account-picker-empty { padding: 8px 4px; color: var(--rl-muted); font-size: 11px; text-align: center; }
 .rl-project-suggest { color: var(--rl-accent); }
 .rl-project-suggest:hover { background: var(--rl-tint); }
@@ -2195,6 +2199,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-sidebar .rl-inbox-entry { width: 100%; margin: 0 0 8px; padding: 9px 10px; }
 .rl-section-head { padding: 8px 10px 4px; }
 .rl-projects-head { padding: 8px 10px 4px; }
+/* Team group: the chat repo's channels, pinned above the project list. */
+.rl-team { display: flex; flex-direction: column; }
+.rl-team-head { padding-bottom: 0; }
+.rl-team-empty { appearance: none; border: 0; background: transparent; width: 100%; text-align: left; padding: 6px 14px 8px 22px; color: var(--rl-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.rl-team-empty:hover { color: var(--rl-ink); background: var(--rl-hover); }
+.rl-team-empty:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
 .rl-project-add-btn { margin: 6px 0 0; padding: 5px 10px; }
 /* title scale: one channel title size, one topic size, one body size */
 .rl-thread-title, .rl-thread-head.is-channel .rl-thread-title { font-size: 17px; line-height: 1.25; letter-spacing: -0.012em; }
@@ -4189,6 +4199,26 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setThreadRepo('')
       }, [props && props.sessionId])
 
+      // Team channels: the chat repo's channels, shown above the project list
+      // regardless of which project this Session is in. Only fetched when the
+      // team repo is not the active one (the active one already has its list).
+      const [teamChannels, setTeamChannels] = useState([])
+      const teamRepo = status.chatRepo || ''
+      useEffect(() => {
+        if (!teamRepo || teamRepo === repo) { if (teamRepo === repo) setTeamChannels([]); return undefined }
+        let cancelled = false
+        const load = () => api('/channels?repo=' + encodeURIComponent(teamRepo))
+          .then((d) => { if (!cancelled) setTeamChannels(d.channels || []) })
+          .catch(() => { /* the team row simply stays empty */ })
+        load()
+        const timer = setInterval(load, 10000)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [teamRepo, repo, status.phase])
+
+      // Open a team channel: switch to the team repo as a deliberate pick
+      // (source 'team'), then select the channel there. The project anchor is
+      // untouched, so the strip still offers "回到当前项目".
+
       // Project association: ask the Host to resolve this Session's working
       // directory -> git remote -> GitHub repo. Only records the answer.
       useEffect(() => {
@@ -4209,6 +4239,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           // chatRepo is the default repo; any repo can be used as a channel workspace.
           chatRepo: status.chatRepo, repos: status.repos, projectRepo,
           manual: repoSource === 'manual' ? repo : '', hasSession: Boolean(props && props.sessionId),
+          team: repoSource === 'team',
         })
         if (pick.repo !== repo) setRepo(pick.repo)
         if (pick.source !== repoSource) setRepoSource(pick.source)
@@ -4362,6 +4393,18 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           }
         } catch { /* storage unavailable */ }
       }, [repo])
+
+      const openTeamChannel = useCallback((num) => {
+        if (!teamRepo) return
+        track('repo.switch')
+        setThreadRepo(teamRepo); setRepo(teamRepo); setRepoSource('team')
+        setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setOtherRepo(false)
+        setCollapsedProject('')
+        setMode('channels'); modeRef.current = 'channels'
+        if (num == null) { selectThread(null); setNewChannelOpen(true); return }
+        setNewChannelOpen(false)
+        selectThread(num)
+      }, [teamRepo, selectThread])
 
       const selectChannel = useCallback((num) => {
         modeRef.current = 'channels'
@@ -4716,9 +4759,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }
       const localSuggestions = onlineLocalRepos.filter((item) => item && item.repo && !workspaceList.includes(item.repo))
       const accountImportable = (accountRepos || []).filter((r) => r && r.ref && !r.configured)
-      const accountProviders = [...new Set(accountImportable.map((r) => r.provider || 'github'))]
+      const pickerItems = [
+        ...localSuggestions.map((item) => ({ ...item, ref: item.repo, provider: repoProvider(item.repo, status.provider), source: 'local' })),
+        ...accountImportable.map((r) => ({ ...r, source: 'account' })),
+      ]
+      const accountProviders = [...new Set(pickerItems.map((r) => r.provider || 'github'))]
       const accountQueryText = accountQuery.trim().toLowerCase()
-      const accountVisible = accountImportable.filter((r) => {
+      const accountVisible = pickerItems.filter((r) => {
         if (accountProvider !== 'all' && (r.provider || 'github') !== accountProvider) return false
         if (!accountQueryText) return true
         return String(r.name || r.ref || '').toLowerCase().includes(accountQueryText)
@@ -4736,8 +4783,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setLocalScanBusy(true); setLocalScanError('')
         api('/local-projects' + (sid ? '?sessionId=' + encodeURIComponent(sid) : ''))
           .then((d) => {
-            setLocalRepos((d && Array.isArray(d.repos)) ? d.repos : [])
+            const list = (d && Array.isArray(d.repos)) ? d.repos : []
+            setLocalRepos(list)
             setLocalScanError((d && d.error) || '')
+            if (list.some((item) => item && item.online === true && item.repo && !workspaceList.includes(item.repo))) setAccountPickerOpen(true)
           })
           .catch((e) => { setLocalRepos([]); setLocalScanError(String((e && e.message) || e)) })
           .finally(() => setLocalScanBusy(false))
@@ -4748,8 +4797,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           const list = (d && Array.isArray(d.repos)) ? d.repos : []
           setAccountRepos(list)
           setAccountQuery(''); setAccountProvider('all')
-          setAccountPickerOpen(list.some((r) => r && r.ref && !r.configured))
-        }).catch(() => { setAccountRepos([]); setAccountPickerOpen(false) })
+          if (list.some((r) => r && r.ref && !r.configured)) setAccountPickerOpen(true)
+        }).catch(() => { setAccountRepos([]) })
           .finally(() => setAccountReposBusy(false))
       }
       const addLocalRepo = (repoRef) => {
@@ -4791,6 +4840,26 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 type: 'button', className: 'rl-inbox-entry',
                 onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
               }, h(InboxIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '跟进'), h(InboxBadge)),
+              // The team sits above projects: conversations that belong to no
+              // project. It is the chat repo's channels, always visible.
+              teamRepo ? h('div', { className: 'rl-team' + (repoSource === 'team' ? ' is-active' : '') },
+                h('div', { className: 'rl-projects-head rl-team-head' },
+                  h('h3', { className: 'rl-projects-title' }, '团队'),
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
+                    onClick: () => openTeamChannel(null) }, '+'),
+                ),
+                // When the team repo is the active one its channels are already in `channels`.
+                (teamRepo === repo ? channels : teamChannels).length
+                  ? h(ChannelList, {
+                      channels: (teamRepo === repo ? channels : teamChannels).map((c) => ({ ...c, subscribed: c.subscribed !== false })),
+                      selected: teamRepo === repo && mode === 'channels' ? selected : null,
+                      onSelect: (num) => openTeamChannel(num),
+                      loading: false, error: '',
+                      onPin: teamRepo === repo ? (c) => togglePin(channelKey(c.number)) : null,
+                    })
+                  : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null) },
+                      repoSource === 'team' ? '还没有团队频道' : '打开团队频道'),
+              ) : null,
               h('div', { className: 'rl-projects' },
                 h('div', { className: 'rl-projects-head' },
                   h('h3', { className: 'rl-projects-title' }, '项目'),
@@ -4813,20 +4882,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                     active && open ? h('div', { key: 'children:' + r, className: 'rl-project-children' }, channelSection, issueSection) : null,
                   ]
                 }),
-                localSuggestions.map((item) => h('button', {
-                  key: 'discover:' + item.repo, type: 'button', className: 'rl-project-row rl-project-suggest',
-                  title: item.url || item.repo,
-                  onClick: () => addLocalRepo(item.repo),
-                },
-                  h('span', { className: 'rl-project-caret rl-project-suggest-plus', 'aria-hidden': 'true' }, '+'),
-                  h('span', { className: 'rl-project-name' }, projectLabel(item.repo)),
-                )),
                 h('div', { className: 'rl-project-add-wrap' },
                   h('button', {
                     type: 'button', className: 'rl-project-add-btn', disabled: localScanBusy || accountReposBusy,
                     onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); scanLocalProjects(); loadAccountRepos() },
                   }, (localScanBusy || accountReposBusy) ? '扫描中…' : '＋ 添加项目'),
-                  accountPickerOpen && accountImportable.length
+                  accountPickerOpen && pickerItems.length
                     ? h('div', { className: 'rl-account-picker' },
                         h('div', { className: 'rl-account-picker-head' },
                           h('input', {
@@ -4851,6 +4912,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                               },
                                 h('span', { className: 'rl-account-repo-provider is-' + (r.provider || 'github') }, (r.provider || 'github') === 'gitee' ? 'Gitee' : 'GitHub'),
                                 h('span', { className: 'rl-account-repo-name' }, r.name || r.ref),
+                                r.source === 'local' ? h('span', { className: 'rl-account-repo-source' }, '本地') : null,
                                 r.private ? h('span', { className: 'rl-account-repo-private' }, 'Private') : null,
                               ))
                             : h('div', { className: 'rl-account-picker-empty' }, '没有匹配的仓库'),
