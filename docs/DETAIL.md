@@ -59,13 +59,19 @@
   `@某人` 是 GitHub 的 @username；`@一批人` 用 GitHub Organization 的 `@org/team`。
   GitHub 没有 `@channel` / `@here`，也没有 DM。
 - 初始聊天仓库：任意一个你有权写的仓库（私有仓库 → 仅成员可见），`channel` 标签，频道按需新建。
-- **频道管理**：选中频道后，标题栏有「编辑频道」（改名 / topic，PATCH issue）和「归档」（关闭 issue）/「重新打开」。
+- **频道管理**：选中频道后，标题栏有「编辑频道」（改名 / topic，PATCH issue）；「⋯」菜单里有「归档」（本地，见下）。
 - **任何仓库都能当频道工作区**（GitHub / Gitee 同一套）：仓库选择器在「频道」和「项目线程」两种视图下都可见；「频道」= 当前仓库里带 `channel` 标签的 issue，可新建/编辑/归档；新建频道时若仓库没有该标签会自动创建（GitHub `POST /repos/{r}/labels`；Gitee `POST /repos/{owner}/{repo}/labels`，颜色为不带 `#` 的 hex）。切换仓库不切换界面，只是换这个仓库的数据；`chatRepo` 仅作为没有项目 remote 时的兜底仓库。
 - **搜索**：频道模式左栏顶部的搜索框，回车在当前仓库里搜 issue 标题/正文/评论（GitHub Search API / Gitee 仓库级 q）；结果显示在左栏，点一条直接打开。清空或 Esc 恢复频道列表。
-- **未读 / 静音 / 置顶**（存在**本浏览器 localStorage**，不跨设备、不进 GitHub）：
+- **未读 / 静音 / 置顶 / 归档**（存在**本浏览器 localStorage**，不跨设备、不进 GitHub）：
   - 没读过的频道名后有品牌色小圆点；选中频道（或它在看时来了新消息）就标为已读。
   - 频道里的「静音」让该频道不再显示未读点；「置顶」把频道排到列表最前并带「置顶」badge。
-  - localStorage 键：`dsh-github-chat/read`、`dsh-github-chat/muted`、`dsh-github-chat/pinned`。
+  - **归档**=「我这边看完了」：线程「⋯」菜单里的「归档」把它从列表收起，频道和 Issue 都能用，
+    **不需要仓库写权限**（在别人的仓库里也能归档）。列表底部「已归档 · N」展开查看，归档行灰化，
+    菜单里「取消归档」恢复。排序：置顶 › 订阅 › 普通 › 归档。
+  - localStorage 键：`dsh-github-chat/read`、`dsh-github-chat/muted`、`dsh-github-chat/pinned`、`dsh-github-chat/archived`。
+- **关闭 ≠ 归档**：「关闭 Issue / PR」是 GitHub 上的真实状态，所有人可见，需要对仓库有 push 权限——
+  所以这个菜单项只在你是协作者（admin/write）时出现。它和本地的「归档」是两件事，列表里也分开：
+  「已关闭 · N」展开 GitHub 已关闭的 issue，「已归档 · N」展开你归档的。
 - **订阅（跨设备，存在 GitHub 上）**：频道行尾的 ★ 表示你订阅了这个频道。
   - **「我订阅了」= 我这条 issue 的 assignee 里有你**。这是服务端状态，换电脑、换浏览器都在；
     每个人各自订阅，互不影响；列表接口本来就返回 assignees，读取零额外请求。
@@ -209,7 +215,7 @@ refs:
 - `GET /api/github-chat/me` → 当前登录用户 + `viewers`（各 provider 的登录用户）+ 仓库列表（可带前缀）+ provider / chatRepo / channelLabel
 - `GET /api/github-chat/channels[?repo=…]` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`（不传 repo 时用 chatRepo）
 - `POST /api/github-chat/channel` `{repo?, title, topic}` → 在指定仓库（省略则 chatRepo）新建带 channel 标签的 issue，标签不存在时自动创建
-- `POST /api/github-chat/channel/update` `{repo?, number, title?, topic?, state?}` → 改名 / 改 topic / 归档(closed) / 重开(open)（省略 repo 用 chatRepo）
+- `POST /api/github-chat/channel/update` `{repo?, number, title?, topic?, state?}` → 改名 / 改 topic / 关闭底层 issue(closed) / 重开(open)（省略 repo 用 chatRepo）。注意这是 GitHub 状态，不是本地归档。
 - `POST /api/github-chat/subscribe` `{repo?, number, on: true|false}` → 把当前登录用户加进 / 移出该 issue 的 assignees（订阅 / 取消订阅频道），不动其他 assignee；返回 `{repo, number, subscribed, thread}`
 - `GET /api/github-chat/members?repo=…[&number=…]` → `{repo, members:[{login,avatarUrl,role,url}], participants:[{login,messages}]|null}`
 - `GET /api/github-chat/search?repo=…&q=…` → GitHub Search API 在仓库内的 issue 结果 `{repo, query, threads}`
