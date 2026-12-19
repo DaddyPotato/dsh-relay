@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo/relay-lockup.svg" alt="接力 Relay" width="420"></p>
+
 # dsh-relay · 接力
 
 在你的 DSH 对话旁边，把 GitHub / Gitee 的 issue 和 PR 当成 Slack 频道来聊。仓库仍是唯一的事实来源，没有新服务器、没有新身份；要不要让 Agent 参与、要不要公开发出评论，始终由人决定。
