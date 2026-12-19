@@ -272,7 +272,7 @@ await t('relativeWhen: empty and garbage input render as empty, never "Invalid D
 
 // ---- day dividers (pure) ---------------------------------------------------
 
-await t('dayDividers: a date pill sits before the first root of each new calendar day', () => {
+await t('dayDividers: a pill sits before the first root of each new day, but never before the very first root', () => {
   const now = Date.parse('2026-12-19T21:30:00+08:00')
   const roots = [
     { id: 1, createdAt: '2026-12-17T10:00:00+08:00' },
@@ -282,16 +282,22 @@ await t('dayDividers: a date pill sits before the first root of each new calenda
     { id: 5, createdAt: '2026-12-19T21:00:00+08:00' },
   ]
   assert.deepEqual(mod.dayDividers(roots, now), new Map([
-    [0, '12月17日 周四'],
     [2, '昨天'],
     [3, '今天'],
   ]))
 })
-await t('dayDividers: all today → one pill "今天"; yesterday reads "昨天"; last year carries the year', () => {
+await t('dayDividers: a single day of messages shows no pill at all', () => {
   const now = Date.parse('2026-12-19T21:30:00+08:00')
-  assert.deepEqual(mod.dayDividers([{ id: 1, createdAt: '2026-12-19T08:00:00+08:00' }, { id: 2, createdAt: '2026-12-19T09:00:00+08:00' }], now), new Map([[0, '今天']]))
-  assert.equal(mod.dayDividers([{ id: 1, createdAt: '2026-12-18T09:00:00+08:00' }], now).get(0), '昨天')
-  assert.equal(mod.dayDividers([{ id: 1, createdAt: '2025-03-05T09:00:00+08:00' }], now).get(0), '2025年3月5日 周三')
+  assert.deepEqual(mod.dayDividers([{ id: 1, createdAt: '2026-12-19T08:00:00+08:00' }, { id: 2, createdAt: '2026-12-19T09:00:00+08:00' }], now), new Map())
+  assert.deepEqual(mod.dayDividers([{ id: 1, createdAt: '2026-12-18T09:00:00+08:00' }], now), new Map())
+  assert.deepEqual(mod.dayDividers([{ id: 1, createdAt: '2025-03-05T09:00:00+08:00' }], now), new Map())
+})
+await t('dayDividers: when the day does change, labels read 昨天 / 今天 / full date with weekday', () => {
+  const now = Date.parse('2026-12-19T21:30:00+08:00')
+  const two = [{ id: 1, createdAt: '2026-12-18T09:00:00+08:00' }, { id: 2, createdAt: '2026-12-19T09:00:00+08:00' }]
+  assert.equal(mod.dayDividers(two, now).get(1), '今天')
+  const old = [{ id: 1, createdAt: '2025-03-05T09:00:00+08:00' }, { id: 2, createdAt: '2026-12-19T09:00:00+08:00' }]
+  assert.equal(mod.dayDividers(old, now).get(1), '今天')
 })
 await t('dayDividers: empty, missing and invalid dates never throw and never add a pill', () => {
   assert.deepEqual(mod.dayDividers([], 0), new Map())

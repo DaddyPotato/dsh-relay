@@ -335,6 +335,17 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Four-point spark: "let the Agent write this". */
+    function SparkIcon({ size }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+      },
+        h('path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z' }),
+        h('path', { d: 'M19 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z' }),
+      )
+    }
+
     function ChatIcon({ size }) {
       const s = size || 18
       return h('svg', {
@@ -378,6 +389,36 @@ window.__ModuleLoader__.load({
       return h(LineIcon, null,
         h('circle', { cx: 12, cy: 12, r: 3.5 }),
         h('path', { d: 'M15.5 12v1.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.3 6.7' }),
+      )
+    }
+    /** Message-action set (same 1.8 linear family). */
+    function ReplyIcon() {
+      return h(LineIcon, null, h('path', { d: 'M9 10 4 15l5 5' }), h('path', { d: 'M4 15h9a7 7 0 0 0 7-7V4' }))
+    }
+    function QuoteIcon() {
+      return h(LineIcon, null, h('path', { d: 'M9 7H5v4h4v3a3 3 0 0 1-3 3' }), h('path', { d: 'M19 7h-4v4h4v3a3 3 0 0 1-3 3' }))
+    }
+    function LinkIcon() {
+      return h(LineIcon, null, h('path', { d: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1' }), h('path', { d: 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' }))
+    }
+    function EditIcon() {
+      return h(LineIcon, null, h('path', { d: 'M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z' }), h('path', { d: 'M13.5 6.5l3 3' }))
+    }
+    function TrashIcon() {
+      return h(LineIcon, null, h('path', { d: 'M5 7h14M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2' }))
+    }
+    function MoreIcon() {
+      return h(LineIcon, null,
+        h('circle', { cx: 5, cy: 12, r: 1.4, fill: 'currentColor', stroke: 'none' }),
+        h('circle', { cx: 12, cy: 12, r: 1.4, fill: 'currentColor', stroke: 'none' }),
+        h('circle', { cx: 19, cy: 12, r: 1.4, fill: 'currentColor', stroke: 'none' }),
+      )
+    }
+    function SmilePlusIcon() {
+      return h(LineIcon, null,
+        h('circle', { cx: 10.5, cy: 11.5, r: 7 }),
+        h('path', { d: 'M7.5 13a3.5 3.5 0 0 0 6 0M8 9.5h.01M13 9.5h.01' }),
+        h('path', { d: 'M19 3v5M16.5 5.5h5' }),
       )
     }
 
@@ -424,6 +465,11 @@ window.__ModuleLoader__.load({
      * with the year only when it differs from now. Roots with an unusable
      * date are skipped (no pill) rather than crashing the timeline.
      */
+    /**
+     * Day separators between root messages. Like Slack, a pill only marks a
+     * transition: never before the first message, and never between two
+     * messages on the same calendar day.
+     */
     function dayDividers(roots, now = Date.now()) {
        const out = new Map()
        const n = new Date(now)
@@ -434,7 +480,9 @@ window.__ModuleLoader__.load({
          if (Number.isNaN(d.getTime())) continue
          const key = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()
          if (key === prevKey) continue
+         const isFirst = prevKey === null
          prevKey = key
+         if (isFirst) continue
          const day = new Date(d.getFullYear(), d.getMonth(), d.getDate())
         const diffDays = Math.round((today - day) / 86400000)
          if (diffDays === 0) { out.set(i, '今天'); continue }
@@ -566,7 +614,8 @@ window.__ModuleLoader__.load({
 .ghc-thread-title .ghc-grow { min-width: 0; }
 .ghc-thread-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .ghc-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; scroll-behavior: smooth; }
-.ghc-topic { padding: 12px 14px; margin: 14px 0 4px; border: 1px solid var(--ghc-rule); border-left: 2px solid var(--ghc-accent); border-radius: 0 8px 8px 0; background: var(--ghc-panel); }
+.ghc-topic { color: var(--ghc-muted); font-size: 12.5px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ghc-topic-body { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--ghc-rule); border-left: 2px solid var(--ghc-accent); border-radius: 0 8px 8px 0; background: var(--ghc-panel); color: inherit; font-size: inherit; white-space: normal; }
 .ghc-divider { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .ghc-divider::before, .ghc-divider::after { content: ""; flex: 1; height: 1px; background: var(--ghc-rule); }
 .ghc-msg { position: relative; padding: 12px 0 12px 14px; border-bottom: 1px solid var(--ghc-rule); }
@@ -726,8 +775,9 @@ window.__ModuleLoader__.load({
 /* 14px top room: the floating action bar of the first message overhangs its
    row by 12px and must not be clipped by the scroll container's top edge. */
 .ghc-scroll { padding: 14px 20px 16px; }
-.ghc-topic { margin-top: 0; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--ghc-tint); }
-.ghc-topic .ghc-meta { color: var(--ghc-accent); font-weight: 600; }
+.ghc-topic-body { padding: 12px 14px; border: 0; border-radius: 14px; background: var(--ghc-tint); }
+.ghc-thread-head.is-channel { padding-bottom: 10px; }
+.ghc-thread-head.is-channel .ghc-thread-title { font-size: 17px; }
 .ghc-divider { justify-content: center; margin: 16px 0 4px; border: 0; font-family: inherit; font-size: 10.5px; letter-spacing: 0.02em; text-transform: none; color: var(--ghc-muted); }
 .ghc-divider::before, .ghc-divider::after { display: none; }
 .ghc-msg { position: relative; display: flex; gap: 10px; padding: 8px 6px; margin: 0 -6px; border-radius: 12px; transition: background-color 140ms ease-out; }
@@ -776,6 +826,8 @@ window.__ModuleLoader__.load({
 .ghc-tool:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
 .ghc-tool svg { display: block; }
 .ghc-composer-actions { display: inline-flex; align-items: center; gap: 8px; }
+.ghc-draft-btn { width: 32px; height: 32px; border-radius: 999px; color: var(--ghc-accent); }
+.ghc-draft-btn:hover:not(:disabled) { background: var(--ghc-tint); }
 .ghc-send { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--ghc-accent); color: #fff; cursor: pointer; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.3); transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .ghc-send:hover:not(:disabled) { background: var(--ghc-accent-hover); }
 .ghc-send:active:not(:disabled) { transform: translateY(1px); }
@@ -810,6 +862,22 @@ window.__ModuleLoader__.load({
 .ghc-msg-act:disabled, .ghc-react-btn:disabled { opacity: 0.45; cursor: default; }
 .ghc-msg-act-danger:hover { background: color-mix(in srgb, var(--ghc-danger) 12%, var(--ghc-bg)); color: var(--ghc-danger); }
 .ghc-msg-actions-sep { width: 1px; height: 14px; margin: 0 3px; background: var(--ghc-rule); flex: 0 0 1px; }
+/* Icon-only actions: square hit area, svg centred, no text metrics. */
+.ghc-msg-act.ghc-msg-act-icon { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.ghc-msg-act-icon svg { display: block; }
+.ghc-msg-act-reply { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px 5px 6px; }
+.ghc-msg-act-reply svg { display: block; }
+/* "More" menu hangs off the floating bar. The bar is the positioning context
+   (it is already position:absolute), so the wrap is static and the menu
+   anchors to the bar's right edge and drops just below it. */
+.ghc-msg-actions .ghc-menu-wrap { position: static; }
+.ghc-msg-menu { top: calc(100% + 6px); right: 0; left: auto; min-width: 150px; }
+.ghc-menu-item svg { flex: 0 0 auto; color: var(--ghc-muted); }
+.ghc-menu-item:hover svg { color: inherit; }
+.ghc-menu-item-danger { color: var(--ghc-danger); }
+.ghc-menu-item-danger svg { color: var(--ghc-danger); }
+.ghc-menu-item-danger:hover { background: color-mix(in srgb, var(--ghc-danger) 12%, var(--ghc-bg)); }
+.ghc-menu-item:disabled { opacity: 0.5; cursor: default; }
 .ghc-msg-act:focus-visible, .ghc-react-btn:focus-visible, .ghc-reaction:focus-visible, .ghc-mention-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
 /* Reaction pills: emoji is the signal, count is tabular. */
 .ghc-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
@@ -898,6 +966,10 @@ window.__ModuleLoader__.load({
 .ghc-form-card .ghc-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .ghc-form-card .ghc-btn { min-height: 34px; padding: 7px 18px; border-radius: 999px; }
 
+.ghc-show-closed { align-self: flex-start; margin: 4px 10px 0; appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font-size: 11px; font-weight: 600; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
+.ghc-show-closed:hover { color: var(--ghc-accent); background: var(--ghc-tint); }
+.ghc-show-closed:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -974,6 +1046,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ghc-item-kicker' },
             h('span', { className: 'ghc-num' }, '#' + t.number),
             h('span', { className: 'ghc-badge' }, t.isPull ? 'PR' : 'Issue'),
+            t.state && t.state !== 'open' ? h('span', { className: 'ghc-badge' }, t.state) : null,
           ),
           h('div', { className: 'ghc-item-title' }, t.title),
           h('div', { className: 'ghc-meta' }, '@' + t.author + ' · ' + (t.comments || 0) + ' 条评论 · ' + when(t.updatedAt)),
@@ -981,7 +1054,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const menuRef = useRef(null)
@@ -995,6 +1068,21 @@ window.__ModuleLoader__.load({
       // Which message's reaction picker is open (one at a time). The standing
       // "＋" pill opens this; choosing an emoji calls doReact and closes it.
       const [pickerId, setPickerId] = useState(null)
+      // Which message's "more" menu is open (one at a time). Opening one
+      // closes the other; both close on outside press and Escape.
+      const [menuId, setMenuId] = useState(null)
+      useEffect(() => {
+        if (menuId === null && pickerId === null) return undefined
+        const onDown = (e) => {
+          if (e.target && e.target.closest && e.target.closest('.ghc-msg-menu, .ghc-reaction-picker, [data-ghc-popover-toggle]')) return
+          setMenuId(null)
+          setPickerId(null)
+        }
+        const onKey = (e) => { if (e.key === 'Escape') { setMenuId(null); setPickerId(null) } }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [menuId, pickerId])
       const [channelMenuOpen, setChannelMenuOpen] = useState(false)
       // Close the channel menu on outside click or Escape, like a native menu.
       useEffect(() => {
@@ -1180,21 +1268,37 @@ window.__ModuleLoader__.load({
                   ),
                 )
               : h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(c.body, 'm' + c.id + '-')),
+            // Hover bar stays at ONE level: add-reaction, reply, and a "more"
+            // menu. Quick emojis and the long tail of actions live one click
+            // deeper so the bar never covers half a line in a 360px column.
             h('div', { className: 'ghc-msg-actions', role: 'toolbar', 'aria-label': '消息操作' },
-              reactionsEnabled ? QUICK_REACTIONS.map((content) => h('button', {
-                key: content, type: 'button', className: 'ghc-react-btn', title: '表情回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
-                disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, content),
-              }, REACTION_EMOJI[content])) : null,
-              reactionsEnabled ? h('span', { className: 'ghc-msg-actions-sep', 'aria-hidden': 'true' }) : null,
-              h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => {
+              reactionsEnabled ? h('button', {
+                type: 'button', className: 'ghc-msg-act ghc-msg-act-icon', title: '表情回应', 'aria-label': '添加表情回应',
+                'aria-expanded': pickerId === c.id ? 'true' : 'false', disabled: busyId === 'react:' + c.id,
+                'data-ghc-popover-toggle': '',
+                onClick: () => { setMenuId(null); setPickerId((cur) => (cur === c.id ? null : c.id)) },
+              }, h(SmilePlusIcon)) : null,
+              h('button', { type: 'button', className: 'ghc-msg-act ghc-msg-act-reply', onClick: () => {
                 const rid = rootIdOf.get(c.id) || c.id
                 setReplyTarget({ id: rid, author: c.author })
                 if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
-              } }, '回复'),
-              h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => quoteComment(c) }, '引用'),
-              h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => copyLink(c) }, '复制链接'),
-              isMine ? h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => startEdit(c) }, '编辑') : null,
-              isMine ? h('button', { type: 'button', className: 'ghc-msg-act ghc-msg-act-danger', disabled: busyId === 'del:' + c.id, onClick: () => removeComment(c) }, '删除') : null,
+              } }, h(ReplyIcon), h('span', null, '回复')),
+              h('span', { className: 'ghc-msg-actions-sep', 'aria-hidden': 'true' }),
+              h('div', { className: 'ghc-menu-wrap' },
+                h('button', {
+                  type: 'button', className: 'ghc-msg-act ghc-msg-act-icon', title: '更多', 'aria-label': '更多操作',
+                  'aria-haspopup': 'menu', 'aria-expanded': menuId === c.id ? 'true' : 'false',
+                  'data-ghc-popover-toggle': '',
+                  onClick: () => { setPickerId(null); setMenuId((cur) => (cur === c.id ? null : c.id)) },
+                }, h(MoreIcon)),
+                menuId === c.id ? h('div', { className: 'ghc-menu ghc-msg-menu', role: 'menu', 'aria-label': '更多操作' },
+                  h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); quoteComment(c) } }, h(QuoteIcon), '引用'),
+                  h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); copyLink(c) } }, h(LinkIcon), '复制链接'),
+                  isMine ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
+                  isMine ? h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); startEdit(c) } }, h(EditIcon), '编辑') : null,
+                  isMine ? h('button', { type: 'button', className: 'ghc-menu-item ghc-menu-item-danger', role: 'menuitem', disabled: busyId === 'del:' + c.id, onClick: () => { setMenuId(null); removeComment(c) } }, h(TrashIcon), '删除') : null,
+                ) : null,
+              ),
             ),
             reactionsEnabled ? h('div', { className: 'ghc-reactions' + (items.length ? '' : ' is-empty') },
               items.map((r) => h('button', {
@@ -1210,7 +1314,8 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button', className: 'ghc-reaction ghc-reaction-add', title: '添加表情回应', 'aria-label': '添加表情回应',
                 'aria-expanded': pickerId === c.id ? 'true' : 'false',
-                disabled: busyId === 'react:' + c.id, onClick: () => setPickerId((cur) => (cur === c.id ? null : c.id)),
+                'data-ghc-popover-toggle': '',
+                disabled: busyId === 'react:' + c.id, onClick: () => { setMenuId(null); setPickerId((cur) => (cur === c.id ? null : c.id)) },
               }, h('span', { className: 'ghc-reaction-emoji', 'aria-hidden': 'true' }, '+')),
               pickerId === c.id ? h('div', { className: 'ghc-reaction-picker', role: 'group', 'aria-label': '选择表情' },
                 Object.keys(REACTION_EMOJI).map((content) => h('button', {
@@ -1243,41 +1348,32 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'ghc-main' },
-        h('div', { className: 'ghc-thread-head' },
+        h('div', { className: 'ghc-thread-head' + (channelActions ? ' is-channel' : '') },
           backButton,
+          // Row 1: star · name · ⋯ on the right. The ⋯ menu lives here, on the
+          // title row, so the header never grows an actions row of its own.
           h('div', { className: 'ghc-thread-title' },
-            // Channel star: subscription = "I am an assignee" on the provider.
-            // Lives here, beside the title, instead of on every list row.
             channelActions && channelActions.onToggleSub ? h('button', {
               type: 'button',
               className: 'ghc-sub ' + (channelActions.subscribed ? 'is-on' : ''),
-              title: channelActions.subscribed ? '取消订阅这个频道' : '订阅这个频道',
+              title: channelActions.subscribed ? '取消订阅' : '订阅',
               'aria-label': (channelActions.subscribed ? '取消订阅 ' : '订阅 ') + t.title,
               'aria-pressed': channelActions.subscribed ? 'true' : 'false',
               onClick: channelActions.onToggleSub,
             }, channelActions.subscribed ? '★' : '☆') : null,
-            h('span', { className: 'ghc-grow' }, '#' + t.number + ' · ' + t.title),
-            t.state !== 'open' ? h('span', { className: 'ghc-badge', style: { marginLeft: 8 } }, t.state) : null,
-          ),
-          h('div', { className: 'ghc-meta' },
-            (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt),
-          ),
-          h('div', { className: 'ghc-thread-actions' },
-            // Primary: put a bounded drafting task into THIS Session's composer.
-            // The Agent answers with the context of this conversation; the
-            // human reads the draft and sends it. Nothing is woken.
-            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', onClick: onDraftReply, disabled: !onDraftReply }, '让 Agent 起草回复'),
-            draftNote ? h('span', { className: 'ghc-meta', role: 'status' }, draftNote) : null,
-            // The ⋯ menu holds the explicit, heavier path (wake the Agent with
-            // the thread) plus channel settings when in a channel.
+            // A channel's name already reads "#lobby"; the issue number is
+            // storage detail, so only issue/PR threads show "#12 · title".
+            h('span', { className: 'ghc-grow' }, channelActions ? t.title : '#' + t.number + ' · ' + t.title),
+            t.state !== 'open' ? h('span', { className: 'ghc-badge' }, t.state) : null,
             onWake || channelActions ? h('div', { className: 'ghc-menu-wrap', ref: menuRef },
               h('button', {
                 type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn',
-                'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多操作',
+                'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多',
                 onClick: () => setChannelMenuOpen((v) => !v),
               }, '⋯'),
               channelMenuOpen ? h('div', { className: 'ghc-menu', role: 'menu' },
-                onWake ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); onWake() } }, '让 Agent 直接处理这条（不带审核）') : null,
+                onWake ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); onWake() } }, '让 Agent 直接处理（不经审核）') : null,
+                issueActions ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); issueActions.onToggle() } }, issueActions.closed ? '重新打开 Issue' : '关闭 Issue') : null,
                 onWake && channelActions ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
                 channelActions ? [
                   h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
@@ -1291,9 +1387,16 @@ window.__ModuleLoader__.load({
               ) : null,
             ) : null,
           ),
+          // Row 2: a channel shows its topic as one quiet line (what Slack
+          // does); an issue/PR thread shows its author and age. Never both.
+          channelActions
+            ? (t.body ? h('div', { className: 'ghc-topic', title: t.body }, t.body) : null)
+            : h('div', { className: 'ghc-meta' }, (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt)),
         ),
         h('div', { className: 'ghc-scroll', ref: scrollRef },
-          t.body ? h('div', { className: 'ghc-topic' },
+          // Issues keep the body as a card (it is the report itself); channels
+          // already showed their topic in the header.
+          !channelActions && t.body ? h('div', { className: 'ghc-topic ghc-topic-body' },
             h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(t.body, 'topic-')),
           ) : null,
           roots.map((c, idx) => [
@@ -1331,7 +1434,14 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'ghc-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h(CodeIcon)),
               ),
               h('div', { className: 'ghc-composer-actions' },
+                draftNote ? h('span', { className: 'ghc-meta', role: 'status' }, draftNote) : null,
                 sending ? h('span', { className: 'ghc-meta' }, '发送中…') : null,
+                // Drafting is a way to write a reply, so it belongs beside the
+                // send button, not as a page-level action in the header.
+                onDraftReply ? h('button', {
+                  type: 'button', className: 'ghc-tool ghc-draft-btn', title: '让 Agent 起草回复', 'aria-label': '让 Agent 起草回复',
+                  onClick: onDraftReply,
+                }, h(SparkIcon, { size: 15 })) : null,
                 h('button', { type: 'button', className: 'ghc-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
             ),
@@ -1405,6 +1515,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'ghc-grow' },
               c.pinned ? h('span', { className: 'ghc-badge', style: { marginRight: 6 } }, '置顶') : null,
               c.title,
+              c.state && c.state !== 'open' ? h('span', { className: 'ghc-badge', style: { marginLeft: 6 } }, c.state === 'closed' ? '已归档' : c.state) : null,
               c.unread ? h('span', { className: 'ghc-dot', title: '有未读' }) : null,
             ),
             // Subscription shortcut on the row; the same action also lives in
@@ -1749,6 +1860,8 @@ window.__ModuleLoader__.load({
       const [readMap, setReadMap] = useState({})
       const [pinned, setPinned] = useState(() => pinnedStore().read())
       const [menuOpen, setMenuOpen] = useState(false)
+      const [showClosedThreads, setShowClosedThreads] = useState(false)
+      const [showClosedChannels, setShowClosedChannels] = useState(false)
       modeRef.current = mode
 
       // Initial handshake: who am I, which repos. With a dedicated chatRepo the
@@ -2030,6 +2143,16 @@ window.__ModuleLoader__.load({
       // Let the branches / members tabs trigger the same action.
       useEffect(() => repoStore.onBack(backToProject), [backToProject])
 
+      const changeIssueState = (state) => {
+        if (!detail) return
+        api('/issue/state', { method: 'POST', body: { repo, number: detail.number, state } })
+          .then(() => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected))
+          .then((d) => setDetail(d))
+          .then(() => api('/threads?repo=' + encodeURIComponent(repo) + '&state=all'))
+          .then((d) => setThreads(d.threads || []))
+          .catch((e) => setSendError(String((e && e.message) || e)))
+      }
+
       const onIssueCreated = useCallback((issue) => {
         setNewOpen(false)
         if (!issue) return
@@ -2158,6 +2281,11 @@ window.__ModuleLoader__.load({
       const issueThreads = channelsLoading
         ? threads
         : threads.filter((t) => !channels.some((c) => String(c.number) === String(t.number)))
+      const isClosedState = (st) => st === 'closed' || st === 'rejected'
+      const closedThreadCount = issueThreads.filter((t) => isClosedState(t.state)).length
+      const visibleThreads = showClosedThreads ? issueThreads : issueThreads.filter((t) => !isClosedState(t.state))
+      const closedChannelCount = channelView.filter((c) => isClosedState(c.state)).length
+      const visibleChannelView = showClosedChannels ? channelView : channelView.filter((c) => !isClosedState(c.state))
 
       // Group workspace options by provider; the current/project repo always included.
       const workspaceList = []
@@ -2205,17 +2333,19 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ghc-sidebar-scroll' },
                   h('section', { className: 'ghc-section' },
                     h('div', { className: 'ghc-section-head' },
-                      h('h3', { className: 'ghc-section-title' }, '频道' + (channels.length ? ' · ' + channels.length : '')),
+                      h('h3', { className: 'ghc-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
                       h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
                     ),
-                    h(ChannelList, { channels: channelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError }),
+                    h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError }),
+                    closedChannelCount ? h('button', { type: 'button', className: 'ghc-show-closed', onClick: () => setShowClosedChannels((v) => !v) }, showClosedChannels ? '隐藏已归档' : '已归档 · ' + closedChannelCount) : null,
                   ),
                   h('section', { className: 'ghc-section' },
                     h('div', { className: 'ghc-section-head' },
-                      h('h3', { className: 'ghc-section-title' }, 'Issue / PR' + (issueThreads.length ? ' · ' + issueThreads.length : '')),
+                      h('h3', { className: 'ghc-section-title' }, 'Issue / PR' + (visibleThreads.length ? ' · ' + visibleThreads.length : '')),
                       h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '+'),
                     ),
-                    h(ThreadList, { threads: issueThreads, selected: mode === 'threads' ? selected : null, onSelect: selectIssue, loading: threadsLoading, error: threadsError }),
+                    h(ThreadList, { threads: visibleThreads, selected: mode === 'threads' ? selected : null, onSelect: selectIssue, loading: threadsLoading, error: threadsError }),
+                    closedThreadCount ? h('button', { type: 'button', className: 'ghc-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
                   ),
                 ),
           ),
@@ -2233,6 +2363,10 @@ window.__ModuleLoader__.load({
                       repo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
                       onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
                       onBack: () => { setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
+                      issueActions: mode !== 'channels' && detail && !detail.thread.isPull ? {
+                        closed: detail.thread.state === 'closed' || detail.thread.state === 'rejected',
+                        onToggle: () => changeIssueState(detail.thread.state === 'closed' || detail.thread.state === 'rejected' ? 'open' : 'closed'),
+                      } : null,
                        channelActions: mode === 'channels' && detail ? {
                          onEdit: () => setEditingChannel(true),
                          pinned: pinned.includes(channelKey(detail.number)),
