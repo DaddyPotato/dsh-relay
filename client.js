@@ -26,8 +26,8 @@ window.__ModuleLoader__.load({
      * decision so the precedence is testable without React.
      *
      * Precedence: a manual pick always wins (it sticks until the user changes
-     * it again). Otherwise a dedicated chatRepo puts every Session in the same
-     * Slack-like room. Otherwise the Session's own git remote, when it has one.
+     * it again). Otherwise the Session's own git remote decides the repo (and
+     * its channels); chatRepo is the fallback when a Session has no remote.
      * A non-git project resolves to nothing rather than a shared default, so two
      * unrelated projects never look identical; only a panel without any Session
      * falls back to config.repos[0].
@@ -36,8 +36,10 @@ window.__ModuleLoader__.load({
      */
     function chooseRepo({ chatRepo, repos, projectRepo, manual, hasSession }) {
       if (manual) return { repo: manual, source: 'manual' }
-      if (chatRepo) return { repo: chatRepo, source: 'default' }
+      // Each project (git remote) gets its own repo — and therefore its own
+      // channels. chatRepo is only the fallback for Sessions without a remote.
       if (projectRepo) return { repo: projectRepo, source: 'project' }
+      if (chatRepo) return { repo: chatRepo, source: 'default' }
       if (!hasSession) return { repo: (repos && repos[0]) || '', source: repos && repos[0] ? 'default' : '' }
       return { repo: '', source: '' }
     }
@@ -727,6 +729,16 @@ window.__ModuleLoader__.load({
         if (pick.source !== repoSource) setRepoSource(pick.source)
         if (pick.source === 'project' && pick.repo !== threadRepo) setThreadRepo(pick.repo)
       }, [status.phase, status.chatRepo, status.repos, projectRepo, repoSource, repo, threadRepo, props && props.sessionId, modePinned])
+
+      // A repo change (session switch, project remote, manual pick) starts fresh:
+      // never carry a selected issue number from one repo into another.
+      useEffect(() => {
+        setSelected(null)
+        setDetail(null)
+        setEditingChannel(false)
+        setSearchResults(null)
+        setSearchError('')
+      }, [repo])
 
       // Thread list for the chosen repository (project-threads mode only).
       useEffect(() => {

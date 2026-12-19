@@ -41,7 +41,8 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   repo refs in `repos` (`gitee:owner/name`, `github:owner/name`, or bare for the default
   provider). `ProviderRouter` dispatches per repo; a live check routed `gitee:example-org/project`
   to Gitee and `octocat/team-chat` / `octocat/hello-world` to GitHub in the same install.
-  `chatRepo` is still a single repo. Gitee: no GraphQL branch details, notification watcher disabled.
+  Channels follow the current project's repo; `chatRepo` is only the fallback for Sessions
+  without a git remote. Gitee: no GraphQL branch details, notification watcher disabled.
 
 See [docs/DETAIL.md](docs/DETAIL.md) for usage, configuration and limits.
 

@@ -31,9 +31,9 @@
 
 ## 频道（Slack 式）
 
-配置了 `chatRepo` 后，聊天面板默认进入「频道」模式（顶栏可切回「项目线程」）：
+配置了 `chatRepo` 后，聊天面板默认进入「频道」模式（顶栏可切回「项目线程」）。**频道跟着项目/仓库走**：优先使用当前会话项目 git remote 对应的仓库（GitHub 或 Gitee）；没有 git remote 的会话用 `chatRepo` 兜底。不同项目看到的是各自仓库的频道，互不相同。
 
-- **一个频道 = 聊天仓库里一条带 `channelLabel` 标签的常驻 issue**。标题是频道名
+- **一个频道 = 当前仓库里一条带 `channelLabel` 标签的常驻 issue**。标题是频道名
   （如 `#后端`），正文是 topic；它的评论区就是频道时间线，每条评论是一条消息。
 - 左栏是频道列表；选一个频道看消息，底部输入框发消息（就是给该 issue 写评论）。
 - 左栏顶部「＋ 新建频道」→ 新建一条带 `channel` 标签的 issue（频道名 + topic）。
@@ -43,8 +43,8 @@
   GitHub 没有 `@channel` / `@here`，也没有 DM。
 - 初始聊天仓库：`octocat/team-chat`（private），`channel` 标签，已建 #大厅 / #后端 / #产品 三个频道。
 - **频道管理**：选中频道后，标题栏有「编辑频道」（改名 / topic，PATCH issue）和「归档」（关闭 issue）/「重新打开」。
-- **任何仓库都能当频道工作区**（GitHub / Gitee 同一套）：仓库选择器在「频道」和「项目线程」两种视图下都可见；「频道」= 当前仓库里带 `channel` 标签的 issue，可新建/编辑/归档；新建频道时若仓库没有该标签会自动创建（GitHub `POST /repos/{r}/labels`；Gitee `POST /repos/{owner}/{repo}/labels`，颜色为不带 `#` 的 hex）。切换仓库不切换界面，只是换这个仓库的数据；`chatRepo` 仅作为默认仓库。
-- **搜索**：频道模式左栏顶部的搜索框，回车用 GitHub Search API 在 `chatRepo` 里搜 issue 标题/正文/评论；结果显示在左栏，点一条直接打开。清空或 Esc 恢复频道列表。
+- **任何仓库都能当频道工作区**（GitHub / Gitee 同一套）：仓库选择器在「频道」和「项目线程」两种视图下都可见；「频道」= 当前仓库里带 `channel` 标签的 issue，可新建/编辑/归档；新建频道时若仓库没有该标签会自动创建（GitHub `POST /repos/{r}/labels`；Gitee `POST /repos/{owner}/{repo}/labels`，颜色为不带 `#` 的 hex）。切换仓库不切换界面，只是换这个仓库的数据；`chatRepo` 仅作为没有项目 remote 时的兜底仓库。
+- **搜索**：频道模式左栏顶部的搜索框，回车在当前仓库里搜 issue 标题/正文/评论（GitHub Search API / Gitee 仓库级 q）；结果显示在左栏，点一条直接打开。清空或 Esc 恢复频道列表。
 - **未读 / 静音 / 置顶**（存在**本浏览器 localStorage**，不跨设备、不进 GitHub）：
   - 没读过的频道名后有品牌色小圆点；选中频道（或它在看时来了新消息）就标为已读。
   - 频道里的「静音」让该频道不再显示未读点；「置顶」把频道排到列表最前并带「置顶」badge。
@@ -95,7 +95,7 @@
     repos: []              # 默认/常用仓库；可写 owner/name，也可写 github:owner/name / gitee:owner/name 混排
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
     watchSeconds: 2        # 当前打开的线程的轮询间隔（SSE 推送，ETag 条件请求，未变化时 304 不耗配额）
-    chatRepo: octocat/team-chat   # 默认仓库（未跟随项目时选中）；现在任何仓库都可以有自己的频道
+    chatRepo: octocat/team-chat   # 没有当前项目 remote 的会话的兜底默认仓库；任何仓库都可以有自己的频道
     channelLabel: channel      # 聊天仓库里标记「这条 issue 是一个频道」的 label
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
     provider: github       # 未带前缀的 owner/name 用哪个 provider：github（REST+GraphQL）| gitee（OpenAPI v5）
@@ -125,12 +125,12 @@ repos:
   - octocat/hello-world
   - octocat/team-chat
   - gitee:example-org/project
-chatRepo: octocat/team-chat   # 频道工作区仍然是单个仓库
+chatRepo: octocat/team-chat   # 没有项目 remote 时的兜底默认仓库
 ```
 
 面板仓库下拉框会同时列出两边；当前仓库属于哪个 provider，就用该 provider 的登录身份（`/me` 返回 `viewers` 映射）。
 项目关联会同时探测 github.com 与 gitee.com 的 git remote，并按默认 provider 决定是否加前缀。
-`chatRepo` 仍只属于一个 provider；跨平台的频道合并暂未做。
+不同项目的频道按各自仓库隔离：GitHub 项目显示 GitHub 仓库的频道，Gitee 项目显示 Gitee 仓库的频道；只有没有 git remote 的会话用 `chatRepo` 兜底。切换会话/项目时清空当前选中的 issue，避免把旧仓库的编号带到新仓库（曾导致 Gitee 404: Issue）。
 
 ### Gitee 适配
 
