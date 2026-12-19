@@ -32,6 +32,8 @@ import { mentionRoute } from './lib/mentions.js'
 import { createApiHandler } from './lib/http-api.js'
 import { detectRepoRef } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
+import { MemoryStore, SCOPE_SLOTS, SCOPE_LABELS, scopeKey, MAX_SLOT_CHARS } from './lib/memory-store.js'
+import { buildDigest, resolveScopes, DIGEST_BUDGETS } from './lib/memory-context.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -73,6 +75,8 @@ export const Config = Schema.object({
   giteeToken: Schema.string().default(''),
   /** Register the panel's JSON API on DSH's web server. */
   httpApi: Schema.boolean().default(true),
+  /** Local Agent memory file. Empty = ~/.dsh/github-chat/memory.json. */
+  memoryFile: Schema.string().default(''),
 })
 
 const jsonOut = (schema) => ({ schema, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] })
@@ -154,6 +158,7 @@ export function apply(ctx, config) {
   const registry = new SessionRegistry()
   const inbox = new Inbox()
   const activity = new AgentActivity()
+  const memoryStore = new MemoryStore({ file: String(config.memoryFile ?? '').trim() || join(homedir(), '.dsh', 'github-chat', 'memory.json') })
   const state = {
     ready: null,
     error: null,
@@ -163,15 +168,152 @@ export function apply(ctx, config) {
     viewer: null,
   }
 
+  // ---- local memory helpers ------------------------------------------------
+
+  const memoryProvider = (repo) => {
+    const ref = String(repo || '')
+    if (/^gitee:/i.test(ref)) return 'gitee'
+    if (/^github:/i.test(ref)) return 'github'
+    return state.provider || 'github'
+  }
+  const memoryLogin = (repo) => {
+    const p = memoryProvider(repo)
+    return (state.viewers && state.viewers[p] && state.viewers[p].login)
+      || (state.viewer && state.viewer.login) || ''
+  }
+  const memoryDigest = (args = {}) => {
+    try {
+      const repo = String(args.repo ?? '')
+      const provider = args.provider || memoryProvider(repo)
+      const login = args.login != null ? args.login : (repo ? memoryLogin(repo) : ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || ''))
+      return buildDigest({
+        store: memoryStore, provider, login, repo,
+        number: args.number == null ? '' : String(args.number),
+        rootCommentId: args.rootCommentId == null ? '' : String(args.rootCommentId),
+      })
+    } catch (err) {
+      warn('github-chat: memory digest failed', String(err?.message ?? err))
+      return ''
+    }
+  }
+
+  /** Resolve the MemoryStore key for one scope from tool/HTTP args. */
+  const memoryTarget = (args = {}, { repoArg } = {}) => {
+    const scope = String(args.scope ?? '')
+    if (!Object.prototype.hasOwnProperty.call(SCOPE_SLOTS, scope)) throw new Error('unknown memory scope: ' + scope)
+    let repo = ''
+    if (scope === 'personal') {
+      repo = args.repo ? resolveRepoArg(args.repo) : ''
+    } else {
+      repo = resolveRepoArg(repoArg !== undefined ? repoArg : args.repo)
+    }
+    const provider = scope === 'personal' && !repo ? ((state.provider || 'github')) : memoryProvider(repo)
+    const login = scope === 'personal'
+      ? ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || '')
+      : memoryLogin(repo)
+    const number = args.number == null ? '' : String(args.number)
+    const rootCommentId = args.rootCommentId == null ? '' : String(args.rootCommentId)
+    const key = scopeKey({ scope, provider, login, repo, number, rootCommentId })
+    return { scope, key, provider, login, repo, number, rootCommentId }
+  }
+
+  const memorySlotOut = (slot) => ({
+    slot: slot.slot, label: slot.label, content: slot.content,
+    updatedAt: slot.updatedAt, updatedBy: slot.updatedBy,
+  })
+
+  const memoryReadPayload = (args = {}) => {
+    const scope = args.scope
+    if (!scope) {
+      let repo = ''
+      if (args.repo) repo = resolveRepoArg(args.repo)
+      else if ((config.repos ?? []).length === 1) repo = String((config.repos ?? [])[0])
+      else repo = String(config.chatRepo ?? '').trim()
+      const provider = repo ? memoryProvider(repo) : (state.provider || 'github')
+      const login = repo ? memoryLogin(repo) : ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || '')
+      const number = args.number == null ? '' : String(args.number)
+      const rootCommentId = args.rootCommentId == null ? '' : String(args.rootCommentId)
+      const scopes = resolveScopes({ store: memoryStore, provider, login, repo, number, rootCommentId })
+      let context = scopes.map((ctx) => ({ scope: ctx.scope, key: ctx.key, slots: ctx.slots.filter((s) => !args.slot || s.slot === args.slot).map(memorySlotOut) }))
+        .filter((ctx) => ctx.slots.length)
+      const digest = memoryDigest({ repo, provider, login, number, rootCommentId })
+      return { provider, context, digest }
+    }
+    const target = memoryTarget(args)
+    const slots = memoryStore.listScope(target.key).filter((s) => (!args.slot || s.slot === args.slot) && s.content && s.content.trim())
+    const context = slots.length ? [{ scope: target.scope, key: target.key, slots: slots.map(memorySlotOut) }] : []
+    const digest = memoryDigest({ repo: target.repo, provider: target.provider, login: target.login, number: target.number, rootCommentId: target.rootCommentId })
+    return { provider: target.provider, context, digest }
+  }
+
+  const MEMORY_LIMITS = { maxSlotChars: MAX_SLOT_CHARS, budgets: DIGEST_BUDGETS }
+
+  const memoryHttpGet = (args = {}) => {
+    const scope = String(args.scope ?? '')
+    if (scope) {
+      const target = memoryTarget(args)
+      return {
+        provider: target.provider, scope: target.scope, key: target.key,
+        slots: memoryStore.listScope(target.key),
+        digest: memoryDigest({ repo: target.repo, provider: target.provider, login: target.login, number: target.number, rootCommentId: target.rootCommentId }),
+        limits: MEMORY_LIMITS,
+      }
+    }
+    let repo = ''
+    if (args.repo) repo = resolveRepoArg(args.repo)
+    else if ((config.repos ?? []).length === 1) repo = String((config.repos ?? [])[0])
+    else repo = String(config.chatRepo ?? '').trim()
+    const provider = repo ? memoryProvider(repo) : (state.provider || 'github')
+    const login = repo ? memoryLogin(repo) : ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || '')
+    const number = args.number == null ? '' : String(args.number)
+    const rootCommentId = args.rootCommentId == null ? '' : String(args.rootCommentId)
+    const keys = []
+    if (login) keys.push({ scope: 'personal', key: scopeKey({ scope: 'personal', provider, login }) })
+    if (repo) keys.push({ scope: 'workspace', key: scopeKey({ scope: 'workspace', provider, repo }) })
+    if (repo && number) {
+      keys.push({ scope: 'channel', key: scopeKey({ scope: 'channel', provider, repo, number }) })
+      keys.push({ scope: 'thread', key: scopeKey({ scope: 'thread', provider, repo, number, rootCommentId }) })
+    }
+    return {
+      provider, repo, number, rootCommentId,
+      contexts: keys.map(({ scope: s, key }) => ({ scope: s, key, label: SCOPE_LABELS[s], slots: memoryStore.listScope(key) })),
+      digest: memoryDigest({ repo, provider, login, number, rootCommentId }),
+      limits: MEMORY_LIMITS,
+    }
+  }
+
+  const memoryHttpWrite = async (args = {}) => {
+    const target = memoryTarget(args)
+    const slot = String(args.slot ?? '')
+    if (!Object.prototype.hasOwnProperty.call(SCOPE_SLOTS[target.scope], slot)) throw new Error('unknown memory slot: ' + slot)
+    if (typeof args.content !== 'string') throw new Error('memory content must be a string')
+    const res = await memoryStore.write({ key: target.key, slot, content: args.content, by: 'human' })
+    return { ok: true, scope: target.scope, key: target.key, slot, label: SCOPE_SLOTS[target.scope][slot], updatedAt: res.updatedAt, updatedBy: res.updatedBy, chars: res.chars, slots: memoryStore.listScope(target.key) }
+  }
+
+  const memoryHttpRestore = async (args = {}) => {
+    const target = memoryTarget(args)
+    const slot = String(args.slot ?? '')
+    if (!Object.prototype.hasOwnProperty.call(SCOPE_SLOTS[target.scope], slot)) throw new Error('unknown memory slot: ' + slot)
+    const index = Number(args.index)
+    if (!Number.isInteger(index) || index < 0) throw new Error('revision index must be a non-negative integer')
+    const res = await memoryStore.restore({ key: target.key, slot, index, by: 'human' })
+    return { ok: true, scope: target.scope, key: target.key, slot, label: SCOPE_SLOTS[target.scope][slot], updatedAt: res.updatedAt, updatedBy: res.updatedBy, chars: res.chars, slots: memoryStore.listScope(target.key) }
+  }
+
   // ---- inbound: GitHub event -> inbox or default Session -------------------
+
 
   /** Text an Agent sees for one notification event. */
   const eventText = (ev) => {
     const head = `${ev.title}\n${ev.url}\n`
-    if (ev.reason === 'mention' || ev.reason === 'manual') {
-      return head + 'The user explicitly asked for you (@you /agent or a manual wake). Use gh_chat_read to read the thread, then gh_chat_reply to reply; do not stay silent.'
-    }
-    return head + 'Use gh_chat_read to read the thread, then gh_chat_reply to reply if the user asks.'
+    const base = (ev.reason === 'mention' || ev.reason === 'manual')
+      ? head + 'The user explicitly asked for you (@you /agent or a manual wake). Use gh_chat_read to read the thread, then gh_chat_reply to reply; do not stay silent.'
+      : head + 'Use gh_chat_read to read the thread, then gh_chat_reply to reply if the user asks.'
+    const digest = memoryDigest({ repo: ev.repo, number: ev.number, rootCommentId: ev.rootCommentId })
+    if (!digest) return base
+    return base + '\n\n' + digest
+      + '\n\nAfter handling this thread, update memory with gh_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'
   }
 
   /** Deliver one event into a Session by id; returns { messageId } or { error }. */
@@ -209,6 +351,16 @@ export function apply(ctx, config) {
         if (route !== 'agent') {
           log('github-chat: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `${ev.repo}#${ev.number}`)
           return
+        }
+        const channelLabel = String(config.channelLabel ?? 'channel').trim() || 'channel'
+        const isChannel = Array.isArray(thread?.labels) && thread.labels.includes(channelLabel)
+        if (isChannel && latest) {
+          const byId = new Map(comments.map((c) => [String(c.id), c]))
+          let cur = latest; const seen = new Set()
+          while (cur && cur.replyTo && byId.has(String(cur.replyTo)) && !seen.has(String(cur.id))) {
+            seen.add(String(cur.id)); cur = byId.get(String(cur.replyTo))
+          }
+          if (cur && cur.id != null) ev = { ...ev, rootCommentId: String(cur.id) }
         }
       } catch (err) {
         warn('github-chat: mention routing failed; not delivering to the Agent', String(err?.message ?? err))
@@ -329,7 +481,7 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'gh_chat_read',
     host: 'independent',
-    description: 'Read one issue or pull request thread: its description and every conversation comment (author, body, time, URL).',
+    description: 'Read one issue or pull request thread: its description, every conversation comment (author, body, time, URL), and the local memory digest for that thread.',
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified (github:owner/name or gitee:owner/name). May be omitted when exactly one repository is configured.' },
       number: { type: 'string', required: true, description: 'Issue or pull request number/key (GitHub: digits; Gitee: alphanumeric like I9ABCD).' },
@@ -348,6 +500,7 @@ export function apply(ctx, config) {
         url: { type: 'string', required: true },
         createdAt: { type: 'string', required: true },
         updatedAt: { type: 'string', required: true },
+        memory: { type: 'string', required: true },
         comments: {
           type: 'array', required: true,
           items: { type: 'object', additionalProperties: false, properties: commentOutProps },
@@ -366,8 +519,104 @@ export function apply(ctx, config) {
         title: thread.title, state: thread.state, isPull: thread.isPull,
         author: thread.author, body: thread.body, url: thread.url,
         createdAt: thread.createdAt, updatedAt: thread.updatedAt,
+        memory: memoryDigest({ repo, number }),
         comments,
       }
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'gh_memory_read',
+    host: 'independent',
+    description: 'Read local Agent memory slots (我的偏好 / 工作区 / 频道 / 线程). Omit scope to get the digest and all non-empty slots that apply to the current thread; pass scope (and slot) for full detail. Memory is local-only background notes and may be stale.',
+    parameters: {
+      repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified. May be omitted when exactly one repository is configured; personal scope needs no repo.' },
+      number: { type: 'string', description: 'Issue or pull request number/key (channel/thread scopes need it).' },
+      rootCommentId: { type: 'string', description: 'Root comment id for a channel message thread.' },
+      scope: { type: 'string', description: 'personal | workspace | channel | thread. Omit to read all applicable scopes.' },
+      slot: { type: 'string', description: 'Optional single slot key.' },
+    },
+    output: jsonOut({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        provider: { type: 'string', required: true },
+        context: {
+          type: 'array', required: true,
+          items: {
+            type: 'object', additionalProperties: false,
+            properties: {
+              scope: { type: 'string', required: true },
+              key: { type: 'string', required: true },
+              slots: {
+                type: 'array', required: true,
+                items: {
+                  type: 'object', additionalProperties: false,
+                  properties: {
+                    slot: { type: 'string', required: true },
+                    label: { type: 'string', required: true },
+                    content: { type: 'string', required: true },
+                    updatedAt: { type: 'number', required: true },
+                    updatedBy: { type: 'string', required: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+        digest: { type: 'string', required: true },
+      },
+    }),
+    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Read Agent memory', rawInput: String(args.scope ?? 'all'), content: [] }),
+    async execute(args, exec) {
+      await state.ready
+      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
+      exec?.signal?.throwIfAborted?.()
+      return memoryReadPayload(args)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'gh_memory_write',
+    host: 'independent',
+    description: 'Write one fixed memory slot (scope + slot + Markdown content). Empty content clears the slot. Agent may write all four scopes: personal (reply_style/collab_rules/common_background), workspace (background/conventions/decisions), channel (purpose/standing_context/decisions), thread (goal/status/open_questions/next_steps). Local-only, revisioned; the human can edit/restore it in the 记忆 panel.',
+    parameters: {
+      repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified. Needed for workspace/channel/thread; personal needs none.' },
+      number: { type: 'string', description: 'Issue or pull request number/key (required for channel/thread).' },
+      rootCommentId: { type: 'string', description: 'Root comment id for a channel message thread.' },
+      scope: { type: 'string', required: true, description: 'personal | workspace | channel | thread' },
+      slot: { type: 'string', required: true, description: 'Slot key for that scope.' },
+      content: { type: 'string', required: true, description: 'Markdown content (max 4000 chars); empty string clears the slot.' },
+    },
+    output: jsonOut({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        ok: { type: 'boolean', required: true },
+        scope: { type: 'string', required: true },
+        key: { type: 'string', required: true },
+        slot: { type: 'string', required: true },
+        label: { type: 'string', required: true },
+        updatedAt: { type: 'number', required: true },
+        updatedBy: { type: 'string', required: true },
+        chars: { type: 'integer', required: true },
+      },
+    }),
+    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Write Agent memory', rawInput: `${args.scope ?? ''}/${args.slot ?? ''}`, content: [{ type: 'text', text: String(args.content ?? '') }] }),
+    async execute(args, exec) {
+      await state.ready
+      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
+      exec?.signal?.throwIfAborted?.()
+      if (typeof args.slot !== 'string' || !args.slot) throw new ToolArgsError(['slot is required'])
+      const target = memoryTarget(args)
+      const label = SCOPE_SLOTS[target.scope][args.slot]
+      if (!label) throw new ToolArgsError([`unknown slot "${args.slot}" for ${target.scope}; valid: ${Object.keys(SCOPE_SLOTS[target.scope]).join(', ')}`])
+      const res = await memoryStore.write({ key: target.key, slot: args.slot, content: String(args.content ?? ''), by: 'agent' })
+      activity.record({
+        kind: 'memory', repo: target.repo, number: target.number, scope: target.scope, slot: args.slot,
+        body: String(args.content ?? '').slice(0, 300), at: Date.now(),
+      })
+      return { ok: true, scope: target.scope, key: target.key, slot: args.slot, label, updatedAt: res.updatedAt, updatedBy: res.updatedBy, chars: res.chars }
     },
   }))
 
@@ -443,6 +692,9 @@ export function apply(ctx, config) {
       getRepos: () => [...(config.repos ?? [])],
       inbox,
       activity,
+      memoryGet: memoryHttpGet,
+      memoryWrite: memoryHttpWrite,
+      memoryRestore: memoryHttpRestore,
       deliverEvent,
       getProject: resolveProject,
       watchHub,
@@ -469,6 +721,7 @@ export function apply(ctx, config) {
 
   async function start() {
     checkRepos(config.repos ?? [])
+    try { await memoryStore.load() } catch (err) { warn('github-chat: memory store load failed:', String(err?.message ?? err)) }
 
     const existing = typeof ctx.agents?.list === 'function' ? ctx.agents.list() : []
     let adopted = 0
@@ -555,7 +808,7 @@ export function apply(ctx, config) {
   })
 
   // Handle for other code (and tests) to inspect the plugin.
-  ctx.effect(() => ctx.provide('githubChat', { inbox, activity, state, onEvent, deliverEvent, formatEntry }))
+  ctx.effect(() => ctx.provide('githubChat', { inbox, activity, memoryStore, state, onEvent, deliverEvent, formatEntry }))
 
   ctx.effect(() => () => {
     inbox.clear()

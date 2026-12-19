@@ -487,6 +487,38 @@ window.__ModuleLoader__.load({
      * date are skipped (no pill) rather than crashing the timeline.
      */
     /**
+     * Which per-thread actions a ThreadView gets. Pure: the mode and the
+     * thread decide, the panel only supplies the handlers.
+     *
+     * Closing/reopening is an issue/PR state change, so it belongs to issue
+     * and PR threads — never to channels, where "archive" would only close
+     * the underlying issue while the channel stays listed.
+     */
+    function threadActions(mode, thread, h) {
+      const t = thread || {}
+      if (mode === 'channels') {
+        return {
+          channel: {
+            onEdit: h.onEdit || (() => {}),
+            pinned: Boolean(h.pinned),
+            onTogglePin: h.onTogglePin || (() => {}),
+            subscribed: Boolean(h.subscribed),
+            onToggleSub: h.onToggleSub || null,
+          },
+          issue: null,
+        }
+      }
+      return {
+        channel: null,
+        issue: {
+          closed: t.state === 'closed' || t.state === 'rejected',
+          isPull: Boolean(t.isPull),
+          onToggle: h.onToggleState || (() => {}),
+        },
+      }
+    }
+
+    /**
      * Text for the composer's reply banner. A channel has many messages per
      * author, so the author alone does not say what is being answered — show
      * the message itself (one line, clipped), like Slack quotes the parent.
@@ -1037,6 +1069,25 @@ window.__ModuleLoader__.load({
 .ghc-activity-link { color: var(--ghc-accent); font-size: 12px; font-weight: 600; text-decoration: none; border-radius: 6px; padding: 3px 4px; }
 .ghc-activity-link:hover { text-decoration: underline; }
 .ghc-activity-link:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
+
+.ghc-memory { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+.ghc-memory-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.ghc-memory-tab { appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; cursor: pointer; }
+.ghc-memory-tab:hover { color: var(--ghc-ink); background: var(--ghc-hover); }
+.ghc-memory-tab.is-active { color: var(--ghc-accent); background: var(--ghc-tint); }
+.ghc-memory-tab:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.ghc-memory-slot { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--ghc-rule); border-radius: 14px; background: var(--ghc-surface); }
+.ghc-memory-slot-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ghc-memory-slot-label { font-size: 12.5px; font-weight: 700; color: var(--ghc-ink); }
+.ghc-memory-slot-meta { margin-left: auto; font-size: 11px; color: var(--ghc-muted); }
+.ghc-memory-textarea { width: 100%; box-sizing: border-box; min-height: 92px; resize: vertical; background: var(--ghc-bg); border: 1px solid var(--ghc-rule); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 12.5px; line-height: 1.55; color: var(--ghc-ink); }
+.ghc-memory-textarea:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.ghc-memory-slot-foot { display: flex; align-items: center; gap: 8px; }
+.ghc-memory-history { display: flex; flex-direction: column; gap: 4px; }
+.ghc-memory-history summary { cursor: pointer; color: var(--ghc-muted); font-size: 11.5px; font-weight: 600; }
+.ghc-memory-history-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ghc-memory-rev { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--ghc-bg); }
+.ghc-memory-rev-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--ghc-ink); max-height: 80px; overflow-y: auto; }
 
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
@@ -1918,6 +1969,181 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const MEMORY_SCOPE_NAMES = { personal: '我的偏好', workspace: '工作区', channel: '频道', thread: '线程' }
+    const MEMORY_SLOT_NAMES = {
+      personal: { reply_style: '回复风格', collab_rules: '协作规则', common_background: '常用背景' },
+      workspace: { background: '项目背景', conventions: '约定', decisions: '关键决策' },
+      channel: { purpose: '频道职责', standing_context: '常驻背景', decisions: '已定决议' },
+      thread: { goal: '目标', status: '当前状态', open_questions: '未决问题', next_steps: '下一步' },
+    }
+
+    /** Local Agent memory editor: fixed slots for personal/workspace/channel/thread. */
+    function MemoryPanel() {
+      const [facts, setFacts] = useState(repoStore.get())
+      useEffect(() => repoStore.subscribe(setFacts), [])
+      const [meRepo, setMeRepo] = useState('')
+      const [scope, setScope] = useState('personal')
+      const [number, setNumber] = useState('')
+      const [channels, setChannels] = useState([])
+      const [threads, setThreads] = useState([])
+      const [data, setData] = useState(null)
+      const [drafts, setDrafts] = useState({})
+      const [loading, setLoading] = useState(false)
+      const [error, setError] = useState('')
+      const [busySlot, setBusySlot] = useState('')
+      const repo = facts.repo || meRepo
+
+      useEffect(() => {
+        let cancelled = false
+        api('/me').then((d) => {
+          if (!cancelled) setMeRepo((d && (d.chatRepo || (d.repos && d.repos[0]))) || '')
+        }).catch(() => {})
+        return () => { cancelled = true }
+      }, [])
+
+      useEffect(() => {
+        if (!repo) { setChannels([]); setThreads([]); return undefined }
+        let cancelled = false
+        api('/channels?repo=' + encodeURIComponent(repo)).then((d) => { if (!cancelled) setChannels((d && d.channels) || []) }).catch(() => {})
+        api('/threads?repo=' + encodeURIComponent(repo) + '&state=all').then((d) => { if (!cancelled) setThreads((d && d.threads) || []) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [repo])
+
+      useEffect(() => {
+        setData(null); setDrafts({}); setError('')
+        if (scope === 'workspace' && !repo) { setLoading(false); return undefined }
+        if ((scope === 'channel' || scope === 'thread') && (!repo || !number)) { setLoading(false); return undefined }
+        let cancelled = false
+        let url = '/memory?scope=' + encodeURIComponent(scope)
+        if (scope !== 'personal' && repo) url += '&repo=' + encodeURIComponent(repo)
+        if (scope === 'channel' || scope === 'thread') url += '&number=' + encodeURIComponent(number)
+        setLoading(true)
+        api(url).then((d) => {
+          if (cancelled) return
+          setData(d)
+          const next = {}
+          for (const slot of (d && d.slots) || []) next[slot.slot] = slot.content || ''
+          setDrafts(next)
+          setLoading(false)
+        }).catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
+        return () => { cancelled = true }
+      }, [scope, repo, number])
+
+      const targetBody = (slot) => ({
+        repo: scope === 'personal' ? undefined : repo,
+        number: (scope === 'channel' || scope === 'thread') ? number : undefined,
+        scope, slot,
+      })
+      const applyResult = (d) => {
+        if (!d) return
+        setData((prev) => (prev && Array.isArray(d.slots)) ? { ...prev, slots: d.slots } : prev)
+        if (Array.isArray(d.slots)) {
+          const next = {}
+          for (const slot of d.slots) next[slot.slot] = slot.content || ''
+          setDrafts(next)
+        }
+      }
+      const saveSlot = (slot) => {
+        if (busySlot) return
+        setBusySlot(slot); setError('')
+        api('/memory/write', { method: 'POST', body: { ...targetBody(slot), content: drafts[slot] ?? '' } })
+          .then(applyResult)
+          .catch((e) => setError(String((e && e.message) || e)))
+          .finally(() => setBusySlot(''))
+      }
+      const restoreSlot = (slot, index) => {
+        if (busySlot) return
+        setBusySlot(slot); setError('')
+        api('/memory/restore', { method: 'POST', body: { ...targetBody(slot), index } })
+          .then(applyResult)
+          .catch((e) => setError(String((e && e.message) || e)))
+          .finally(() => setBusySlot(''))
+      }
+      const strip = repoStatus(facts)
+      const slots = (data && Array.isArray(data.slots)) ? data.slots : []
+      const maxChars = (data && data.limits && data.limits.maxSlotChars) || 4000
+      const threadOptions = threads.filter((t) => !channels.some((c) => String(c.number) === String(t.number)))
+
+      return h('div', { className: 'ghc-root' },
+        h('div', { className: 'ghc-header' },
+          h(ChatIcon, { size: 18 }),
+          h('h2', { className: 'ghc-title' }, '记忆'),
+          h('span', { className: 'ghc-grow' }),
+          repo && strip.tone !== 'none'
+            ? h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
+            : (repo ? h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo) : null),
+        ),
+        error ? h('div', { className: 'ghc-notice' }, error) : null,
+        h('div', { className: 'ghc-memory' },
+          h('div', { className: 'ghc-memory-tabs', role: 'tablist', 'aria-label': '记忆范围' },
+            ['personal', 'workspace', 'channel', 'thread'].map((sName) => h('button', {
+              key: sName, type: 'button', role: 'tab',
+              'aria-selected': scope === sName ? 'true' : 'false',
+              className: 'ghc-memory-tab' + (scope === sName ? ' is-active' : ''),
+              onClick: () => { if (scope !== sName) { setScope(sName); setNumber('') } },
+            }, MEMORY_SCOPE_NAMES[sName])),
+          ),
+          scope === 'channel' ? h('select', {
+            className: 'ghc-select', 'aria-label': '选择频道', value: number,
+            onChange: (e) => setNumber(e.target.value),
+          },
+            h('option', { value: '' }, '选择频道'),
+            channels.map((c) => h('option', { key: c.number, value: String(c.number) }, c.title + (c.state && c.state !== 'open' ? '（已归档）' : ''))),
+          ) : null,
+          scope === 'thread' ? h('select', {
+            className: 'ghc-select', 'aria-label': '选择线程', value: number,
+            onChange: (e) => setNumber(e.target.value),
+          },
+            h('option', { value: '' }, '选择线程'),
+            threadOptions.map((t) => h('option', { key: t.number, value: String(t.number) }, '#' + t.number + ' ' + t.title)),
+          ) : null,
+          (scope === 'channel' || scope === 'thread') && !number
+            ? h('div', { className: 'ghc-empty' }, scope === 'channel' ? '还没有可编辑的频道' : '还没有可编辑的线程')
+            : loading && !data
+              ? h('div', { className: 'ghc-empty' }, '正在读取…')
+              : slots.map((slot) => {
+                  const draft = drafts[slot.slot] ?? ''
+                  const changed = draft !== (slot.content || '')
+                  const revs = Array.isArray(slot.revisions) ? slot.revisions : []
+                  const shown = revs.slice(-5).reverse()
+                  return h('section', { key: slot.slot, className: 'ghc-memory-slot' },
+                    h('div', { className: 'ghc-memory-slot-head' },
+                      h('span', { className: 'ghc-memory-slot-label' }, slot.label),
+                      h('span', { className: 'ghc-memory-slot-meta' },
+                        slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
+                    ),
+                    h('textarea', {
+                      className: 'ghc-memory-textarea', value: draft, 'aria-label': slot.label,
+                      onChange: (e) => setDrafts((prev) => ({ ...prev, [slot.slot]: e.target.value })),
+                    }),
+                    h('div', { className: 'ghc-memory-slot-foot' },
+                      h('span', { className: 'ghc-meta' }, draft.length + '/' + maxChars),
+                      h('span', { className: 'ghc-grow' }),
+                      h('button', {
+                        type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost',
+                        disabled: busySlot === slot.slot || !changed || draft.length > maxChars,
+                        onClick: () => saveSlot(slot.slot),
+                      }, busySlot === slot.slot ? '保存中…' : '保存'),
+                    ),
+                    revs.length ? h('details', { className: 'ghc-memory-history' },
+                      h('summary', null, '历史 · ' + revs.length),
+                      h('div', { className: 'ghc-memory-history-list' },
+                        shown.map((rev, ri) => h('div', { key: ri, className: 'ghc-memory-rev' },
+                          h('span', { className: 'ghc-meta' }, (rev.by === 'agent' ? 'Agent' : '你') + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
+                          h('span', { className: 'ghc-memory-rev-text' }, rev.content || '（空）'),
+                          h('button', {
+                            type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', disabled: busySlot === slot.slot,
+                            onClick: () => restoreSlot(slot.slot, revs.length - 1 - ri),
+                          }, '恢复'),
+                        )),
+                      ),
+                    ) : null,
+                  )
+                }),
+        ),
+      )
+    }
+
     /** Review feed: what the Agent replied / which threads it was woken for. */
     function AgentActivityPanel() {
       const [entries, setEntries] = useState([])
@@ -1970,12 +2196,16 @@ window.__ModuleLoader__.load({
                     h('div', { className: 'ghc-activity-head' },
                       e.kind === 'reply'
                         ? h('span', { className: 'ghc-agent-badge' }, 'AGENT')
-                        : h('span', { className: 'ghc-badge' }, '唤醒'),
+                        : e.kind === 'memory'
+                          ? h('span', { className: 'ghc-badge' }, '记忆')
+                          : h('span', { className: 'ghc-badge' }, '唤醒'),
                       h('span', { className: 'ghc-activity-title ghc-grow' },
-                        (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number),
+                        e.kind === 'memory'
+                          ? '更新了记忆 · ' + (MEMORY_SCOPE_NAMES[e.scope] || e.scope) + ' · ' + ((MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot)
+                          : (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number),
                       h('time', { className: 'ghc-meta', dateTime: iso, title: when(iso) }, relativeWhen(iso)),
                     ),
-                    e.kind === 'reply' && e.body
+                    (e.kind === 'reply' || e.kind === 'memory') && e.body
                       ? h('div', { className: 'ghc-activity-body ghc-body-text ghc-md' }, renderMarkdown(e.body, 'act' + e.id + '-'))
                       : null,
                     e.kind === 'reply'
@@ -2550,6 +2780,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen ? 'true' : 'false', 'aria-label': '更多', onClick: () => setMenuOpen((v) => !v) }, '⋯'),
             menuOpen ? h('div', { className: 'ghc-menu', role: 'menu' },
               h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setMenuOpen(false); if (props && typeof props.openActivity === 'function') props.openActivity() } }, 'Agent 动态'),
+              h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setMenuOpen(false); if (props && typeof props.openMemory === 'function') props.openMemory() } }, '记忆'),
               h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setMenuOpen(false); if (props && typeof props.openBranches === 'function') props.openBranches() } }, '分支（只读）'),
               h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setMenuOpen(false); if (props && typeof props.openMembers === 'function') props.openMembers() } }, '成员'),
               connected && currentViewer ? h('div', { className: 'ghc-menu-note' }, '以 @' + currentViewer.login + ' 身份') : null,
@@ -2724,6 +2955,8 @@ window.__ModuleLoader__.load({
     const MEMBERS_KIND = 'github-members'
     const ACTIVITY_ID = '@local/dsh-github-chat/activity'
     const ACTIVITY_KIND = 'github-agent-activity'
+    const MEMORY_ID = '@local/dsh-github-chat/memory'
+    const MEMORY_KIND = 'github-memory'
 
     /** Compact button shown in the Session title row; opens the right-sidebar tab. */
     function HeaderOpenButton(props) {
@@ -2746,6 +2979,7 @@ window.__ModuleLoader__.load({
       repoStore,
       togglePinned,
       replyBannerLabel,
+      threadActions,
       // Exported for the visual harness (docs/preview) so the real component
       // renders against the real stylesheet. Not part of the plugin surface.
       CSS,
@@ -2779,7 +3013,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
           key: TAB_ID,
-          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND), openMembers: () => ctx.sidebarRight.openTab(MEMBERS_KIND), openActivity: () => ctx.sidebarRight.openTab(ACTIVITY_KIND) }),
+          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND), openMembers: () => ctx.sidebarRight.openTab(MEMBERS_KIND), openActivity: () => ctx.sidebarRight.openTab(ACTIVITY_KIND), openMemory: () => ctx.sidebarRight.openTab(MEMORY_KIND) }),
         }, ChatPanel)))
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: BRANCH_ID,
@@ -2826,6 +3060,21 @@ window.__ModuleLoader__.load({
           name: 'sidebar.right.pane.tab',
           key: ACTIVITY_ID,
         }, AgentActivityPanel)))
+        ctx.effect(() => ctx.sidebarRightTabs.register({
+          id: MEMORY_ID,
+          kind: MEMORY_KIND,
+          title: () => '记忆',
+          guide: [{
+            id: MEMORY_KIND,
+            order: 54,
+            title: () => '记忆',
+            description: () => '查看、编辑 Agent 的本机长期记忆（我的偏好 / 工作区 / 频道 / 线程）',
+          }],
+        }))
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: MEMORY_ID,
+        }, MemoryPanel)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'github-chat-open',

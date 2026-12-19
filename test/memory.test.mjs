@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict'
+import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { MemoryStore, scopeKey, SCOPE_SLOTS, MAX_SLOT_CHARS, REVISION_LIMIT } from '../lib/memory-store.js'
+import { buildDigest, resolveScopes, DIGEST_BUDGETS, DIGEST_PREFIX, TRUNCATED_SUFFIX } from '../lib/memory-context.js'
+
+let passed = 0
+const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
+const tmpFile = async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghc-memory-'))
+  return { dir, file: join(dir, 'memory.json') }
+}
+console.log('memory store')
+
+await t('scopeKey builds personal/workspace/channel/thread keys and routes provider prefixes', () => {
+  assert.equal(scopeKey({ scope: 'personal', provider: 'github', login: 'me' }), 'personal:github:me')
+  assert.equal(scopeKey({ scope: 'workspace', repo: 'acme/chat' }), 'workspace:github:acme/chat')
+  assert.equal(scopeKey({ scope: 'workspace', provider: 'gitee', repo: 'a/b' }), 'workspace:gitee:a/b')
+  assert.equal(scopeKey({ scope: 'workspace', repo: 'gitee:a/b' }), 'workspace:gitee:a/b')
+  assert.equal(scopeKey({ scope: 'channel', repo: 'acme/chat', number: 11 }), 'channel:github:acme/chat#11')
+  assert.equal(scopeKey({ scope: 'thread', repo: 'acme/chat', number: 11 }), 'thread:github:acme/chat#11')
+  assert.equal(scopeKey({ scope: 'thread', repo: 'acme/chat', number: 11, rootCommentId: 501 }), 'thread:github:acme/chat#11/501')
+  assert.throws(() => scopeKey({ scope: 'workspace' }), /repo is required/)
+  assert.throws(() => scopeKey({ scope: 'channel', repo: 'a/b' }), /number is required/)
+  assert.throws(() => scopeKey({ scope: 'personal' }), /login is required/)
+  assert.throws(() => scopeKey({ scope: 'nope', repo: 'a/b' }), /unknown memory scope/)
+})
+
+await t('writes/reads fixed slots, persists, and survives reload', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    const key = scopeKey({ scope: 'workspace', repo: 'acme/chat' })
+    assert.equal(SCOPE_SLOTS.workspace.conventions, '约定')
+    const w = await s.write({ key, slot: 'conventions', content: '用中文', by: 'agent' })
+    assert.equal(w.updatedBy, 'agent')
+    assert.equal(w.chars, 3)
+    const again = new MemoryStore({ file }); await again.load()
+    assert.equal(again.getSlot(key, 'conventions').content, '用中文')
+    assert.equal(again.listScope(key).find((x) => x.slot === 'conventions').label, '约定')
+    assert.equal(again.listScope(key).find((x) => x.slot === 'background').content, '')
+    assert.equal((await fs.stat(file)).mode & 0o777, 0o600)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('rejects unknown slots, overlong content and missing params', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    const key = scopeKey({ scope: 'workspace', repo: 'acme/chat' })
+    await assert.rejects(() => s.write({ key, slot: 'nope', content: 'x' }), /unknown memory slot/)
+    await assert.rejects(() => s.write({ key: 'channel:github:a/b#1', slot: 'background', content: 'x' }), /unknown memory slot/)
+    await assert.rejects(() => s.write({ key, slot: 'conventions', content: 'x'.repeat(MAX_SLOT_CHARS + 1) }), /too long/)
+    await assert.rejects(() => s.write({ key, slot: 'conventions', content: 1 }), /must be a string/)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('empty content clears the slot; revisions are capped and restorable', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    const key = scopeKey({ scope: 'thread', repo: 'acme/chat', number: 7 })
+    await s.write({ key, slot: 'status', content: 'v0' })
+    for (let i = 1; i <= REVISION_LIMIT + 5; i++) await s.write({ key, slot: 'status', content: 'v' + i, by: 'agent' })
+    const rec = s.getSlot(key, 'status')
+    assert.equal(rec.revisions.length, REVISION_LIMIT)
+    assert.equal(rec.content, 'v' + (REVISION_LIMIT + 5))
+    const lastRev = rec.revisions[rec.revisions.length - 1]
+    assert.equal(lastRev.content, 'v' + (REVISION_LIMIT + 4))
+    await s.restore({ key, slot: 'status', index: rec.revisions.length - 1 })
+    assert.equal(s.getSlot(key, 'status').content, 'v' + (REVISION_LIMIT + 4))
+    await s.write({ key, slot: 'status', content: '' })
+    assert.equal(s.getSlot(key, 'status').content, '')
+    assert.equal(s.listScope(key).find((x) => x.slot === 'status').content, '')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('corrupt JSON is parked aside and the store starts empty', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    await fs.writeFile(file, '{not json')
+    const s = new MemoryStore({ file }); await s.load()
+    assert.deepEqual(s.snapshot().scopes, {})
+    const files = await fs.readdir(dir)
+    assert.ok(files.some((f) => f.startsWith('memory.json.corrupt-')))
+    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'a/b' }), slot: 'conventions', content: 'ok' })
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('unknown store version becomes read-only instead of overwriting', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    await fs.writeFile(file, JSON.stringify({ version: 99, scopes: {} }))
+    const s = new MemoryStore({ file }); await s.load()
+    assert.match(s.readOnlyReason, /version/)
+    await assert.rejects(() => s.write({ key: scopeKey({ scope: 'workspace', repo: 'a/b' }), slot: 'conventions', content: 'x' }), /read-only/)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('concurrent writes are serialized and all persisted', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    const key = scopeKey({ scope: 'channel', repo: 'acme/chat', number: 11 })
+    await Promise.all(['purpose', 'standing_context', 'decisions'].map((slot, i) => s.write({ key, slot, content: 'c' + i })))
+    const again = new MemoryStore({ file }); await again.load()
+    assert.deepEqual(again.listScope(key).filter((x) => x.content).map((x) => x.content), ['c0', 'c1', 'c2'])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('MemoryContext resolves four scopes in order and omits empty ones', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    const base = { repo: 'gitee:acme/chat', number: 9, login: 'me' }
+    await s.write({ key: scopeKey({ scope: 'personal', provider: 'gitee', login: 'me' }), slot: 'reply_style', content: '简短' })
+    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'gitee:acme/chat' }), slot: 'conventions', content: '中文' })
+    await s.write({ key: scopeKey({ scope: 'channel', provider: 'gitee', repo: 'acme/chat', number: 9 }), slot: 'standing_context', content: '频道背景' })
+    await s.write({ key: scopeKey({ scope: 'thread', provider: 'gitee', repo: 'acme/chat', number: 9, rootCommentId: 55 }), slot: 'status', content: '线程进展' })
+    const layers = resolveScopes({ store: s, provider: 'gitee', login: 'me', repo: 'acme/chat', number: 9, rootCommentId: 55 })
+    assert.deepEqual(layers.map((x) => x.scope), ['personal', 'workspace', 'channel', 'thread'])
+    assert.equal(layers[3].key, 'thread:gitee:acme/chat#9/55')
+    const d = buildDigest({ store: s, provider: 'gitee', login: 'me', repo: 'acme/chat', number: 9, rootCommentId: 55 })
+    assert.ok(d.startsWith(DIGEST_PREFIX))
+    assert.ok(d.indexOf('我的偏好') < d.indexOf('工作区') && d.indexOf('工作区') < d.indexOf('频道') && d.indexOf('频道') < d.indexOf('线程'))
+    assert.ok(d.includes('[记忆 · 线程 · 当前状态]\n线程进展'))
+    assert.equal(buildDigest({ store: s }), '')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('MemoryContext truncates over-budget slots and skips missing scopes', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'a/b' }), slot: 'background', content: 'x'.repeat(DIGEST_BUDGETS.workspace + 50) })
+    const d = buildDigest({ store: s, repo: 'a/b' })
+    assert.ok(d.includes('[记忆 · 工作区 · 项目背景]'))
+    assert.ok(d.includes(TRUNCATED_SUFFIX))
+    assert.ok(d.length < DIGEST_BUDGETS.workspace + 200)
+    assert.ok(!d.includes('我的偏好'))
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+console.log(`memory store: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

@@ -18,13 +18,15 @@ for f in \
   test/watch-hub.test.mjs \
   test/gitee.test.mjs \
   test/mentions.test.mjs \
+  test/memory.test.mjs \
   test/multi-provider.test.mjs \
   test/inbox-sessions.test.mjs \
   test/plugin-entry.test.mjs \
   test/client.test.mjs \
   test/render.test.mjs \
   test/verify-message-row.mjs \
-  test/verify-message-row-runtime.mjs
+  test/verify-message-row-runtime.mjs \
+  test/verify-popovers.mjs
 do
   echo "=== $f"
   if ! ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --import ./test/register-dsh-hook.mjs "$f"; then

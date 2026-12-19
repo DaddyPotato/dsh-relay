@@ -38,7 +38,7 @@ await t('threadSummary drops the body', () => {
   const s = threadSummary(thread)
   assert.equal(s.number, 12)
   assert.equal('body' in s, false)
-  assert.deepEqual(Object.keys(s).sort(), ['assignees', 'author', 'comments', 'isPull', 'number', 'state', 'title', 'updatedAt', 'url'])
+  assert.deepEqual(Object.keys(s).sort(), ['assignees', 'author', 'comments', 'isPull', 'labels', 'number', 'state', 'title', 'updatedAt', 'url'])
 })
 
 await t('listThreads uses the single configured repo and strips bodies', async () => {

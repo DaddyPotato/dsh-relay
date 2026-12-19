@@ -272,6 +272,32 @@ await t('relativeWhen: empty and garbage input render as empty, never "Invalid D
 
 // ---- day dividers (pure) ---------------------------------------------------
 
+// ---- thread actions (pure) --------------------------------------------------
+
+await t('threadActions: a channel gets edit/pin/subscribe and NO archive — closing an issue is not a channel op', () => {
+  const a = mod.threadActions('channels', { number: 7, state: 'open', title: '#lobby' }, {})
+  assert.ok(a.channel)
+  assert.equal(typeof a.channel.onEdit, 'function')
+  assert.equal(typeof a.channel.onTogglePin, 'function')
+  assert.equal(a.channel.pinned, false)
+  assert.equal('onArchive' in a.channel, false)
+  assert.equal(a.issue, null)
+})
+await t('threadActions: an issue gets close/reopen; a PR gets it too', () => {
+  const h = {}
+  const issue = mod.threadActions('threads', { number: 12, state: 'open', isPull: false }, h)
+  assert.ok(issue.issue)
+  assert.equal(issue.issue.closed, false)
+  assert.equal(typeof issue.issue.onToggle, 'function')
+  assert.equal(issue.channel, null)
+  const pr = mod.threadActions('threads', { number: 13, state: 'closed', isPull: true }, h)
+  assert.ok(pr.issue)
+  assert.equal(pr.issue.closed, true)
+})
+await t('threadActions: state closed or rejected both read as closed', () => {
+  assert.equal(mod.threadActions('threads', { number: 1, state: 'rejected' }, {}).issue.closed, true)
+})
+
 // ---- reply banner (pure) ---------------------------------------------------
 
 await t('replyBannerLabel: names the author AND the message being answered, not the author alone', () => {
@@ -466,7 +492,7 @@ await t('draftPrompt: a provider-qualified repo keeps its prefix so the Agent\'s
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.equal(c.effects.length, 10)
+  assert.equal(c.effects.length, 12)
   for (const d of c.effects) if (typeof d === 'function') d()
 })
 
