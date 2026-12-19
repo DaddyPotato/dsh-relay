@@ -1883,7 +1883,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
    only author + body + reactions. Emoji quick-reactions and text actions
    sit in one grouped pill separated by a hairline. */
 .rl-msg-actions { position: absolute; top: -12px; right: 0; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; max-width: 100%; padding: 3px 4px; border: 1px solid var(--rl-rule-strong); border-radius: 10px; background: var(--rl-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); opacity: 0; transform: translateY(3px); pointer-events: none; transition: opacity 140ms ease-out, transform 140ms ease-out; }
-.rl-msg:hover .rl-msg-actions, .rl-msg:focus-within .rl-msg-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.rl-msg:hover:not(:has(.rl-msg:hover)) > .rl-msg-body > .rl-msg-actions,
+.rl-msg:focus-within:not(:has(.rl-msg:focus-within)) > .rl-msg-body > .rl-msg-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
 .rl-msg-act, .rl-react-btn { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-family: inherit; line-height: 1; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease-out, color 120ms ease-out; }
 .rl-msg-act { font-size: 11px; font-weight: 600; padding: 5px 7px; border-radius: 6px; }
 .rl-react-btn { font-size: 13px; padding: 4px 5px; border-radius: 6px; }
