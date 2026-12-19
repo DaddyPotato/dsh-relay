@@ -516,11 +516,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Human-readable provider name for titles/messages (GitHub / Gitee). */
-    function providerName(provider) {
-      return provider === 'gitee' ? 'Gitee' : provider === 'github' ? 'GitHub' : '仓库'
-    }
-
     /** Members tab: repo collaborators + per-channel participants (who spoke). */
     function MembersPanel(props) {
       const [me, setMe] = useState(null)
@@ -582,7 +577,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
           h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'ghc-title' }, providerName(me && me.provider) + ' 成员'),
+          h('h2', { className: 'ghc-title' }, '仓库成员'),
           h('span', { className: 'ghc-grow' }),
           h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo),
         ),
@@ -994,7 +989,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
           h(ChatIcon, { size: 20 }),
-          h('h2', { className: 'ghc-title' }, providerName(status.provider) + ' 聊天'),
+          h('h2', { className: 'ghc-title' }, '仓库聊天'),
           h('span', { className: 'ghc-grow' }),
           status.chatRepo ? h('div', { className: 'ghc-seg', role: 'group', 'aria-label': '视图' },
             h('button', { type: 'button', className: 'ghc-seg-btn' + (mode === 'channels' ? ' is-active' : ''), 'aria-pressed': mode === 'channels', onClick: () => switchMode('channels') }, '频道'),
@@ -1005,11 +1000,7 @@ window.__ModuleLoader__.load({
           connected && status.viewer ? h('span', { className: 'ghc-meta ghc-viewer', title: '以这个账号发言' }, '以 @' + status.viewer.login + ' 身份') : null,
         ),
         !connected ? h('div', { className: 'ghc-notice' },
-          (status.provider ? '未连接 ' + providerName(status.provider) : '未连接')
-            + (status.error ? '：' + status.error : '')
-            + (status.provider === 'gitee'
-              ? '。请检查插件配置里的 Gitee 令牌（token 或 GITEE_TOKEN）后重载插件。'
-              : '。请在终端运行 gh auth login 后重载插件。'),
+          '未连接代码托管账号' + (status.error ? '：' + status.error : '') + '。请检查插件配置的访问令牌或登录状态后重载插件。',
         ) : null,
         h('div', { className: 'ghc-body' },
           h('div', { className: 'ghc-sidebar' },
@@ -1094,14 +1085,12 @@ window.__ModuleLoader__.load({
       const [ready, setReady] = useState(false)
       const [error, setError] = useState('')
       const [data, setData] = useState(null)
-      const [provider, setProvider] = useState('')
 
       useEffect(() => {
         let cancelled = false
         ;(async () => {
           try {
             const me = await api('/me')
-            if (!cancelled) setProvider(me.provider || '')
             if (!me.connected) throw new Error(me.error || '未连接代码托管账号')
             let r = (me.repos && me.repos[0]) || ''
             const sid = props && props.sessionId
@@ -1143,7 +1132,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
           h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'ghc-title' }, providerName(provider) + ' 分支'),
+          h('h2', { className: 'ghc-title' }, '仓库分支'),
           h('span', { className: 'ghc-grow' }),
           h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo),
         ),

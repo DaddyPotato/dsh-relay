@@ -245,7 +245,7 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'gh_chat_list',
     host: 'independent',
-    description: 'List GitHub issues and pull requests of a configured repository as chat threads, newest activity first. Returns number, title, state, author, comment count and URL. Use gh_chat_read for one thread.',
+    description: 'List issues and pull requests of a configured repository as chat threads, newest activity first. Returns number, title, state, author, comment count and URL. Use gh_chat_read for one thread.',
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name. May be omitted when exactly one repository is configured.' },
       state: { type: 'string', description: 'Filter by state: open, closed or all (default all).' },
@@ -261,10 +261,10 @@ export function apply(ctx, config) {
         },
       },
     }),
-    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'GitHub threads', rawInput: String(args.repo ?? ''), content: [] }),
+    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Issue threads', rawInput: String(args.repo ?? ''), content: [] }),
     async execute(args, exec) {
       await state.ready
-      if (state.error) throw new ToolContextUnavailableError(`GitHub chat is not connected: ${state.error}`)
+      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
       exec?.signal?.throwIfAborted?.()
       const repo = resolveRepoArg(args.repo)
       const res = await state.service.listThreads({ repo, state: args.state || 'all' })
@@ -275,7 +275,7 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'gh_chat_read',
     host: 'independent',
-    description: 'Read one GitHub issue or pull request thread: its description and every conversation comment (author, body, time, URL).',
+    description: 'Read one issue or pull request thread: its description and every conversation comment (author, body, time, URL).',
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name. May be omitted when exactly one repository is configured.' },
       number: { type: 'string', required: true, description: 'Issue or pull request number/key (GitHub: digits; Gitee: alphanumeric like I9ABCD).' },
@@ -300,10 +300,10 @@ export function apply(ctx, config) {
         },
       },
     }),
-    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Read GitHub thread', rawInput: `${args.repo ?? ''}#${args.number ?? ''}`, content: [] }),
+    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Read issue/PR thread', rawInput: `${args.repo ?? ''}#${args.number ?? ''}`, content: [] }),
     async execute(args, exec) {
       await state.ready
-      if (state.error) throw new ToolContextUnavailableError(`GitHub chat is not connected: ${state.error}`)
+      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
       exec?.signal?.throwIfAborted?.()
       const repo = resolveRepoArg(args.repo)
       const { number, thread, comments } = await state.service.getThread({ repo, number: args.number })
@@ -320,11 +320,11 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'gh_chat_reply',
     host: 'independent',
-    description: 'Post a comment on a GitHub issue or pull request as the signed-in GitHub user (the host\'s gh login). This publishes a real comment visible to everyone with access to the repository — use it only when the user asks you to reply on GitHub.',
+    description: 'Post a comment on an issue or pull request as the signed-in account. This publishes a real comment visible to everyone with access to the repository — use it only when the user asks you to reply.',
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name. May be omitted when exactly one repository is configured.' },
       number: { type: 'string', required: true, description: 'Issue or pull request number/key (GitHub: digits; Gitee: alphanumeric like I9ABCD).' },
-      body: { type: 'string', required: true, description: 'Comment text (GitHub-flavored Markdown).' },
+      body: { type: 'string', required: true, description: 'Comment text (Markdown).' },
     },
     output: jsonOut({
       type: 'object',
@@ -335,10 +335,10 @@ export function apply(ctx, config) {
         comment: { type: 'object', required: true, additionalProperties: false, properties: commentOutProps },
       },
     }),
-    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'GitHub reply', rawInput: `${args.repo ?? ''}#${args.number ?? ''}`, content: [{ type: 'text', text: String(args.body ?? '') }] }),
+    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Issue reply', rawInput: `${args.repo ?? ''}#${args.number ?? ''}`, content: [{ type: 'text', text: String(args.body ?? '') }] }),
     async execute(args, exec) {
       await state.ready
-      if (state.error) throw new ToolContextUnavailableError(`GitHub chat is not connected: ${state.error}`)
+      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
       exec?.signal?.throwIfAborted?.()
       if (typeof args.body !== 'string' || args.body.trim().length === 0) throw new ToolArgsError(['body must contain non-whitespace text'])
       if (args.body.length > MAX_COMMENT_CHARS) throw new ToolArgsError([`comment is too long (${args.body.length} characters; max ${MAX_COMMENT_CHARS})`])
@@ -366,7 +366,7 @@ export function apply(ctx, config) {
 
   const watchHub = new WatchHub({
     getService: () => {
-      if (!state.service) throw new Error(state.error ?? 'GitHub chat is still starting')
+      if (!state.service) throw new Error(state.error ?? 'Chat is still starting')
       return state.service
     },
     logger: ctx.logger,
@@ -377,7 +377,7 @@ export function apply(ctx, config) {
   if (config.httpApi !== false) {
     const handler = createApiHandler({
       getService: () => {
-        if (!state.service) throw new Error(state.error ?? 'GitHub chat is still starting')
+        if (!state.service) throw new Error(state.error ?? 'Chat is still starting')
         return state.service
       },
       getRepos: () => [...(config.repos ?? [])],
