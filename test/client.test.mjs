@@ -627,6 +627,26 @@ await t('draftPrompt: a provider-qualified repo keeps its prefix so the Agent\'s
   assert.match(p, /gitee:example-org\/project#I9ABCD/)
 })
 
+await t('draftTarget reads title/author from the thread payload, not from the /thread envelope', () => {
+  // Regression: the panel passed detail.title / detail.author, which do not
+  // exist on the {repo, number, thread, comments} envelope, so the composer
+  // got「undefined」instead of the channel name.
+  const detail = {
+    repo: 'octocat/dsh-chat', number: 3,
+    thread: { number: 3, title: '#产品', author: 'octocat' },
+    comments: [{ id: 1, author: 'xiaoli', body: 'hi' }, { id: 2, author: 'zhang', body: '选课接口怎么调？' }],
+  }
+  const target = mod.draftTarget(detail)
+  assert.equal(target.title, '#产品')
+  assert.equal(target.author, 'zhang', 'the one asking is the last commenter')
+  assert.equal(target.repo, 'octocat/dsh-chat')
+  assert.equal(target.number, 3)
+  // Without comments, fall back to the issue author.
+  assert.equal(mod.draftTarget({ ...detail, comments: [] }).author, 'octocat')
+  // Never leak "undefined" into the prompt.
+  assert.doesNotMatch(mod.draftPrompt(mod.draftTarget(detail)), /undefined/)
+})
+
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)

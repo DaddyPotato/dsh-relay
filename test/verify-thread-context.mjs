@@ -85,12 +85,17 @@ const empty = SLOT_NAMES.map((s) => [s, ''])
   assert.ok(JSON.stringify(tree).includes('任务上下文'))
 }
 
-// 3. Channel → renders even when empty (channels are where the context is worked).
+// 3. Channel → same rule: an empty box is a placeholder that explains itself,
+//    so it only appears once a slot has content. With content it also gets
+//    the per-root (thread) selector.
 {
   R.reset()
   nextSlots = empty
+  assert.equal(await mount(R, { isChannel: true, rootOptions: [{ id: 1, label: '@a · hi' }] }), null, 'channel with empty slots renders nothing')
+  R.reset()
+  nextSlots = [['goal', 'Ship it'], ...empty.slice(1)]
   const tree = await mount(R, { isChannel: true, rootOptions: [{ id: 1, label: '@a · hi' }] })
-  assert.equal(tree.type, 'details', 'channel renders the box even when empty')
+  assert.equal(tree.type, 'details', 'channel with content renders the box')
   assert.ok(JSON.stringify(tree).includes('选择消息线程'), 'channel gets the root selector')
 }
 

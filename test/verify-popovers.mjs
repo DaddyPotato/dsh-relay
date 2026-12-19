@@ -190,9 +190,15 @@ assert.deepEqual(otherLabels, ['引用', '复制链接'], "someone else's messag
   const R3 = makeReact()
   const mod3 = captured.factory((n) => { if (n === 'react') return R3.React; throw new Error(n) })
   // The ⋯ menu sits on the title row inside the thread head.
-  const headLabels = (t) => findAll(find(t, byClass('ghc-thread-head')), (n) => n.props.role === 'menuitem')
+  // Pin is a menuitemcheckbox (it carries aria-checked); collect both roles.
+  const headLabels = (t) => findAll(find(t, byClass('ghc-thread-head')), (n) => n.props.role === 'menuitem' || n.props.role === 'menuitemcheckbox')
     .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
-  const open = (t) => { find(find(t, byClass('ghc-thread-head')), (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu').props.onClick() }
+  // The head menu's slot survives across scenarios in this harness; make
+  // `open` idempotent so one scenario never starts with the menu half-toggled.
+  const open = (t) => {
+    const btn = find(find(t, byClass('ghc-thread-head')), (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')
+    if (btn.props['aria-expanded'] !== 'true') btn.props.onClick()
+  }
   let archived = []
   const base = {
     loading: false, error: null, draft: '', setDraft() {}, sending: false, onSend: async () => {},
@@ -216,14 +222,15 @@ assert.deepEqual(otherLabels, ['引用', '复制链接'], "someone else's messag
   open(t3); t3 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: true }) })
   labels = headLabels(t3)
   assert.ok(labels.includes('取消归档'), 'archived thread offers 取消归档')
-  // Read-only viewer → archive only, no close.
+  // Read-only viewer → archive only, no close. (Still archived from above,
+  // so the item reads 取消归档.)
   let t4 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: false }) })
   open(t4); t4 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: false }) })
   labels = headLabels(t4)
   assert.ok(!labels.includes('关闭 Issue'), 'read-only viewer does not see 关闭 Issue')
-  assert.ok(labels.includes('归档'), 'read-only viewer still sees 归档')
+  assert.ok(labels.includes('取消归档'), 'read-only viewer still sees the archive item')
   // Channel → archive + edit + pin, never close.
-  const chA = mod3.threadActions('channels', { number: 3, state: 'open', title: '#lobby' }, { onEdit() {}, onTogglePin() {}, onArchive() {}, canWrite: true })
+  const chA = mod3.threadActions('channels', { number: 3, state: 'open', title: '#lobby' }, { onEdit() {}, onTogglePin() {}, onArchive() {}, canWrite: true }).channel
   let t5 = R3.render(mod3.ThreadView, { ...base, channelActions: chA })
   open(t5); t5 = R3.render(mod3.ThreadView, { ...base, channelActions: chA })
   labels = headLabels(t5)
