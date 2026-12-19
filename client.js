@@ -1017,10 +1017,14 @@ window.__ModuleLoader__.load({
 .ghc-row-act:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
 @media (hover: none) { .ghc-row-act { opacity: 1; } }
 
-.ghc-main.ghc-welcome { flex: 1; min-height: 0; align-items: center; justify-content: center; gap: 20px; padding: 32px 24px; }
-.ghc-welcome-mark { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 18px; background: var(--ghc-tint); color: var(--ghc-accent); }
-.ghc-welcome-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
-.ghc-welcome-btn { min-height: 36px; padding: 8px 18px; border-radius: 999px; }
+.ghc-main.ghc-welcome { flex: 1; min-height: 0; align-items: center; justify-content: center; padding: 32px 24px; }
+.ghc-welcome-inner { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 28px 32px; border-radius: 16px; background: var(--ghc-wash); border: 1px solid var(--ghc-rule); }
+.ghc-welcome-mark { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--ghc-tint); color: var(--ghc-accent); }
+.ghc-welcome-actions { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.ghc-welcome-btn { min-height: 34px; padding: 7px 16px; border-radius: 999px; }
+.ghc-welcome-link { appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 2px; border-radius: 6px; cursor: pointer; }
+.ghc-welcome-link:hover { color: var(--ghc-accent); }
+.ghc-welcome-link:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
 
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
@@ -1507,10 +1511,12 @@ window.__ModuleLoader__.load({
     /** Create a brand-new issue in the current repo (title required, body optional). */
     function Welcome({ onNewChannel, onNewIssue }) {
       return h('div', { className: 'ghc-main ghc-welcome' },
-        h('div', { className: 'ghc-welcome-mark' }, h(ChatIcon, { size: 30 })),
-        h('div', { className: 'ghc-welcome-actions' },
-          h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary ghc-welcome-btn', onClick: onNewChannel }, '新建频道'),
-          h('button', { type: 'button', className: 'ghc-btn ghc-welcome-btn', onClick: onNewIssue }, '新建 Issue'),
+        h('div', { className: 'ghc-welcome-inner' },
+          h('div', { className: 'ghc-welcome-mark' }, h(ChatIcon, { size: 22 })),
+          h('div', { className: 'ghc-welcome-actions' },
+            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary ghc-welcome-btn', onClick: onNewChannel }, '新建频道'),
+            h('button', { type: 'button', className: 'ghc-welcome-link', onClick: onNewIssue }, '新建 Issue'),
+          ),
         ),
       )
     }
@@ -2116,7 +2122,7 @@ window.__ModuleLoader__.load({
               .catch(() => {})
           }
         }
-        es.addEventListener('thread', onThread)
+        if (es && typeof es.addEventListener === 'function') es.addEventListener('thread', onThread)
         return () => { try { es.close() } catch { /* ignore */ } }
       }, [repo, selected])
 
@@ -2162,16 +2168,24 @@ window.__ModuleLoader__.load({
           const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(restoreKey) : ''
           if (raw) last = JSON.parse(raw)
         } catch { last = null }
-        if (!last || last.number == null) return
-        const numStr = String(last.number)
-        if (last.mode === 'channels') {
-          const c = channels.find((x) => String(x.number) === numStr)
-          if (c && c.state !== 'closed' && c.state !== 'rejected') selectChannel(c.number)
-        } else {
-          const t = threads.find((x) => String(x.number) === numStr)
-          const dupChannel = channels.some((c) => String(c.number) === numStr)
-          if (t && !dupChannel && t.state !== 'closed' && t.state !== 'rejected') selectIssue(t.number)
+        const isOpen = (x) => x && x.state !== 'closed' && x.state !== 'rejected'
+        if (last && last.number != null) {
+          const numStr = String(last.number)
+          if (last.mode === 'channels') {
+            const c = channels.find((x) => String(x.number) === numStr)
+            if (isOpen(c)) { selectChannel(c.number); return }
+          } else {
+            const t = threads.find((x) => String(x.number) === numStr)
+            const dupChannel = channels.some((c) => String(c.number) === numStr)
+            if (t && !dupChannel && isOpen(t)) { selectIssue(t.number); return }
+          }
         }
+        // No usable history yet: open the first open channel, else first open issue.
+        const firstChannel = channels.find(isOpen)
+        if (firstChannel) { selectChannel(firstChannel.number); return }
+        const channelNums = new Set(channels.map((c) => String(c.number)))
+        const firstThread = threads.find((x) => !channelNums.has(String(x.number)) && isOpen(x))
+        if (firstThread) selectIssue(firstThread.number)
       }, [repo, selected, newOpen, newChannelOpen, editingChannel, channelsLoading, threadsLoading, channels, threads, selectChannel, selectIssue, restoreKey])
 
       const send = useCallback(async (replyTo) => {
