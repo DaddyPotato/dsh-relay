@@ -371,6 +371,23 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      " 的 Agent": "’s Agent",
+      " · 请求 @": " · requested @",
+      " · 等 ": " · waiting on ",
+      " · 负责人 @": " · owner @",
+      " · 授权至 ": " · granted until ",
+      "已认领 ": "Claimed ",
+      "已接手 ": "Accepted ",
+      "如：后端（不需要打 #）": "e.g. Backend (no # needed)",
+      "展开项目": "Expand Projects",
+      "折叠项目": "Collapse Projects",
+      "展开团队": "Expand Team",
+      "折叠团队": "Collapse Team",
+      "打开团队频道": "Open team channel",
+      "还没有团队频道": "No team channels yet",
+      "在团队仓库新建频道": "Create a channel in the team repository",
+      "新建团队频道": "New team channel",
+      "团队": "Team",
       "本地": "Local",
       "没有匹配的仓库": "No matching repositories",
       "全部": "All",
@@ -500,6 +517,10 @@ window.__ModuleLoader__.load({
       [/^最后回复 @(.+) · (.+)$/, 'Last reply @$1 · $2'],
       [/^至 (.+)$/, 'until $1'],
       [/^用 (.+) 回应$/, 'React with $1'],
+      [/^让 (.+) 的 Agent 接手$/, 'Let $1’s Agent take over'],
+      [/^@(.+) 的 Agent$/, '@$1’s Agent'],
+      [/^已接手 (.+)$/, 'Accepted $1'],
+      [/^已认领 (.+)$/, 'Claimed $1'],
     ]
     function translateString(str) {
       if (activeLang() !== 'en' || typeof str !== 'string' || !/[\u4e00-\u9fff]/.test(str)) return str
@@ -508,7 +529,14 @@ window.__ModuleLoader__.load({
         const m = re.exec(str)
         if (m) return typeof rep === 'function' ? rep(m) : str.replace(re, rep)
       }
-      return str
+      // Composite strings built with concatenation (task rows, etc.): translate
+      // the UI fragments without touching user-provided values between them.
+      let out = str
+      for (const [from, to] of [
+        [' · 负责人 @', ' · owner @'], [' · 等 ', ' · waiting on '], [' · 请求 @', ' · requested @'],
+        [' 接手', ' to take over'], [' · 授权至 ', ' · granted until '], [' 的 Agent', '’s Agent'],
+      ]) if (out.includes(from)) out = out.split(from).join(to)
+      return out
     }
     function tr(zh, vars) {
       let out = activeLang() === 'en' ? translateString(zh) : zh
@@ -566,6 +594,18 @@ window.__ModuleLoader__.load({
     /** The relay shell now carries the brand + title; chat shows no second title bar. */
     function paneChrome({ connected, viewer } = {}) {
       return { showTitleBar: false, identity: connected && viewer ? String(viewer) : '' }
+    }
+
+    /** A channel is unread when it was never read, or was updated after the last read. */
+    function isChannelUnread(c, key, readMap) {
+      return c.updatedAt ? (!readMap[key] || Date.parse(c.updatedAt) > readMap[key]) : false
+    }
+
+    /** How many of a repo's channels are unread; keys are `repo#number` like readMap. */
+    function teamUnreadCount(list, repo, readMap) {
+      let n = 0
+      for (const c of list) if (isChannelUnread(c, repo + '#' + c.number, readMap)) n++
+      return n
     }
 
     function chooseRepo({ chatRepo, repos, projectRepo, manual, hasSession, team }) {
@@ -2190,6 +2230,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-projects { margin-top: 4px; }
 .rl-projects-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px; }
 .rl-projects-title { margin: 0; flex: 1; min-width: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--rl-muted); }
+.rl-section-toggle { appearance: none; display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rl-section-toggle .rl-projects-title { flex: 0 1 auto; }
+.rl-section-toggle:hover .rl-projects-title { color: var(--rl-ink); }
+.rl-section-toggle:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; border-radius: 4px; }
 .rl-projects-head .rl-identity { display: inline-flex; align-items: center; flex: 0 1 auto; max-width: 46%; padding: 2px 7px; border-radius: 999px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rl-project-row { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--rl-ink); font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; transition: background-color 140ms ease-out, color 140ms ease-out; }
 .rl-project-row:hover { background: var(--rl-hover); }
@@ -4253,6 +4297,18 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       })
       const [draggingProject, setDraggingProject] = useState('')
       const [dropTarget, setDropTarget] = useState('')
+      const [teamOpen, setTeamOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/team-open') !== '0' } catch { return true } })
+      const [projectsOpen, setProjectsOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/projects-open') !== '0' } catch { return true } })
+      const toggleTeamOpen = () => setTeamOpen((v) => {
+        const next = !v
+        try { localStorage.setItem('dsh-relay/team-open', next ? '1' : '0') } catch { /* private mode */ }
+        return next
+      })
+      const toggleProjectsOpen = () => setProjectsOpen((v) => {
+        const next = !v
+        try { localStorage.setItem('dsh-relay/projects-open', next ? '1' : '0') } catch { /* private mode */ }
+        return next
+      })
       modeRef.current = mode
       selectedRef.current = selected
 
@@ -4794,7 +4850,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ...c,
             pinned: pinned.includes(key),
             archived: archived.includes(key),
-            unread: c.updatedAt ? (!readMap[key] || Date.parse(c.updatedAt) > readMap[key]) : false,
+            unread: isChannelUnread(c, key, readMap),
             subscribed: isSubscribed(c),
           }
         })
@@ -4938,27 +4994,42 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               // project. It is the chat repo's channels, always visible.
               teamRepo ? h('div', { className: 'rl-team' + (repoSource === 'team' ? ' is-active' : '') },
                 h('div', { className: 'rl-projects-head rl-team-head' },
-                  h('h3', { className: 'rl-projects-title' }, '团队'),
+                  h('button', {
+                    type: 'button', className: 'rl-section-toggle', 'aria-expanded': teamOpen ? 'true' : 'false',
+                    title: teamOpen ? '折叠团队' : '展开团队', onClick: toggleTeamOpen,
+                  },
+                    h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, teamOpen ? '▾' : '▸'),
+                    h('h3', { className: 'rl-projects-title' }, '团队'),
+                  ),
                   h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
                     onClick: () => openTeamChannel(null) }, '+'),
                 ),
                 // When the team repo is the active one its channels are already in `channels`.
-                (teamRepo === repo ? channels : teamChannels).length
-                  ? h(ChannelList, {
-                      channels: (teamRepo === repo ? channels : teamChannels).map((c) => ({ ...c, subscribed: c.subscribed !== false })),
-                      selected: teamRepo === repo && mode === 'channels' ? selected : null,
-                      onSelect: (num) => openTeamChannel(num),
-                      loading: false, error: '',
-                      onPin: teamRepo === repo ? (c) => togglePin(channelKey(c.number)) : null,
-                    })
-                  : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null) },
-                      repoSource === 'team' ? '还没有团队频道' : '打开团队频道'),
+                teamOpen
+                  ? ((teamRepo === repo ? channels : teamChannels).length
+                    ? h(ChannelList, {
+                        channels: (teamRepo === repo ? channels : teamChannels).map((c) => ({ ...c, subscribed: c.subscribed !== false })),
+                        selected: teamRepo === repo && mode === 'channels' ? selected : null,
+                        onSelect: (num) => openTeamChannel(num),
+                        loading: false, error: '',
+                        onPin: teamRepo === repo ? (c) => togglePin(channelKey(c.number)) : null,
+                      })
+                    : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null) },
+                        repoSource === 'team' ? '还没有团队频道' : '打开团队频道'))
+                  : null,
               ) : null,
               h('div', { className: 'rl-projects' },
                 h('div', { className: 'rl-projects-head' },
-                  h('h3', { className: 'rl-projects-title' }, '项目'),
+                  h('button', {
+                    type: 'button', className: 'rl-section-toggle', 'aria-expanded': projectsOpen ? 'true' : 'false',
+                    title: projectsOpen ? '折叠项目' : '展开项目', onClick: toggleProjectsOpen,
+                  },
+                    h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, projectsOpen ? '▾' : '▸'),
+                    h('h3', { className: 'rl-projects-title' }, '项目'),
+                  ),
                   connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
                 ),
+                projectsOpen ? [
                 orderedWorkspaceList.map((r) => {
                   const active = r === repo
                   const open = active && collapsedProject !== r
@@ -5036,6 +5107,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                       )
                     : null,
                 ),
+                ] : null,
               ),
             ),
           ),
@@ -5614,6 +5686,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       // Pure decision helpers, exported for tests.
       archivedStore,
       chooseRepo,
+      isChannelUnread,
+      teamUnreadCount,
       paneChrome,
       SetupWizard,
       DisconnectedPanel,
