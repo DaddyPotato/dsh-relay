@@ -1,12 +1,13 @@
 /**
  * Browser half of dsh-github-chat.
  *
- * Registers one left-sidebar entry (`sidebar.panellist` id `github-chat`) and
- * the main panel with the same id (`main` key `github-chat`). The panel is a
- * plain GitHub chat client: repository picker, issue/PR thread list, the
- * conversation, and a composer that posts a comment directly as the signed-in
- * user. Data comes from the Host's /api/github-chat routes; the token never
- * reaches the browser.
+ * Contributes a right-sidebar tab (sidebarRightTabs kind `github-chat`, body
+ * keyed `@local/dsh-github-chat` in `sidebar.right.pane.tab`) opened from a
+ * Session-header action button or the right-bar guide. It sits BESIDE the
+ * conversation, so the DSH chat input stays visible. The tab is a plain GitHub
+ * chat client: repository picker, issue/PR thread list, the conversation, and
+ * a composer that posts a comment directly as the signed-in user. Data comes
+ * from the Host's /api/github-chat routes; the token never reaches the browser.
  *
  * Plain browser JS (no build step): window.__ModuleLoader__.load with a lazy
  * factory whose id equals the package name; React comes from the module table.
