@@ -47,11 +47,19 @@ import { buildWorkDigest } from './lib/digest.js'
 import { DependencyWatcher } from './lib/watch-collab.js'
 import { SharedConventions, CONVENTIONS_PATH } from './lib/conventions.js'
 import { RequestWindows, READONLY_TOOLS } from './lib/readonly-guard.js'
+import { TaskProposals } from './lib/task-proposals.js'
 
 const execFileAsync = promisify(execFile)
 
 export const name = 'relay'
 export const inject = ['tools', 'agents']
+
+/** Chat repos shown as Spaces: chatRepo first, then any extra spaces; unique, non-blank. */
+export function normalizeSpaces(chatRepo, spaces) {
+  const first = String(chatRepo ?? '').trim()
+  const rest = Array.isArray(spaces) ? spaces.map((s) => String(s ?? '').trim()) : []
+  return [...new Set([first, ...rest].filter(Boolean))]
+}
 
 export const Config = Schema.object({
   /**
@@ -74,6 +82,12 @@ export const Config = Schema.object({
   cacheSeconds: Schema.number().default(30),
   /** Dedicated chat repo for Slack-like channels (issues carrying channelLabel). Empty disables channels. */
   chatRepo: Schema.string().default(''),
+  /**
+   * Chat repos shown side by side as Spaces in the sidebar. Each is a full
+   * channel workspace with its own channels. `chatRepo` stays the default
+   * (first) Space so older configs keep working; it is always included.
+   */
+  spaces: Schema.array(Schema.string()).default([]),
   /** Label that marks a channel issue in chatRepo. */
   channelLabel: Schema.string().default('channel'),
   /**
@@ -274,6 +288,7 @@ export function apply(ctx, config) {
   const requestBook = new RequestBook({ file: join(dirname(memoryStore.file), 'requests.json') })
   const tasksFor = () => new Tasks({ router: state.service.router, projects, repos: [...(config.repos ?? []), config.chatRepo].filter(Boolean) })
   const selfLogin = () => state.viewers?.github?.login || state.viewer?.login || ''
+  const taskProposals = new TaskProposals({ file: join(dirname(memoryStore.file), 'task-proposals.json') })
   // Read-only sandbox: a Session that was woken by a request/answer may only
   // call read-only tools until the human types again or the step budget is
   // spent. Enforced per call by a monotonic guard; Agents outside a window
@@ -1152,7 +1167,24 @@ export function apply(ctx, config) {
       }
       if (!number) throw new ToolArgsError(['number is required for ' + action])
       if (action === 'claim') return { task: await t.claim(repo, number, args.login || selfLogin()) }
-      if (action === 'handoff') return { task: await t.requestHandoff(repo, number, args.to) }
+      if (action === 'handoff') {
+        const task = await t.requestHandoff(repo, number, args.to)
+        // Ask the target the way the product says to: a numbered Agent Request
+        // (kind handoff) on the task issue. Their Host parks it unless they
+        // have allowed task.accept; their accept changes the owner.
+        const login = String(args.login || selfLogin() || '')
+        if (login && args.to) {
+          const text = `@${args.to} 请接手这条任务：${task.title}（${repo}#${number}）。接受用 relay_task accept，或在「任务」里点「接手」。`
+          const id = newRequestId()
+          const body = buildRequestBody(text, { id, kind: 'handoff', from: login, to: String(args.to), at: Date.now() })
+          const out = await state.service.postComment({ repo, number, body, agent: true })
+          await requestBook.add({ id, repo, number, kind: 'handoff', from: login, to: String(args.to), sessionId: (exec?.agent && exec.agent.id) || '' })
+          await requestBook.attachComment(id, out.comment.id)
+          activity.record({ kind: 'reply', repo, number, commentId: out.comment.id, body: text, author: out.comment.author, url: out.comment.url, at: Date.now() })
+          return { task, request: await requestBook.get(id), comment: out.comment }
+        }
+        return { task }
+      }
       if (action === 'accept') return { task: await t.acceptHandoff(repo, number, args.login || selfLogin()) }
       throw new ToolArgsError(['action must be list, create, update, claim, handoff or accept'])
     },
@@ -1371,7 +1403,13 @@ export function apply(ctx, config) {
         await editor.edit(entry, (current) => ({ ...current, repos: list }))
         return { repos: list }
       },
-      getChatConfig: () => ({ chatRepo: String(config.chatRepo ?? '').trim(), channelLabel: String(config.channelLabel ?? 'channel').trim() || 'channel', provider: state.provider || 'github', viewers: state.viewers || {} }),
+      getChatConfig: () => ({
+        chatRepo: String(config.chatRepo ?? '').trim(),
+        // Ordered, de-duplicated, chatRepo first; blank entries dropped.
+        spaces: normalizeSpaces(config.chatRepo, config.spaces),
+        channelLabel: String(config.channelLabel ?? 'channel').trim() || 'channel',
+        provider: state.provider || 'github', viewers: state.viewers || {},
+      }),
       tasksList: async ({ repo, project } = {}) => tasksFor().list({ repo: repo || undefined, project: project || undefined }),
       conventionsRead: (repo) => conventions.read(repo),
       conventionsList: (repo) => conventions.list(repo),
@@ -1379,6 +1417,10 @@ export function apply(ctx, config) {
       conventionsApprove: (id) => conventions.approve(id, { by: selfLogin() }),
       conventionsReject: (id) => conventions.reject(id),
       taskClaim: (repo, number) => tasksFor().claim(repo, number, selfLogin()),
+      taskPropose: (p) => taskProposals.add({ ...p, by: selfLogin() }),
+      taskProposalsList: (repo) => taskProposals.list({ repo }),
+      taskProposalConfirm: (id) => taskProposals.confirm(id, (p) => tasksFor().create({ repo: p.repo, title: p.title, body: p.source ? '来自讨论：@' + p.source.author + '：' + String(p.source.body || '').slice(0, 500) : '', owner: p.owner, deps: p.deps, acceptance: p.acceptance })),
+      taskProposalReject: (id) => taskProposals.reject(id),
       taskAccept: (repo, number) => tasksFor().acceptHandoff(repo, number, selfLogin()),
       requestsList: async ({ repo } = {}) => requestBook.list({ repo: repo || undefined }),
       workDigest: async ({ repo, project } = {}) => buildWorkDigest({
