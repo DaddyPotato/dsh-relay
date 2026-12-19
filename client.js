@@ -379,6 +379,12 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      "打开 GitHub 组织邀请": "Open GitHub organization invitations",
+      "组织邀请需要到 GitHub 接受：": "Organization invitations must be accepted on GitHub:",
+      "忽略": "Decline",
+      "接受": "Accept",
+      "没有待接受的仓库邀请。": "No pending repository invitations.",
+      "待接受邀请": "Pending invitations",
       "唤醒 Agent 的指令": "Command to wake the Agent",
       "已写入项目记忆": "Project memory updated",
       "应用": "Apply",
@@ -398,13 +404,13 @@ window.__ModuleLoader__.load({
       "如：后端（不需要打 #）": "e.g. Backend (no # needed)",
       "展开项目": "Expand Projects",
       "折叠项目": "Collapse Projects",
-      "展开团队": "Expand Team",
-      "折叠团队": "Collapse Team",
+      "展开团队": "Expand Space",
+      "折叠团队": "Collapse Space",
       "打开团队频道": "Open team channel",
       "还没有团队频道": "No team channels yet",
       "在团队仓库新建频道": "Create a channel in the team repository",
       "新建团队频道": "New team channel",
-      "团队": "Team",
+      "团队": "Space",
       "本地": "Local",
       "没有匹配的仓库": "No matching repositories",
       "全部": "All",
@@ -2542,6 +2548,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 /* Standalone /agent in message bodies reads as a command chip. */
 .rl-agent-command { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px 1px 4px; border-radius: 5px; background: var(--rl-tint); color: var(--rl-accent); font-size: 0.92em; font-weight: 600; line-height: 1.35; vertical-align: baseline; white-space: nowrap; }
 .rl-agent-command svg { display: block; flex: 0 0 auto; }
+
+/* ---- pending invitations in 跟进 ---- */
+.rl-invite-org { font-size: 11px; color: var(--rl-muted); line-height: 1.5; }
+.rl-invite-org .rl-md-link { font-weight: 600; }
 `
 
     const S = {
@@ -5747,7 +5757,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [count, setCount] = useState(0)
       useEffect(() => {
         let cancelled = false
-        const load = () => api('/inbox').then((d) => { if (!cancelled) setCount((d.entries || []).length + (d.followups || []).filter(r => r.attention).length) }).catch(() => {})
+        const load = () => Promise.all([
+          api('/inbox'),
+          api('/invitations').catch(() => ({ repository: [] })),
+        ]).then(([d, inv]) => {
+          if (cancelled) return
+          const invitations = (inv && Array.isArray(inv.repository)) ? inv.repository.length : 0
+          setCount((d.entries || []).length + (d.followups || []).filter(r => r.attention).length + invitations)
+        }).catch(() => {})
         load()
         const timer = setInterval(load, 12000)
         return () => { cancelled = true; clearInterval(timer) }
@@ -5877,6 +5894,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [error, setError] = useState('')
       const [tick, setTick] = useState(0)
       const [accepting, setAccepting] = useState(0)
+      const [invites, setInvites] = useState([])
+      const [inviteOrg, setInviteOrg] = useState({ supported: false, url: 'https://github.com/settings/organizations' })
+      const [inviteBusy, setInviteBusy] = useState(0)
+      const [inviteError, setInviteError] = useState('')
       const save = async data => {
         setBusy(true); setActionError('')
         try {
@@ -5919,12 +5940,15 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }, [])
       useEffect(() => {
         let cancelled = false
-        Promise.all([api('/inbox'), api('/agent-activity')])
-          .then(([ib, act]) => {
+        Promise.all([api('/inbox'), api('/agent-activity'), api('/invitations').catch(() => ({ repository: [], organization: {} }))])
+          .then(([ib, act, inv]) => {
             if (cancelled) return
             setInbox((ib && ib.entries) || [])
             setFollowups(ib.followups || [])
             setActivity((act && act.entries) || [])
+            setInvites((inv && Array.isArray(inv.repository)) ? inv.repository : [])
+            if (inv && inv.organization) setInviteOrg(inv.organization)
+            setInviteError((inv && inv.error) || '')
             setError(ib.followupError || ''); setLoading(false)
           })
           .catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
@@ -5935,10 +5959,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         track('inbox.open_thread')
         if (typeof openThread === 'function') openThread({ repo: e.repo, number: e.number, title: e.title || '' })
       }
+      const inviteAct = async (id, accept) => {
+        if (inviteBusy) return
+        setInviteBusy(id); setInviteError('')
+        try {
+          await api(accept ? '/invitation/accept' : '/invitation/decline', { method: 'POST', body: { id } })
+          setInvites((prev) => prev.filter((x) => x.id !== id))
+          setTick((v) => v + 1)
+        } catch (e) { setInviteError(String((e && e.message) || e)) } finally { setInviteBusy(0) }
+      }
       const ago = (iso) => relativeWhen(iso)
       const memLabel = (e) => (MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot || ''
 
-      const count = inbox.length + followups.filter(r => r.attention).length
+      const count = inbox.length + followups.filter(r => r.attention).length + invites.length
+      const orgInviteUrl = (inviteOrg && inviteOrg.url) || 'https://github.com/settings/organizations'
       return h('div', { className: 'rl-root rl-inbox-page' },
         h('div', { className: 'rl-header' },
           h(InboxIcon, { size: 20 }),
@@ -5952,6 +5986,22 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         actionError ? h('div', { className: 'rl-notice', role: 'alert' }, actionError) : null,
         h('div', { className: 'rl-inbox-body' },
           section === 'alerts' ? h(AlertSettings) : null,
+          h('section', { className: 'rl-inbox-section' },
+            h('h3', { className: 'rl-section-title' }, '待接受邀请' + (invites.length ? ' · ' + invites.length : '')),
+            inviteError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, inviteError) : null,
+            invites.length
+              ? h('div', { className: 'rl-inbox-list' }, invites.map((inv) => h('div', { key: inv.id, className: 'rl-inbox-row' },
+                  h('span', { className: 'rl-inbox-kind' }, '邀请'),
+                  h('div', { className: 'rl-inbox-main' },
+                    h('span', { className: 'rl-inbox-title' }, inv.repo),
+                    h('span', { className: 'rl-inbox-meta' }, (inv.inviter ? '@' + inv.inviter + ' · ' : '') + (inv.permissions || '') + (inv.createdAt ? ' · ' + ago(inv.createdAt) : '')),
+                  ),
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: inviteBusy !== 0, onClick: () => inviteAct(inv.id, true) }, inviteBusy === inv.id ? '…' : '接受'),
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: inviteBusy !== 0, onClick: () => inviteAct(inv.id, false) }, '忽略'),
+                )))
+              : h('div', { className: 'rl-empty' }, '没有待接受的仓库邀请。'),
+            h('div', { className: 'rl-invite-org' }, '组织邀请需要到 GitHub 接受：', h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '打开 GitHub 组织邀请')),
+          ),
           h('section', { className: 'rl-inbox-section' },
             h('div', { className: 'rl-follow-actions' },
               h('div', { className: 'rl-section-head' },
