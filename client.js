@@ -154,6 +154,7 @@ window.__ModuleLoader__.load({
 .ghc-member { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: var(--dsw-radius-sm, 6px); min-width: 0; }
 .ghc-avatar { width: 22px; height: 22px; border-radius: 50%; flex: 0 0 22px; background: var(--dsw-alias-bg-layer-2); object-fit: cover; }
 .ghc-member-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghc-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-brand-primary); margin-left: 6px; vertical-align: middle; }
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-sidebar { width: auto; flex: 0 0 auto; max-height: 42%; border-right: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -341,7 +342,11 @@ window.__ModuleLoader__.load({
           'aria-current': selected === c.number ? 'true' : undefined,
           onClick: () => onSelect(c.number), title: c.title,
         },
-          h('div', { className: 'ghc-item-title' }, c.title),
+          h('div', { className: 'ghc-item-title' },
+            c.pinned ? h('span', { className: 'ghc-badge', style: { marginRight: 6 } }, '置顶') : null,
+            c.title,
+            c.unread ? h('span', { className: 'ghc-dot', title: '有未读' }) : null,
+          ),
           c.topic ? h('div', { className: 'ghc-item-topic' }, c.topic) : null,
           h('div', { className: 'ghc-meta' }, (c.comments || 0) + ' 条消息 · ' + when(c.updatedAt)),
         )),
@@ -574,6 +579,14 @@ window.__ModuleLoader__.load({
       const [channelsError, setChannelsError] = useState('')
       const [newChannelOpen, setNewChannelOpen] = useState(false)
       const [editingChannel, setEditingChannel] = useState(false)
+      // Channel extras (stored in this browser's localStorage).
+      const [searchInput, setSearchInput] = useState('')
+      const [searchResults, setSearchResults] = useState(null)
+      const [searching, setSearching] = useState(false)
+      const [searchError, setSearchError] = useState('')
+      const [readMap, setReadMap] = useState({})
+      const [muted, setMuted] = useState({})
+      const [pinned, setPinned] = useState([])
       modeRef.current = mode
 
       // Initial handshake: who am I, which repos.
@@ -631,6 +644,28 @@ window.__ModuleLoader__.load({
         const timer = setInterval(() => { load(false) }, 5000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo, mode])
+
+      // Load local-only channel extras (read markers, mute, pin).
+      useEffect(() => {
+        if (typeof localStorage === 'undefined') return
+        try {
+          const r = JSON.parse(localStorage.getItem('dsh-github-chat/read') || '{}'); setReadMap(r && typeof r === 'object' ? r : {})
+          const m = JSON.parse(localStorage.getItem('dsh-github-chat/muted') || '{}'); setMuted(m && typeof m === 'object' ? m : {})
+          const p = JSON.parse(localStorage.getItem('dsh-github-chat/pinned') || '[]'); setPinned(Array.isArray(p) ? p : [])
+        } catch { /* ignore corrupt storage */ }
+      }, [])
+
+      // While a channel is open (and whenever new messages arrive in it), mark it read.
+      useEffect(() => {
+        if (mode !== 'channels' || selected == null) return
+        setReadMap((prev) => {
+          const last = prev[selected]
+          if (last && Date.now() - last < 1500) return prev
+          const next = { ...prev, [selected]: Date.now() }
+          try { localStorage.setItem('dsh-github-chat/read', JSON.stringify(next)) } catch { /* ignore */ }
+          return next
+        })
+      }, [mode, selected, detail ? detail.comments.length : 0])
 
       // Channel list (Slack-like) for the configured chat repo.
       useEffect(() => {
@@ -793,6 +828,35 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const runSearch = async () => {
+        const q = searchInput.trim()
+        if (!q) { setSearchResults(null); setSearchError(''); return }
+        setSearching(true); setSearchError('')
+        try {
+          const target = status.chatRepo || repo
+          const d = await api('/search?repo=' + encodeURIComponent(target) + '&q=' + encodeURIComponent(q))
+          setSearchResults(d.threads || [])
+        } catch (e) {
+          setSearchError(String((e && e.message) || e)); setSearchResults([])
+        } finally {
+          setSearching(false)
+        }
+      }
+      const clearSearch = () => { setSearchInput(''); setSearchResults(null); setSearchError('') }
+
+      const togglePin = (num) => setPinned((prev) => {
+        const has = prev.includes(num)
+        const next = has ? prev.filter((x) => x !== num) : [...prev, num]
+        try { localStorage.setItem('dsh-github-chat/pinned', JSON.stringify(next)) } catch { /* ignore */ }
+        return next
+      })
+      const toggleMute = (num) => setMuted((prev) => {
+        const next = { ...prev }
+        if (next[num]) delete next[num]; else next[num] = true
+        try { localStorage.setItem('dsh-github-chat/muted', JSON.stringify(next)) } catch { /* ignore */ }
+        return next
+      })
+
       const onChannelEdited = useCallback((issue) => {
         setEditingChannel(false)
         if (!issue) return
@@ -817,6 +881,13 @@ window.__ModuleLoader__.load({
 
       const connected = status.connected
       const repos = status.repos || []
+      const channelView = channels
+        .map((c) => ({
+          ...c,
+          pinned: pinned.includes(c.number),
+          unread: !muted[c.number] && (c.updatedAt ? (!readMap[c.number] || Date.parse(c.updatedAt) > readMap[c.number]) : false),
+        }))
+        .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))
 
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
@@ -838,9 +909,22 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ghc-sidebar' },
             h('div', { className: 'ghc-sidebar-head' },
               mode === 'channels'
-                ? h('div', { className: 'ghc-row' },
-                    h('span', { className: 'ghc-meta ghc-grow ghc-repo', title: status.chatRepo || '' }, status.chatRepo || '未配置 chatRepo'),
-                    h('button', { type: 'button', className: 'ghc-btn', 'aria-expanded': newChannelOpen, onClick: () => setNewChannelOpen((v) => !v) }, '＋ 新建频道'),
+                ? h('div', { className: 'ghc-col' },
+                    h('div', { className: 'ghc-row' },
+                      h('span', { className: 'ghc-meta ghc-grow ghc-repo', title: status.chatRepo || '' }, status.chatRepo || '未配置 chatRepo'),
+                      h('button', { type: 'button', className: 'ghc-btn', 'aria-expanded': newChannelOpen, onClick: () => setNewChannelOpen((v) => !v) }, '＋ 新建频道'),
+                    ),
+                    h('div', { className: 'ghc-row' },
+                      h('input', {
+                        className: 'ghc-input', placeholder: '搜索频道 / 消息…', 'aria-label': '搜索频道或消息',
+                        value: searchInput,
+                        onChange: (e) => { setSearchInput(e.target.value); if (!e.target.value) setSearchResults(null) },
+                        onKeyDown: (e) => { if (e.key === 'Enter') runSearch(); if (e.key === 'Escape') clearSearch() },
+                      }),
+                      searchResults !== null ? h('button', { type: 'button', className: 'ghc-btn', title: '清除搜索', onClick: clearSearch }, '×') : null,
+                    ),
+                    searching ? h('div', { className: 'ghc-meta' }, '搜索中…') : null,
+                    searchError ? h('div', { className: 'ghc-meta ghc-error' }, searchError) : null,
                   )
                 : h('div', { className: 'ghc-col' },
                     repos.length
@@ -858,7 +942,11 @@ window.__ModuleLoader__.load({
                   ),
             ),
             mode === 'channels'
-              ? h(ChannelList, { channels, selected, onSelect: selectThread, loading: channelsLoading, error: channelsError })
+              ? searchResults !== null
+                ? (searchResults.length
+                    ? h(ThreadList, { threads: searchResults, selected: null, onSelect: selectThread, loading: false, error: '' })
+                    : h('div', { className: 'ghc-empty' }, '没有匹配的频道或消息。'))
+                : h(ChannelList, { channels: channelView, selected, onSelect: selectThread, loading: channelsLoading, error: channelsError })
               : h(ThreadList, { threads, selected, onSelect: selectThread, loading: threadsLoading, error: threadsError }),
           ),
           h('div', { className: 'ghc-main-slot' },
@@ -874,6 +962,8 @@ window.__ModuleLoader__.load({
                       extraActions: mode === 'channels' && detail ? [
                         h('button', { key: 'edit', type: 'button', className: 'ghc-btn', onClick: () => setEditingChannel(true) }, '编辑频道'),
                         h('button', { key: 'archive', type: 'button', className: 'ghc-btn', onClick: () => changeChannelState(detail.thread.state === 'open' ? 'closed' : 'open') }, detail.thread.state === 'open' ? '归档' : '重新打开'),
+                        h('button', { key: 'pin', type: 'button', className: 'ghc-btn', onClick: () => togglePin(detail.number) }, pinned.includes(detail.number) ? '取消置顶' : '置顶'),
+                        h('button', { key: 'mute', type: 'button', className: 'ghc-btn', onClick: () => toggleMute(detail.number) }, muted[detail.number] ? '取消静音' : '静音'),
                       ] : null,
                     }),
           ),
