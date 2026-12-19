@@ -379,6 +379,14 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      "已写入项目记忆": "Project memory updated",
+      "应用": "Apply",
+      "确认后会写入空白槽位，不覆盖已有记忆。": "Applying fills empty slots only and never overwrites existing memory.",
+      "初始化草稿": "Memory draft",
+      "初始化超时，请重试": "Initialization timed out — try again",
+      "等待 Agent 生成草稿…": "Waiting for the Agent to draft…",
+      "初始化中…": "Initializing…",
+      "初始化项目记忆": "Initialize project memory",
       " 的 Agent": "’s Agent",
       " · 请求 @": " · requested @",
       " · 等 ": " · waiting on ",
@@ -2511,6 +2519,19 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 /* Team channels read as children of the Team heading. */
 .rl-team .rl-list { padding-left: 15px; }
 .rl-team .rl-item { padding-left: 10px; padding-right: 10px; }
+
+/* ---- project memory initialization ---- */
+.rl-memory-init-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--rl-rule); border-radius: 14px; background: var(--rl-surface); }
+.rl-memory-init-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.rl-memory-init-copy { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.rl-memory-init-copy .rl-wizard-section-title { margin: 0; }
+.rl-memory-init-status { font-size: 11px; color: var(--rl-muted); }
+.rl-memory-init-draft { display: flex; flex-direction: column; gap: 10px; }
+.rl-memory-init-draft-head { display: flex; align-items: baseline; gap: 8px; }
+.rl-memory-init-hint { font-size: 11px; color: var(--rl-muted); }
+.rl-memory-init-field { display: flex; flex-direction: column; gap: 4px; }
+.rl-memory-init-label { font-size: 11.5px; font-weight: 600; color: var(--rl-muted); }
+.rl-memory-init-draft .rl-memory-textarea { min-height: 70px; background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.5; }
 `
 
     const S = {
@@ -3620,6 +3641,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     }
 
     const MEMORY_SCOPE_NAMES = { personal: '我的工作方式', workspace: '项目上下文', channel: '频道上下文', thread: '任务上下文' }
+    const MEMORY_INIT_SLOT_KEYS = ['design_style', 'requirements', 'conventions', 'decisions']
     const MEMORY_SLOT_NAMES = {
       personal: { reply_style: '回复风格', collab_rules: '协作规则', common_background: '常用背景' },
       workspace: { design_style: '设计风格与思路', requirements: '需求与边界', conventions: '约定', decisions: '关键决策' },
@@ -3628,7 +3650,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     }
 
     /** Long-term memory page: 我的工作方式 + 项目上下文 in one flowing document (no tabs). */
-    function MemoryPanel() {
+    function MemoryPanel(props) {
+      const sessionId = (props && props.sessionId) || ''
       const [facts, setFacts] = useState(repoStore.get())
       useEffect(() => repoStore.subscribe(setFacts), [])
       const [meRepo, setMeRepo] = useState('')
@@ -3640,6 +3663,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [error, setError] = useState('')
       const [busyKey, setBusyKey] = useState('')
       const [maxChars, setMaxChars] = useState(4000)
+      const [sessionProject, setSessionProject] = useState('')
+      const [refreshTick, setRefreshTick] = useState(0)
+      const [init, setInit] = useState({ status: 'idle' })
+      const [initDraft, setInitDraft] = useState(null)
+      const [initBusy, setInitBusy] = useState(false)
+      const [initError, setInitError] = useState('')
+      const [initNote, setInitNote] = useState('')
       const repo = facts.repo || meRepo
 
       useEffect(() => {
@@ -3649,6 +3679,15 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         }).catch(() => {})
         return () => { cancelled = true }
       }, [])
+
+      useEffect(() => {
+        if (!sessionId) { setSessionProject(''); return undefined }
+        let cancelled = false
+        api('/project?sessionId=' + encodeURIComponent(sessionId))
+          .then((d) => { if (!cancelled) setSessionProject((d && d.repo) || '') })
+          .catch(() => { if (!cancelled) setSessionProject('') })
+        return () => { cancelled = true }
+      }, [sessionId])
 
       useEffect(() => {
         let cancelled = false
@@ -3666,7 +3705,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           setLoading(false)
         }).catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
         return () => { cancelled = true }
-      }, [repo])
+      }, [repo, refreshTick])
 
       const applyResult = (scope, d) => {
         if (!d || !Array.isArray(d.slots)) return
@@ -3701,6 +3740,50 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setEditingKey('')
         setError('')
       }
+      const repoKey = (r) => String(r || '').replace(/^(?:github|gitee):/i, '').toLowerCase()
+      const canInit = Boolean(sessionId && repo && sessionProject && repoKey(sessionProject) === repoKey(repo))
+
+      useEffect(() => { setInitDraft(null); setInitError(''); setInitNote('') }, [repo, sessionId])
+      useEffect(() => {
+        if (!canInit) { setInit({ status: 'idle' }); return undefined }
+        let cancelled = false
+        api('/memory/init?sessionId=' + encodeURIComponent(sessionId) + '&repo=' + encodeURIComponent(repo))
+          .then((d) => { if (!cancelled && d) setInit(d) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [canInit, sessionId, repo])
+      useEffect(() => {
+        if (!canInit || !init || init.status !== 'pending') return undefined
+        let cancelled = false
+        const timer = setInterval(() => {
+          api('/memory/init?sessionId=' + encodeURIComponent(sessionId) + '&repo=' + encodeURIComponent(repo))
+            .then((d) => { if (!cancelled && d) setInit(d) }).catch(() => {})
+        }, 1500)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [canInit, sessionId, repo, init && init.status])
+      useEffect(() => {
+        if (init && init.status === 'ready' && init.slots) setInitDraft((prev) => prev || { ...init.slots })
+      }, [init && init.status])
+
+      const startInit = () => {
+        if (!canInit || initBusy) return
+        setInitBusy(true); setInitError(''); setInitNote(''); setInitDraft(null)
+        api('/memory/init', { method: 'POST', body: { sessionId, repo } })
+          .then((d) => setInit(d || { status: 'pending' }))
+          .catch((e) => setInitError(String((e && e.message) || e)))
+          .finally(() => setInitBusy(false))
+      }
+      const applyInit = () => {
+        if (!initDraft || initBusy) return
+        setInitBusy(true); setInitError(''); setInitNote('')
+        api('/memory/init/apply', { method: 'POST', body: { sessionId, repo, slots: initDraft } })
+          .then(() => { setInit({ status: 'idle' }); setInitDraft(null); setInitNote('已写入项目记忆'); setRefreshTick((v) => v + 1) })
+          .catch((e) => setInitError(String((e && e.message) || e)))
+          .finally(() => setInitBusy(false))
+      }
+      const cancelInit = () => {
+        setInitDraft(null); setInitError(''); setInitNote(''); setInit({ status: 'idle' })
+        api('/memory/init/cancel', { method: 'POST', body: { sessionId, repo } }).catch(() => {})
+      }
       const strip = repoStatus(facts)
       const ordered = [...contexts].sort((a, b) => {
         const rank = (sc) => sc === 'workspace' ? 0 : sc === 'personal' ? 1 : 2
@@ -3719,6 +3802,37 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         ),
         error ? h('div', { className: 'rl-notice' }, error) : null,
         h('div', { className: 'rl-memory' },
+          canInit ? h('section', { className: 'rl-memory-init-card' },
+            h('div', { className: 'rl-memory-init-head' },
+              h('div', { className: 'rl-memory-init-copy' },
+                h('h3', { className: 'rl-wizard-section-title' }, '初始化项目记忆'),
+                init.status === 'pending' ? h('span', { className: 'rl-memory-init-status' }, '等待 Agent 生成草稿…') : null,
+                init.status === 'timeout' ? h('span', { className: 'rl-memory-init-status' }, '初始化超时，请重试') : null,
+              ),
+              init.status === 'ready' ? null : h('button', {
+                type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary',
+                disabled: initBusy || init.status === 'pending', onClick: startInit,
+              }, initBusy || init.status === 'pending' ? '初始化中…' : '初始化项目记忆'),
+            ),
+            initError ? h('div', { className: 'rl-form-error', role: 'alert' }, initError) : null,
+            initNote ? h('div', { className: 'rl-wizard-note', role: 'status' }, initNote) : null,
+            init.status === 'ready' && initDraft ? h('div', { className: 'rl-memory-init-draft' },
+              h('div', { className: 'rl-memory-init-draft-head' }, h('span', { className: 'rl-memory-slot-label' }, '初始化草稿')),
+              h('div', { className: 'rl-memory-init-hint' }, '确认后会写入空白槽位，不覆盖已有记忆。'),
+              MEMORY_INIT_SLOT_KEYS.map((slot) => h('label', { key: slot, className: 'rl-memory-init-field' },
+                h('span', { className: 'rl-memory-init-label' }, MEMORY_SLOT_NAMES.workspace[slot] || slot),
+                h('textarea', {
+                  className: 'rl-memory-textarea', rows: 3, value: initDraft[slot] || '',
+                  onChange: (e) => setInitDraft((prev) => ({ ...(prev || {}), [slot]: e.target.value })),
+                }),
+              )),
+              h('div', { className: 'rl-memory-slot-foot' },
+                h('span', { className: 'rl-grow' }),
+                h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: initBusy, onClick: cancelInit }, '取消'),
+                h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: initBusy, onClick: applyInit }, initBusy ? '保存中…' : '应用'),
+              ),
+            ) : null,
+          ) : null,
           loading && !contexts.length ? h('div', { className: 'rl-empty' }, '正在读取…') : null,
           !loading && !contexts.length ? h('div', { className: 'rl-empty' }, '还没有可编辑的记忆。') : null,
           ordered.map((ctx) => {
@@ -4345,7 +4459,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   : view === 'tasks' ? h(TasksView, { openThread: (t) => { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } })
                     : view === 'requests' ? h(RequestsView, { openThread: (r) => { inboxJumpStore.set({ repo: r.repo, number: r.number }); setView('chat') } })
                       : view === 'permissions' ? h(PermissionsView, {})
-                  : view === 'memory' ? h(MemoryPanel, {})
+                  : view === 'memory' ? h(MemoryPanel, { sessionId: props && props.sessionId })
                     : view === 'settings' ? h(SettingsPanel, { onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
                       : h(AgentActivityPanel, {}),
         ),
@@ -4433,7 +4547,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [searchResults, setSearchResults] = useState(null)
       const [searching, setSearching] = useState(false)
       const [searchError, setSearchError] = useState('')
-      const [readMap, setReadMap] = useState({})
+      // Seeded synchronously (like pinned/archived): starting from {} would
+      // make the first frame count every channel as unread, flash the team
+      // badge, then drop it once the effect below loaded the real markers.
+      const [readMap, setReadMap] = useState(() => {
+        if (typeof localStorage === 'undefined') return {}
+        try { const r = JSON.parse(localStorage.getItem('dsh-relay/read') || '{}'); return r && typeof r === 'object' ? r : {} } catch { return {} }
+      })
       const [pinned, setPinned] = useState(() => pinnedStore().read())
       // Archive: "I am done looking at this" — local, per browser, like pin.
       const [archived, setArchived] = useState(() => archivedStore().read())
@@ -4576,14 +4696,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         const timer = setInterval(() => { load(false) }, 5000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo, status.phase])
-
-      // Load local-only channel extras (read markers; pins load via pinnedStore).
-      useEffect(() => {
-        if (typeof localStorage === 'undefined') return
-        try {
-          const r = JSON.parse(localStorage.getItem('dsh-relay/read') || '{}'); setReadMap(r && typeof r === 'object' ? r : {})
-        } catch { /* ignore corrupt storage */ }
-      }, [])
 
       // While a channel is open (and whenever new messages arrive in it), mark it read.
       // Keys are `${repo}#${number}` so different workspaces never collide.

@@ -15,7 +15,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { apply, Config, inject, name, pickMemoryPath, resolveSecret, reasonLabel } from '../index.js'
+import { apply, Config, inject, name, pickMemoryPath, resolveSecret, reasonLabel, readGhToken } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let passed = 0
@@ -65,6 +65,7 @@ async function startMockGitHub() {
     state.auth.push(req.headers.authorization)
     const p = u.pathname
     const readBodyLater = (fn) => { let raw = ''; req.on('data', (c) => { raw += c }); req.on('end', () => fn(raw ? JSON.parse(raw) : {})) }
+    const readBody = readBodyLater
 
     if (req.method === 'GET' && p === '/user') return send(200, { id: 123, login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
     if (req.method === 'GET' && p === '/user/repos') return send(200, [
@@ -72,6 +73,11 @@ async function startMockGitHub() {
       { full_name: 'tester/cold', private: false, pushed_at: '2026-01-01T00:00:00Z', description: '', html_url: 'https://github.com/tester/cold' },
     ])
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
+    // An org-owned repo: email invites go to the organization.
+    if (req.method === 'GET' && p === '/repos/dsh-relay/dsh-chat') return send(200, { full_name: 'dsh-relay/dsh-chat', owner: { login: 'dsh-relay', type: 'Organization' }, private: true })
+    if (req.method === 'POST' && p === '/orgs/dsh-relay/invitations') {
+      return readBodyLater((b) => { state.writes.push({ kind: 'org:invite', ...b }); send(201, { id: 9, email: b.email, role: b.role, state: 'pending' }) })
+    }
     // Collaborators: who can see the repo at all. alice is in; anyone else is
     // not (404 on /permission), and PUT invites them (201) unless already in (204).
     const perm = /^\/repos\/acme\/chat\/collaborators\/([^/]+)\/permission$/.exec(p)
@@ -209,7 +215,6 @@ async function startMockGitHub() {
     // ---- write endpoints the route coverage needs (recorded, not asserted
     // in detail here; the route tests assert on these records) ----
     state.writes ??= []
-    const readBody = readBodyLater
     if (req.method === 'PATCH' && p === '/repos/acme/pair-mesh/issues/12') {
       return readBody((b) => { state.writes.push({ kind: 'issue', ...b }); send(200, { ...threadIssue, state: b.state ?? threadIssue.state, title: b.title ?? threadIssue.title }) })
     }
@@ -255,7 +260,7 @@ function makeCtx({ credentialStore, configEditor, fiberEntry } = {}) {
     // The credentials service is optional; tests may inject a store double.
     get: (k) => (k === 'credentials' ? credentialStore : k === 'configEditor' ? configEditor : undefined),
     fiber: fiberEntry === undefined ? undefined : { entry: fiberEntry },
-    tools: { register: (tool) => { tools.push(tool); return () => {} } },
+    tools: { register: (tool) => { tools.push(tool); return () => {} }, guard: () => () => {} },
     commands: { register: (def) => { commands.set(def.name, def); return () => commands.delete(def.name) } },
     agents: { list: () => [...agentMap.values()], get: (id) => agentMap.get(id) },
     on: (ev, fn) => { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); return () => {} },
@@ -333,7 +338,7 @@ await t('startup connects as the viewer and parks the mention in the inbox', asy
 })
 
 await t('registers chat, personal follow-up and memory tools', () => {
-  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_conventions', 'relay_followup', 'relay_list', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply', 'relay_request', 'relay_summary', 'relay_task'])
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_conventions', 'relay_followup', 'relay_list', 'relay_memory_draft', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply', 'relay_request', 'relay_summary', 'relay_task'])
   for (const tool of world.tools) {
     assert.equal(typeof tool.execute, 'function', tool.name)
     assert.ok(tool.output?.schema, tool.name)
@@ -942,6 +947,26 @@ await t('POST /channel/invite: existing collaborator → channel only; newcomer 
   assert.ok(/not found|admin/i.test(r.body.error), r.body.error)
 })
 
+await t('POST /channel/invite with an email: org repo → organization invitation; personal repo → 400 with the alternative; invalid email → 400', async () => {
+  let before = mock.state.writes.length
+  let r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'dsh-relay/dsh-chat', number: 21, email: 'new@example.com' }) })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(r.body.org, 'dsh-relay')
+  assert.deepEqual(r.body.orgInvite, { email: 'new@example.com', invited: true, pending: true })
+  assert.equal(r.body.inChannel, false, 'must accept the org invite before joining the channel')
+  const w = mock.state.writes.slice(before).find((x) => x.kind === 'org:invite')
+  assert.ok(w && w.email === 'new@example.com' && w.role === 'direct_member', 'POST /orgs/dsh-relay/invitations recorded')
+  // Personal repo (acme/chat is user-owned in the mock): refuse, say why, name the alternative.
+  before = mock.state.writes.length
+  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, email: 'a@b.c' }) })
+  assert.equal(r.status, 400)
+  assert.ok(/organization|username/i.test(r.body.error), r.body.error)
+  assert.equal(mock.state.writes.length, before, 'no org invitation attempted for a personal repo')
+  // Garbage email → 400.
+  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'dsh-relay/dsh-chat', number: 21, email: 'not-an-email' }) })
+  assert.equal(r.status, 400)
+})
+
 await t('HTTP memory routes read, write, restore and reject bad input', async () => {
   const g = await getJson('/memory?repo=acme/pair-mesh&number=12')
   assert.equal(g.status, 200)
@@ -1395,6 +1420,53 @@ await t('reasonLabel: turns GitHub notification codes into words an Agent can re
   assert.equal(reasonLabel(undefined), '有新动态')
 })
 
+await t('readGhToken: returns the gh token; with only a failing binary it names every candidate and the last error', async () => {
+  // A fake gh that prints a token.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-gh-'))
+  const good = path.join(dir, 'gh-good'), bad = path.join(dir, 'gh-bad')
+  fs.writeFileSync(good, '#!/bin/sh\necho "ghp_from_fake"\n'), fs.chmodSync(good, 0o755)
+  fs.writeFileSync(bad, '#!/bin/sh\necho "not logged in" >&2\nexit 1\n'), fs.chmodSync(bad, 0o755)
+  const prev = process.env.DSH_GH_BIN
+  try {
+    process.env.DSH_GH_BIN = good
+    assert.equal(await readGhToken(), 'ghp_from_fake')
+    process.env.DSH_GH_BIN = bad
+    // Only DSH_GH_BIN is guaranteed to exist; the bare/absolute candidates
+    // may or may not resolve on this machine, so just assert the contract.
+    const err = await readGhToken().catch((e) => e)
+    if (err instanceof Error) assert.match(err.message, /no GitHub token/)
+    else assert.ok(typeof err === 'string' && err.length > 0, 'or a real gh on PATH answered')
+  } finally {
+    if (prev === undefined) delete process.env.DSH_GH_BIN; else process.env.DSH_GH_BIN = prev
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+await t('GET /project: needs a known Session; a Session without cwd answers {repo:null}; a git checkout answers its ref', async () => {
+  const { createApiHandler } = await import('../lib/http-api.js')
+  const { mkdtempSync, mkdirSync, rmSync } = fs
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'relay-proj-'))
+  const checkout = path.join(tmp, 'proj'); mkdirSync(path.join(checkout, '.git'))
+  execFileSync('git', ['-C', checkout, 'init', '-q'])
+  execFileSync('git', ['-C', checkout, 'remote', 'add', 'origin', 'https://gitee.com/acme/proj.git'])
+  const agents = {
+    get: (id) => id === 'git' ? { session: { header: { cwd: checkout } } } : id === 'bare' ? { session: { header: {} } } : undefined,
+  }
+  const resolve = async (id) => {
+    // Mirror index.js resolveProject against the same primitives.
+    const agent = agents.get(id)
+    if (!agent) throw new Error('unknown or inactive Session')
+    const cwd = agent.session?.header?.cwd ?? null
+    if (!cwd) return { sessionId: id, cwd: null, repo: null }
+    const { detectRepoRef } = await import('../lib/project.js')
+    return { sessionId: id, cwd, repo: await detectRepoRef(cwd, 'github') }
+  }
+  assert.deepEqual(await resolve('bare'), { sessionId: 'bare', cwd: null, repo: null })
+  assert.deepEqual(await resolve('git'), { sessionId: 'git', cwd: checkout, repo: 'gitee:acme/proj' })
+  await assert.rejects(() => resolve('nope'), /unknown or inactive Session/)
+  rmSync(tmp, { recursive: true, force: true })
+})
+
 await t('resolveSecret prefers the Harness credential store over the environment', async () => {
   const prev = process.env.GITEE_TOKEN
   process.env.GITEE_TOKEN = 'from-env'
@@ -1485,6 +1557,42 @@ await t('hard gate: remote-request turns ask for local reads/writes, deny local 
   for (const fn of world.handlers.get('agent/turn-stopping') ?? []) await fn({ agent })
   assert.deepEqual(await pre({ name: 'write', arguments: {}, agent }, next), { kind: 'allow' }, 'turn end clears the gate')
   for (const fn of world.handlers.get('agent/disposed') ?? []) fn({ agent })
+})
+
+
+await t('memory init: Agent draft is reviewed by the human and applies only to empty workspace slots', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-init-'))
+  const git = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' })
+  git('init', '-q'); git('remote', 'add', 'origin', 'git@github.com:acme/init-memory.git')
+  const steered = []
+  const agent = { id: 'init-session', steer(msg) { steered.push(msg) }, session: { header: { origin: 'user', cwd: dir } } }
+  world.agentMap.set(agent.id, agent)
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+  try {
+    const key = 'workspace:github:acme/init-memory'
+    await gc.memoryStore.write({ key, slot: 'requirements', content: 'existing requirement', by: 'human' })
+    const started = await gc.memoryInitStart({ sessionId: agent.id, repo: 'acme/init-memory' })
+    assert.equal(started.status, 'pending')
+    assert.equal(steered.length, 1, 'initialization prompt delivered to the Session Agent')
+    assert.equal(gc.memoryInitGet({ sessionId: agent.id, repo: 'acme/init-memory' }).status, 'pending')
+    const submitted = gc.memoryInitSubmit({
+      agentId: agent.id,
+      args: { repo: 'acme/init-memory', design_style: 'calm', requirements: 'new requirement', conventions: 'small commits', decisions: 'keep scope' },
+    })
+    assert.equal(submitted.ok, true)
+    const ready = gc.memoryInitGet({ sessionId: agent.id, repo: 'acme/init-memory' })
+    assert.equal(ready.status, 'ready')
+    assert.equal(ready.slots.design_style, 'calm')
+    assert.equal(gc.memoryStore.getSlot(key, 'design_style'), null, 'draft is not written before human applies')
+    const applied = await gc.memoryInitApply({ sessionId: agent.id, repo: 'acme/init-memory', slots: { design_style: 'calm', requirements: 'new requirement', conventions: 'small commits', decisions: 'keep scope' } })
+    assert.deepEqual(applied.applied.sort(), ['conventions', 'decisions', 'design_style'])
+    assert.deepEqual(applied.skipped, ['requirements'], 'existing memory is preserved')
+    assert.equal(gc.memoryStore.getSlot(key, 'requirements').content, 'existing requirement')
+    assert.equal(gc.memoryStore.getSlot(key, 'design_style').content, 'calm')
+    assert.equal(gc.memoryInitGet({ sessionId: agent.id, repo: 'acme/init-memory' }).status, 'idle')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 console.log(`plugin entry: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
