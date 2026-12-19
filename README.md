@@ -37,6 +37,10 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   without hanging off a code repository; an empty repo is enough.
 - **No new server, no new identity.** GitHub holds the data and the permissions;
   the plugin reuses the local `gh auth login` token. The browser never sees it.
+- **Gitee adapter** — `provider: gitee` swaps the client for an OpenAPI v5 adapter
+  (`lib/gitee.js`, `access_token` via config.token or `GITEE_TOKEN`). Issue keys are
+  strings like `I9ABCD`. Adapter-level tests use a fake fetch; not yet verified against
+  a live Gitee token. Gitee: no GraphQL branch details, notification watcher disabled.
 
 See [docs/DETAIL.md](docs/DETAIL.md) for usage, configuration and limits.
 
@@ -57,6 +61,8 @@ lib/watcher.js      notification polling + dedupe -> events
 lib/chat-service.js single business implementation (panel + tools)
 lib/http-api.js     JSON API handler registered on ctx.webServer
 lib/project.js      Session cwd -> git remote -> GitHub owner/name
+lib/provider.js     provider factory (github | gitee) + default API bases
+lib/gitee.js        Gitee OpenAPI v5 adapter (duck-types GitHubClient)
 lib/watch-hub.js    shared per-thread poller feeding the SSE stream
 lib/inbox.js        parked notifications awaiting human approval
 lib/sessions.js     which DSH Sessions are addressable + delivery

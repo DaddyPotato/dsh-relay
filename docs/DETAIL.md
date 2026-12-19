@@ -97,12 +97,27 @@
     chatRepo: octocat/team-chat   # 专用聊天仓库（Slack 式频道的容器）；留空 = 不启用频道模式
     channelLabel: channel      # 聊天仓库里标记「这条 issue 是一个频道」的 label
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
-    apiBase: https://api.github.com
-    token: ''              # 留空：使用 gh auth token 的登录
+    provider: github       # github（REST+GraphQL）| gitee（OpenAPI v5）
+    apiBase: ''            # 留空 = 按 provider 取默认（GitHub: https://api.github.com；Gitee: https://gitee.com/api/v5）
+    token: ''              # GitHub：留空用 gh auth token；Gitee：填 Gitee 私人令牌，或设 GITEE_TOKEN 环境变量
     httpApi: true          # 在 DSH 自带 web server 上注册 /api/github-chat
 ```
 
 `apiBase` 可指向 GitHub Enterprise 或测试用的 mock 服务。
+
+### Gitee 适配
+
+把 `provider` 设为 `gitee`，并给一个有仓库/issue 权限的 Gitee 私人令牌（`token` 或 `GITEE_TOKEN`），
+再把 `chatRepo` / `repos` / `channelLabel` 指到 Gitee 的组织仓库即可。认证走 `access_token` 查询参数，
+不用 `gh`。Gitee issue 编号是字符串（如 `I9ABCD`），面板与 ChatService 已按字符串兼容。
+
+已知差异（v1 适配）：
+- 没有 GraphQL：分支列表只有分支名/短 SHA（没有最近提交标题、作者、时间，也不标默认分支）。
+- **通知轮询 watcher 在 Gitee 下关闭**：Gitee 通知载荷不同，`/gh-inbox` 的 @ 通知只对 GitHub 生效；聊天面板本身可用
+  （当前线程的 WatchHub 用内容的 SHA1 当 ETag 轮询，非 GitHub 的 304 免费配额）。
+- 搜索走 Gitee `/search/issues`（拼了 `关键词 owner/repo` 并尽量按仓库过滤；实际行为需真实令牌验证）。
+- 表情回应没有做（Gitee 也没接）；成员/参与者、频道编辑、评论、新建 issue 已按同一套方法映射到 Gitee 接口。
+- Gitee 的 state 还可能是 progressing/rejected，面板按原样显示。
 
 ## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
 

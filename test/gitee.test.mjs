@@ -1,0 +1,132 @@
+// GiteeClient adapter tests with a fake fetch (OpenAPI v5 shapes).
+import assert from 'node:assert/strict'
+import { GiteeClient } from '../lib/gitee.js'
+import { createClient, defaultApiBase, GITHUB_DEFAULT_BASE } from '../lib/provider.js'
+import { GitHubClient } from '../lib/github.js'
+
+let passed = 0
+const ok = (m) => { passed++; console.log('  ok  ', m) }
+const t = async (m, fn) => { try { await fn(); ok(m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
+const user = { login: 'giteeuser', name: 'G', avatar_url: 'http://a' }
+const issue = { number: 'I9ABCD', title: 'Gitee issue', state: 'open', body: 'hello', user, comments: 2,
+  created_at: '2026-12-18T00:00:00Z', updated_at: '2026-12-19T00:00:00Z', html_url: 'https://gitee.com/o/r/issues/I9ABCD' }
+const comment = { id: 501, body: 'hi', user, created_at: '2026-12-19T01:00:00Z' }
+
+function makeGitee(handler) {
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    const u = new URL(url)
+    calls.push({ url, path: u.pathname.replace(/^\/api\/v5/, ''), query: u.searchParams, init })
+    return handler(u, init)
+  }
+  const client = new GiteeClient({ token: 'gitee-token', apiBase: 'https://gitee.example/api/v5', fetchImpl })
+  return { client, calls }
+}
+
+console.log('gitee adapter')
+
+await t('provider factory picks the client and defaults per provider', () => {
+  assert.equal(defaultApiBase('gitee'), 'https://gitee.com/api/v5')
+  assert.equal(defaultApiBase('github'), GITHUB_DEFAULT_BASE)
+  assert.ok(createClient({ provider: 'gitee', token: 'x' }) instanceof GiteeClient)
+  assert.ok(createClient({ provider: 'github', token: 'x' }) instanceof GitHubClient)
+  assert.throws(() => new GiteeClient({}), /access token is required/)
+})
+
+await t('viewer + access_token query param', async () => {
+  const { client, calls } = makeGitee(() => json(user))
+  const v = await client.viewer()
+  assert.deepEqual(v, { login: 'giteeuser', name: 'G', avatarUrl: 'http://a' })
+  assert.equal(calls[0].path, '/user')
+  assert.equal(calls[0].query.get('access_token'), 'gitee-token')
+})
+
+await t('listThreads maps Gitee string issue numbers and state/labels params', async () => {
+  const { client, calls } = makeGitee(() => json([issue]))
+  const list = await client.listThreads('o/r', { state: 'all', labels: 'channel' })
+  assert.equal(list.length, 1)
+  assert.equal(list[0].number, 'I9ABCD')
+  assert.equal(list[0].title, 'Gitee issue')
+  assert.equal(list[0].author, 'giteeuser')
+  assert.equal(list[0].comments, 2)
+  assert.equal(list[0].isPull, false)
+  assert.equal(calls[0].path, '/repos/o/r/issues')
+  assert.equal(calls[0].query.get('state'), null)
+  assert.equal(calls[0].query.get('labels'), 'channel')
+  await client.listThreads('o/r', { state: 'open' })
+  assert.equal(calls[1].query.get('state'), 'open')
+})
+
+await t('get/listComments/postComment/createIssue/updateIssue use the issue key in the path', async () => {
+  const { client, calls } = makeGitee((u, init) => {
+    if (init.method === 'GET' && u.pathname.endsWith('/comments')) return json([comment])
+    if (init.method === 'POST' && u.pathname.endsWith('/comments')) return json({ ...comment, id: 900 })
+    if (init.method === 'POST') return json(issue)
+    if (init.method === 'PATCH') return json({ ...issue, title: 'renamed', state: 'closed' })
+    return json(issue)
+  })
+  const th = await client.getThread('o/r', 'I9ABCD')
+  assert.equal(th.number, 'I9ABCD')
+  assert.equal(calls[0].path, '/repos/o/r/issues/I9ABCD')
+
+  const cs = await client.listComments('o/r', 'I9ABCD')
+  assert.equal(cs[0].id, 501)
+  assert.equal(cs[0].author, 'giteeuser')
+
+  const posted = await client.postComment('o/r', 'I9ABCD', 'reply')
+  assert.equal(posted.id, 900)
+  assert.deepEqual(JSON.parse(calls[2].init.body), { body: 'reply' })
+
+  const created = await client.createIssue('o/r', '#新频道', 'topic', ['channel'])
+  assert.equal(created.number, 'I9ABCD')
+  assert.deepEqual(JSON.parse(calls[3].init.body), { title: '#新频道', body: 'topic', labels: 'channel' })
+
+  const updated = await client.updateIssue('o/r', 'I9ABCD', { title: 'renamed', state: 'closed' })
+  assert.equal(updated.title, 'renamed')
+  assert.equal(updated.state, 'closed')
+  assert.equal(calls[4].init.method, 'PATCH')
+  assert.deepEqual(JSON.parse(calls[4].init.body), { title: 'renamed', state: 'closed' })
+})
+
+await t('collaborators / search / branches map to the shared shapes', async () => {
+  const { client } = makeGitee((u) => {
+    if (u.pathname.endsWith('/collaborators')) return json([{ ...user, permission: 'admin' }])
+    if (u.pathname.endsWith('/search/issues')) return json([{ ...issue, repository: { full_name: 'o/r' } }, { ...issue, number: 'OTHER', repository: { full_name: 'x/y' } }])
+    if (u.pathname.endsWith('/branches')) return json([{ name: 'master', commit: { sha: 'aaa' } }])
+    return json(issue)
+  })
+  const ms = await client.listCollaborators('o/r')
+  assert.equal(ms[0].login, 'giteeuser')
+  assert.equal(ms[0].role, 'admin')
+
+  const sr = await client.searchIssues('o/r', '部署')
+  assert.equal(sr.length, 1)
+  assert.equal(sr[0].number, 'I9ABCD')
+
+  const br = await client.repoBranches('o/r')
+  assert.equal(br.branches[0].name, 'master')
+  assert.equal(br.branches[0].sha, 'aaa')
+  assert.equal((await client.listOpenPulls('o/r')).length, 0)
+})
+
+await t('conditional helpers synthesize an ETag from the payload', async () => {
+  const { client } = makeGitee((u) => u.pathname.endsWith('/comments') ? json([comment]) : json(issue))
+  const a = await client.getThreadConditional('o/r', 'I9ABCD', undefined)
+  assert.equal(a.notModified, false)
+  assert.ok(a.etag)
+  const b = await client.getThreadConditional('o/r', 'I9ABCD', a.etag)
+  assert.equal(b.notModified, true)
+  assert.equal(b.thread, null)
+  const c = await client.listCommentsConditional('o/r', 'I9ABCD', undefined)
+  assert.equal(c.notModified, false)
+  assert.equal((await client.listCommentsConditional('o/r', 'I9ABCD', c.etag)).notModified, true)
+})
+
+await t('non-OK responses throw with status and Gitee message', async () => {
+  const { client } = makeGitee(() => json({ message: 'Not Found' }, 404))
+  await assert.rejects(() => client.getThread('o/r', 'I9ABCD'), /Gitee 404: Not Found/)
+})
+
+console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

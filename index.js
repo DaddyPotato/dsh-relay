@@ -21,7 +21,7 @@ import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { GitHubClient } from './lib/github.js'
+import { createClient, defaultApiBase } from './lib/provider.js'
 import { Watcher } from './lib/watcher.js'
 import { ChatService, MAX_COMMENT_CHARS } from './lib/chat-service.js'
 import { SessionRegistry } from './lib/sessions.js'
@@ -52,8 +52,10 @@ export const Config = Schema.object({
    * default Session and wakes the Agent.
    */
   inbound: Schema.union(['inbox', 'steer']).default('inbox'),
-  /** GitHub REST base URL. Override for GitHub Enterprise or tests. */
-  apiBase: Schema.string().default('https://api.github.com'),
+  /** Issue provider: github (REST+GraphQL) or gitee (OpenAPI v5). */
+  provider: Schema.union(['github', 'gitee']).default('github'),
+  /** API base URL. Empty = https://api.github.com (github) or https://gitee.com/api/v5 (gitee). */
+  apiBase: Schema.string().default(''),
   /**
    * Optional token override. Leave empty to read the token from the local
    * `gh auth login` session (`gh auth token`); that is the normal setup.
@@ -409,28 +411,44 @@ export function apply(ctx, config) {
     for (const agent of existing) if (registry.register(agent)) adopted++
     if (adopted) log('github-chat: adopted', adopted, 'existing session(s)')
 
+    const provider = config.provider === 'gitee' ? 'gitee' : 'github'
     let token = typeof config.token === 'string' ? config.token.trim() : ''
-    if (!token) token = await readGhToken()
-    const github = new GitHubClient({ token, apiBase: config.apiBase })
+    if (!token) {
+      if (provider === 'gitee') token = String(process.env.GITEE_TOKEN ?? '').trim()
+      if (!token) {
+        if (provider === 'gitee') {
+          throw new Error('Gitee access token is required: set config.token or the GITEE_TOKEN environment variable')
+        }
+        token = await readGhToken()
+      }
+    }
+    const apiBase = config.apiBase || defaultApiBase(provider)
+    const github = createClient({ provider, token, apiBase })
+    state.provider = provider
+    state.apiBase = apiBase
     state.github = github
     state.service = new ChatService({ github, config })
 
     try {
       state.viewer = await state.service.viewer()
-      log('github-chat: connected to GitHub as', state.viewer.login)
+      log(`github-chat: connected to ${provider} as`, state.viewer.login)
     } catch (err) {
-      warn(`github-chat: GitHub connection check failed: ${err?.message ?? err}`)
+      warn(`github-chat: ${provider} connection check failed: ${err?.message ?? err}`)
     }
 
-    const watcher = new Watcher({
-      github,
-      onEvent,
-      logger: ctx.logger,
-      pollSeconds: config.pollSeconds,
-    })
-    state.watcher = watcher
-    const stop = watcher.start()
-    ctx.effect(() => () => stop())
+    if (provider === 'github') {
+      const watcher = new Watcher({
+        github,
+        onEvent,
+        logger: ctx.logger,
+        pollSeconds: config.pollSeconds,
+      })
+      state.watcher = watcher
+      const stop = watcher.start()
+      ctx.effect(() => () => stop())
+    } else {
+      log('github-chat: Gitee provider — notification polling watcher is disabled (use the panel)')
+    }
   }
 
   state.ready = start().catch((err) => {
