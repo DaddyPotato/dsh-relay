@@ -516,6 +516,11 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Human-readable provider name for titles/messages (GitHub / Gitee). */
+    function providerName(provider) {
+      return provider === 'gitee' ? 'Gitee' : provider === 'github' ? 'GitHub' : '仓库'
+    }
+
     /** Members tab: repo collaborators + per-channel participants (who spoke). */
     function MembersPanel(props) {
       const [me, setMe] = useState(null)
@@ -533,7 +538,7 @@ window.__ModuleLoader__.load({
             const d = await api('/me')
             if (cancelled) return
             setMe(d)
-            if (!d.connected) throw new Error(d.error || '未连接 GitHub')
+            if (!d.connected) throw new Error(d.error || '未连接代码托管账号')
             let r = d.chatRepo || (d.repos && d.repos[0]) || ''
             const sid = props && props.sessionId
             if (!d.chatRepo && sid) {
@@ -577,7 +582,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
           h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'ghc-title' }, 'GitHub 成员'),
+          h('h2', { className: 'ghc-title' }, providerName(me && me.provider) + ' 成员'),
           h('span', { className: 'ghc-grow' }),
           h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo),
         ),
@@ -974,7 +979,7 @@ window.__ModuleLoader__.load({
           .catch((e) => setSendError(String((e && e.message) || e)))
       }
 
-      if (status.phase === 'loading') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '正在连接 GitHub…'))
+      if (status.phase === 'loading') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '正在连接…'))
 
       const connected = status.connected
       const repos = status.repos || []
@@ -989,7 +994,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
           h(ChatIcon, { size: 20 }),
-          h('h2', { className: 'ghc-title' }, 'GitHub 聊天'),
+          h('h2', { className: 'ghc-title' }, providerName(status.provider) + ' 聊天'),
           h('span', { className: 'ghc-grow' }),
           status.chatRepo ? h('div', { className: 'ghc-seg', role: 'group', 'aria-label': '视图' },
             h('button', { type: 'button', className: 'ghc-seg-btn' + (mode === 'channels' ? ' is-active' : ''), 'aria-pressed': mode === 'channels', onClick: () => switchMode('channels') }, '频道'),
@@ -997,10 +1002,14 @@ window.__ModuleLoader__.load({
           ) : null,
           h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', title: '查看仓库分支（只读）', onClick: () => { if (props && typeof props.openBranches === 'function') props.openBranches() } }, '分支'),
           h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', title: '查看仓库成员与频道参与者', onClick: () => { if (props && typeof props.openMembers === 'function') props.openMembers() } }, '成员'),
-          connected && status.viewer ? h('span', { className: 'ghc-meta ghc-viewer', title: '以这个 GitHub 账号发言' }, '以 @' + status.viewer.login + ' 身份') : null,
+          connected && status.viewer ? h('span', { className: 'ghc-meta ghc-viewer', title: '以这个账号发言' }, '以 @' + status.viewer.login + ' 身份') : null,
         ),
         !connected ? h('div', { className: 'ghc-notice' },
-          '未连接 GitHub' + (status.error ? '：' + status.error : '') + '。请在终端运行 gh auth login 后重载插件。',
+          (status.provider ? '未连接 ' + providerName(status.provider) : '未连接')
+            + (status.error ? '：' + status.error : '')
+            + (status.provider === 'gitee'
+              ? '。请检查插件配置里的 Gitee 令牌（token 或 GITEE_TOKEN）后重载插件。'
+              : '。请在终端运行 gh auth login 后重载插件。'),
         ) : null,
         h('div', { className: 'ghc-body' },
           h('div', { className: 'ghc-sidebar' },
@@ -1085,13 +1094,15 @@ window.__ModuleLoader__.load({
       const [ready, setReady] = useState(false)
       const [error, setError] = useState('')
       const [data, setData] = useState(null)
+      const [provider, setProvider] = useState('')
 
       useEffect(() => {
         let cancelled = false
         ;(async () => {
           try {
             const me = await api('/me')
-            if (!me.connected) throw new Error(me.error || '未连接 GitHub')
+            if (!cancelled) setProvider(me.provider || '')
+            if (!me.connected) throw new Error(me.error || '未连接代码托管账号')
             let r = (me.repos && me.repos[0]) || ''
             const sid = props && props.sessionId
             if (sid) {
@@ -1101,7 +1112,7 @@ window.__ModuleLoader__.load({
               } catch { /* keep the configured default */ }
             }
             if (cancelled) return
-            if (!r) { setError('没有可用的仓库：先用 GitHub 聊天面板选一个仓库'); setReady(true); return }
+            if (!r) { setError('没有可用的仓库：先在聊天面板选一个仓库'); setReady(true); return }
             setRepo(r); setReady(true)
           } catch (e) {
             if (!cancelled) { setError(String((e && e.message) || e)); setReady(true) }
@@ -1132,7 +1143,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
           h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'ghc-title' }, 'GitHub 分支'),
+          h('h2', { className: 'ghc-title' }, providerName(provider) + ' 分支'),
           h('span', { className: 'ghc-grow' }),
           h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo),
         ),
@@ -1148,7 +1159,7 @@ window.__ModuleLoader__.load({
                       b.isDefault ? h('span', { className: 'ghc-badge' }, '默认') : null,
                       b.pr ? h('span', { className: 'ghc-meta ghc-repo' }, 'PR #' + b.pr.number + ' · ' + b.pr.title) : null,
                       h('span', { className: 'ghc-grow' }),
-                      h('a', { className: 'ghc-link', href: b.url, target: '_blank', rel: 'noreferrer' }, '在 GitHub 打开'),
+                      h('a', { className: 'ghc-link', href: b.url, target: '_blank', rel: 'noreferrer' }, '在网页打开'),
                     ),
                     h('div', { className: 'ghc-branch-msg' }, b.message || '（无提交信息）'),
                     h('div', { className: 'ghc-meta' }, (b.author ? '@' + b.author + ' · ' : '') + (b.date ? when(b.date) : '') + (b.sha ? ' · ' + b.sha.slice(0, 7) : '')),
@@ -1169,9 +1180,9 @@ window.__ModuleLoader__.load({
       return h('button', {
         type: 'button',
         className: 'ghc-header-action',
-        title: '在右侧栏打开 GitHub 聊天（对话与输入框保持可见）',
+        title: '在右侧栏打开仓库聊天（对话与输入框保持可见）',
         onClick: () => { if (props && typeof props.open === 'function') props.open() },
-      }, h(ChatIcon, { size: 15 }), h('span', null, 'GitHub 聊天'))
+      }, h(ChatIcon, { size: 15 }), h('span', null, '仓库聊天'))
     }
 
     return {
@@ -1195,12 +1206,12 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: TAB_ID,
           kind: TAB_KIND,
-          title: () => 'GitHub 聊天',
+          title: () => '仓库聊天',
           guide: [{
             id: TAB_KIND,
             order: 50,
-            title: () => 'GitHub 聊天',
-            description: () => '把 GitHub 的 issue / PR 线程当作聊天频道，和当前对话并排看',
+            title: () => '仓库聊天',
+            description: () => '把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看',
           }],
         }))
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
@@ -1211,11 +1222,11 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: BRANCH_ID,
           kind: BRANCH_KIND,
-          title: () => 'GitHub 分支',
+          title: () => '分支',
           guide: [{
             id: BRANCH_KIND,
             order: 51,
-            title: () => 'GitHub 分支',
+            title: () => '分支',
             description: () => '只读查看仓库分支、最近提交和对应的 PR',
           }],
         }))
@@ -1226,11 +1237,11 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: MEMBERS_ID,
           kind: MEMBERS_KIND,
-          title: () => 'GitHub 成员',
+          title: () => '成员',
           guide: [{
             id: MEMBERS_KIND,
             order: 52,
-            title: () => 'GitHub 成员',
+            title: () => '成员',
             description: () => '查看仓库成员（collaborators）和频道的参与者',
           }],
         }))
@@ -1242,7 +1253,7 @@ window.__ModuleLoader__.load({
           name: 'conversation.session.header.actions',
           id: 'github-chat-open',
           order: 50,
-          label: 'GitHub 聊天',
+          label: '仓库聊天',
           inject: () => ({ open: () => ctx.sidebarRight.openTab(TAB_KIND) }),
         }, HeaderOpenButton)))
       },
