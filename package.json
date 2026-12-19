@@ -2,7 +2,7 @@
   "name": "@local/dsh-github-chat",
   "version": "0.1.0",
   "private": true,
-  "description": "GitHub issues and PRs as a chat panel inside DeepSeek Harness: read threads, comment directly, and get woken when someone @-mentions you.",
+  "description": "Repo issues and PRs as a chat panel inside DeepSeek Harness: read threads, comment directly, and get woken on mentions (GitHub + Gitee).",
   "type": "module",
   "exports": {
     ".": "./index.js",
