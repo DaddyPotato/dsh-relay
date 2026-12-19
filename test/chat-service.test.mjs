@@ -287,4 +287,29 @@ await t('parseReplyMarker strips the leading "@author" a reply carries for GitHu
   assert.equal(e.body, '👍')
 })
 
+
+await t('repoChoices merges both providers, prefixes non-default, flags configured, sorts by push', async () => {
+  const github = {
+    defaultProvider: 'github',
+    async listRepos(p) {
+      if (p === 'github') return [
+        { name: 'me/old', private: false, pushedAt: '2026-01-01T00:00:00Z', description: '', fork: false, url: 'u1' },
+        { name: 'me/new', private: true, pushedAt: '2026-12-19T00:00:00Z', description: 'd', fork: false, url: 'u2' },
+      ]
+      if (p === 'gitee') return [{ name: 'org/r', private: true, pushedAt: '2026-06-01T00:00:00Z', description: '', fork: false, url: 'u3' }]
+      return []
+    },
+  }
+  const svc = new ChatService({ github, config: { repos: ['me/new'], chatRepo: 'me/new', channelLabel: 'channel', provider: 'github' } })
+  const out = await svc.repoChoices()
+  assert.deepEqual(out.map((r) => r.ref), ['me/new', 'gitee:org/r', 'me/old'], 'newest first; gitee keeps its prefix')
+  assert.deepEqual(out.map((r) => r.configured), [true, false, false], 'configured flags come from config.repos')
+  assert.equal(out[1].provider, 'gitee')
+})
+await t('repoChoices tolerates a provider that fails or is not connected', async () => {
+  const github = { defaultProvider: 'gitee', async listRepos(p) { if (p === 'github') throw new Error('not connected'); return [{ name: 'o/k', private: false, pushedAt: '', description: '', fork: false, url: '' }] } }
+  const svc = new ChatService({ github, config: { repos: [], chatRepo: '', channelLabel: 'channel', provider: 'gitee' } })
+  const out = await svc.repoChoices()
+  assert.deepEqual(out.map((r) => r.ref), ['o/k'], 'default provider gitee needs no prefix; github failure is skipped')
+})
 console.log(`chat service: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

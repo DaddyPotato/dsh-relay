@@ -56,9 +56,10 @@ const ctx = {
   get: () => undefined,
 }
 mod.apply(ctx)
-const chat = regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.inject && r.component)
-const Panel = chat.component
-const props = { sessionId: 'sess-1', ...chat.opts.inject() }
+// The pane is RelayShell now (one tab, views inside); render the chat view
+// itself, which is exported for exactly this.
+const Panel = mod.ChatPanel
+const props = { sessionId: 'sess-1' }
 
 /** Expand a React element tree, invoking function components. */
 function expand(node) {
@@ -117,12 +118,12 @@ assert(/#设计/.test(flat), 'an unsubscribed channel stays in the list')
 assert(/is-unsubscribed/.test(flat), 'unsubscribed rows are toned down, not hidden')
 { const iSub = flat.indexOf('#大厅'), iUnsub = flat.indexOf('#设计'); assert(iSub !== -1 && iUnsub !== -1 && iSub < iUnsub, 'subscribed channels sort before unsubscribed ones') }
 assert(!/正在连接/.test(flat), 'panel left the loading state')
-// The workspace switcher is merged into one control in the sidebar head.
-{ const n = (flat.match(/aria-label":"工作区"/g) || []).length
-  assert(n === 1, `exactly one workspace switcher (found ${n})`)
-  assert(/rl-workspace"/.test(flat) && !/rl-workspace-note/.test(flat), 'picker has no extra status note (removed by request)')
-  const header = flat.slice(0, flat.indexOf('rl-body'))
-  assert(!/aria-label":"工作区"/.test(header), 'the header no longer carries a switcher') }
+// The sidebar is a project tree now (7b3fbdf): the active project expands
+// into its channels/issues and the Agent inbox sits outside the tree.
+assert(/rl-projects"/.test(flat), 'project tree present')
+assert(/rl-project-row is-active/.test(flat), 'the active project row is marked')
+assert(/rl-project-children/.test(flat), 'the active project expands into channels and issues')
+assert(/rl-inbox-entry/.test(flat), 'the Agent inbox sits outside the project tree')
 // Navigation belongs to the host tab strip: the chat header has no overflow
 // menu, and the signed-in identity is shown as quiet status.
 assert(!/aria-haspopup":"menu"/.test(flat.slice(0, flat.indexOf('rl-body'))), 'chat header has no ⋯ overflow menu')

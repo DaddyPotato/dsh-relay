@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Repo chat",
+    "title": "Relay",
     "description": "Treats GitHub or Gitee issue and PR threads as chat channels: a right-sidebar panel beside the DSH conversation to read discussions and post comments directly. Works with GitHub (REST/GraphQL) and Gitee (OpenAPI v5); identity and access reuse your account token/login and code stays in Git.",
     "detail": "docs/DETAIL.md"
   }
