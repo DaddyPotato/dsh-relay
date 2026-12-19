@@ -1,6 +1,6 @@
 // GitHub REST client unit tests with a fake fetch.
 import assert from 'node:assert/strict'
-import { GitHubClient, GitHubError, normalizeRepo, normalizeNumber, threadFromIssue, commentFromApi } from '../lib/github.js'
+import { GitHubClient, GitHubError, normalizeRepo, normalizeNumber, normalizeReactionContent, threadFromIssue, commentFromApi } from '../lib/github.js'
 
 let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
@@ -31,6 +31,43 @@ const issue = (over = {}) => ({
 })
 
 console.log('github client')
+
+// ---- reaction content names (GraphQL vs REST) -----------------------------
+// GitHub's GraphQL `ReactionContent` enum is UPPERCASE (`HEART`, `THUMBS_UP`)
+// while REST uses lowercase / symbol names (`heart`, `+1`). The UI keys its
+// emoji table by the REST name, so GraphQL values must be normalised here —
+// otherwise a pill renders the enum text "HEART 1" instead of "❤️ 1".
+await t('normalizeReactionContent maps GraphQL enum names to REST names and passes REST names through', () => {
+  assert.equal(normalizeReactionContent('HEART'), 'heart')
+  assert.equal(normalizeReactionContent('THUMBS_UP'), '+1')
+  assert.equal(normalizeReactionContent('THUMBS_DOWN'), '-1')
+  assert.equal(normalizeReactionContent('LAUGH'), 'laugh')
+  assert.equal(normalizeReactionContent('HOORAY'), 'hooray')
+  assert.equal(normalizeReactionContent('CONFUSED'), 'confused')
+  assert.equal(normalizeReactionContent('ROCKET'), 'rocket')
+  assert.equal(normalizeReactionContent('EYES'), 'eyes')
+  assert.equal(normalizeReactionContent('heart'), 'heart', 'REST name is already canonical')
+  assert.equal(normalizeReactionContent('+1'), '+1')
+  assert.equal(normalizeReactionContent('UNKNOWN_FUTURE'), 'UNKNOWN_FUTURE', 'unknown values pass through untouched')
+  assert.equal(normalizeReactionContent(undefined), '', 'missing → empty string')
+})
+await t('listThreadReactions normalises GraphQL enum content so every pill has a REST name', async () => {
+  const graphql = {
+    data: { repository: { issueOrPullRequest: { comments: { nodes: [
+      { databaseId: 1, reactions: { nodes: [{ content: 'HEART' }, { content: 'HEART' }, { content: 'THUMBS_UP' }] } },
+      { databaseId: 2, reactions: { nodes: [] } },
+    ] } } } },
+  }
+  const { client, calls } = makeClient(() => json(graphql))
+  const out = await client.listThreadReactions('acme/chat', 7)
+  assert.equal(out.supported, true)
+  assert.equal(calls.length, 1)
+  assert.ok(String(calls[0].url).endsWith('/graphql'), 'one GraphQL round trip')
+  assert.deepEqual(out.reactions, {
+    1: [{ content: 'heart', count: 2 }, { content: '+1', count: 1 }],
+    2: [],
+  })
+})
 
 await t('normalizeRepo accepts owner/name and rejects junk', () => {
   assert.equal(normalizeRepo('acme/pair-mesh'), 'acme/pair-mesh')
