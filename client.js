@@ -120,7 +120,7 @@ window.__ModuleLoader__.load({
 
     /** Read/write the pinned list in localStorage; silently a no-op without a window. */
     function pinnedStore() {
-      const KEY = 'ghc:pinned'
+      const KEY = 'dsh-github-chat/pinned'
       const read = () => {
         try { return normalizePinned(JSON.parse(localStorage.getItem(KEY) || '[]')) } catch { return [] }
       }
@@ -703,6 +703,19 @@ window.__ModuleLoader__.load({
 .ghc-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--ghc-accent); background: var(--ghc-tint); border-radius: 999px; padding: 3px 10px; }
 @media (hover: none) { .ghc-msg-actions { opacity: 1; } }
 
+/* ---- Slack-like threads ---- */
+.ghc-thread-replies { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--ghc-rule); display: flex; flex-direction: column; gap: 2px; }
+.ghc-thread-toggle { align-self: flex-start; appearance: none; border: 0; background: transparent; color: var(--ghc-accent); padding: 2px 4px; border-radius: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.ghc-thread-toggle:hover { background: var(--ghc-tint); }
+.ghc-thread-toggle:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.ghc-thread-replies .ghc-msg { padding: 6px 4px; margin: 0; border-radius: 10px; }
+.ghc-thread-replies .ghc-msg-avatar { flex-basis: 24px; width: 24px; height: 24px; font-size: 11px; }
+.ghc-thread-replies .ghc-author { font-size: 12px; }
+.ghc-thread-replies .ghc-msg-actions { opacity: 1; }
+.ghc-reply-banner { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11.5px; font-weight: 600; }
+.ghc-reply-banner .ghc-msg-act { color: inherit; padding: 1px 4px; opacity: 0.85; }
+.ghc-reply-banner .ghc-msg-act:hover { background: var(--ghc-bg); color: var(--ghc-accent); }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -791,6 +804,8 @@ window.__ModuleLoader__.load({
       const [editDraft, setEditDraft] = useState('')
       const [busyId, setBusyId] = useState(null)
       const [flash, setFlash] = useState('')
+      const [replyTarget, setReplyTarget] = useState(null)
+      const [collapsedThreads, setCollapsedThreads] = useState({})
       const messageCount = detail ? detail.comments.length : 0
       useEffect(() => {
         const el = scrollRef.current
@@ -868,7 +883,7 @@ window.__ModuleLoader__.load({
       const saveEdit = (c) => {
         if (!repo || busyId || !editDraft.trim()) return
         setBusyId('edit:' + c.id)
-        api('/comment/update', { method: 'POST', body: { repo, id: c.id, body: editDraft } })
+        api('/comment/update', { method: 'POST', body: { repo, id: c.id, body: editDraft, replyTo: c.replyTo } })
           .then(() => { setEditingId(null); setEditDraft(''); if (typeof onRefresh === 'function') return onRefresh() })
           .catch((e) => say(String((e && e.message) || e)))
           .then(() => setBusyId(null))
@@ -894,6 +909,12 @@ window.__ModuleLoader__.load({
         if (typeof setDraft === 'function') setDraft(next)
         if (el && typeof el.focus === 'function') el.focus()
       }
+
+      const sendNow = () => {
+        if (sending || !draft.trim()) return
+        const target = replyTarget ? replyTarget.id : undefined
+        Promise.resolve(onSend(target)).then(() => setReplyTarget(null)).catch(() => {})
+      }
       const backButton = onBack ? h('button', { type: 'button', className: 'ghc-back', onClick: onBack }, '← 返回') : null
       if (loading && !detail) return h('div', { className: 'ghc-main' }, backButton, h(SkeletonList))
       if (error) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty ghc-error' }, error))
@@ -909,11 +930,28 @@ window.__ModuleLoader__.load({
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
       }
 
-      const renderMessage = (c, idx) => {
+      // Group flat comments into Slack-like threads using replyTo (hidden marker).
+      const byId = new Map(detail.comments.map((c) => [c.id, c]))
+      const rootIdOf = new Map()
+      const roots = []
+      const childrenOf = new Map()
+      for (const c of detail.comments) {
+        let cur = c
+        let guard = 0
+        while (cur && cur.replyTo && byId.has(cur.replyTo) && guard++ < 30) cur = byId.get(cur.replyTo)
+        rootIdOf.set(c.id, cur.id)
+        if (cur.id === c.id) roots.push(c)
+        else {
+          if (!childrenOf.has(cur.id)) childrenOf.set(cur.id, [])
+          childrenOf.get(cur.id).push(c)
+        }
+      }
+
+      const renderMessage = (c, idx, depth = 0) => {
         const prev = idx > 0 ? detail.comments[idx - 1] : null
         const t1 = prev ? Date.parse(prev.createdAt) : NaN
         const t2 = Date.parse(c.createdAt)
-        const grouped = Boolean(prev && prev.author === c.author && Number.isFinite(t1) && Number.isFinite(t2) && (t2 - t1) < 5 * 60 * 1000)
+        const grouped = Boolean(depth === 0 && prev && prev.author === c.author && Number.isFinite(t1) && Number.isFinite(t2) && (t2 - t1) < 5 * 60 * 1000)
         const tone = avatarTone(c.author)
         const isMine = Boolean(viewerLogin && c.author === viewerLogin)
         const editing = editingId === c.id
@@ -942,6 +980,11 @@ window.__ModuleLoader__.load({
                 key: content, type: 'button', className: 'ghc-react-btn', title: '表情回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
                 disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, content),
               }, REACTION_EMOJI[content])) : null,
+              h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => {
+                const rid = rootIdOf.get(c.id) || c.id
+                setReplyTarget({ id: rid, author: c.author })
+                if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+              } }, '回复'),
               h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => quoteComment(c) }, '引用'),
               h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => copyLink(c) }, '复制链接'),
               isMine ? h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => startEdit(c) }, '编辑') : null,
@@ -952,6 +995,11 @@ window.__ModuleLoader__.load({
                 key: r.content, type: 'button', className: 'ghc-reaction', title: '切换 ' + (REACTION_EMOJI[r.content] || r.content),
                 disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, r.content),
               }, (REACTION_EMOJI[r.content] || r.content) + ' ' + r.count)),
+            ) : null,
+            depth === 0 && (childrenOf.get(c.id) || []).length ? h('div', { className: 'ghc-thread-replies' },
+              h('button', { type: 'button', className: 'ghc-thread-toggle', 'aria-expanded': collapsedThreads[c.id] ? 'false' : 'true', onClick: () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] })) },
+                (collapsedThreads[c.id] ? '▸ ' : '▾ ') + (childrenOf.get(c.id) || []).length + ' 条回复'),
+              collapsedThreads[c.id] ? null : (childrenOf.get(c.id) || []).map((r, ri) => renderMessage(r, ri, 1)),
             ) : null,
           ),
         )
@@ -977,9 +1025,13 @@ window.__ModuleLoader__.load({
           t.body ? h('div', { className: 'ghc-topic' },
             h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(t.body, 'topic-')),
           ) : null,
-          detail.comments.map((c, idx) => renderMessage(c, idx)),
+          roots.map((c, idx) => renderMessage(c, idx, 0)),
         ),
         h('div', { className: 'ghc-composer' },
+          replyTarget ? h('div', { className: 'ghc-reply-banner' },
+            h('span', null, '回复 @' + replyTarget.author),
+            h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => setReplyTarget(null) }, '取消'),
+          ) : null,
           flash ? h('div', { className: 'ghc-composer-flash' }, flash) : null,
           h('div', { className: 'ghc-composer-box' },
             h('textarea', {
@@ -987,7 +1039,7 @@ window.__ModuleLoader__.load({
               className: 'ghc-textarea', value: draft, placeholder: '发消息到 ' + t.title, 'aria-label': '写评论',
               onChange: (e) => setDraft(e.target.value),
               onKeyDown: (e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onSend() }
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendNow() }
               },
             }),
             mentionCandidates.length ? h('div', { className: 'ghc-mentions' },
@@ -1004,7 +1056,7 @@ window.__ModuleLoader__.load({
               ),
               h('div', { className: 'ghc-composer-actions' },
                 sending ? h('span', { className: 'ghc-meta' }, '发送中…') : null,
-                h('button', { type: 'button', className: 'ghc-send', disabled: sending || !draft.trim(), onClick: onSend, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
+                h('button', { type: 'button', className: 'ghc-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
             ),
           ),
@@ -1359,8 +1411,9 @@ window.__ModuleLoader__.load({
       const [searchError, setSearchError] = useState('')
       const [readMap, setReadMap] = useState({})
       const [muted, setMuted] = useState({})
-      const [pinned, setPinned] = useState([])
+      const [pinned, setPinned] = useState(() => pinnedStore().read())
       const [menuOpen, setMenuOpen] = useState(false)
+      const [channelMenuOpen, setChannelMenuOpen] = useState(false)
       modeRef.current = mode
 
       // Initial handshake: who am I, which repos. With a dedicated chatRepo the
@@ -1561,11 +1614,11 @@ window.__ModuleLoader__.load({
         selectThread(num)
       }, [selectThread])
 
-      const send = useCallback(async () => {
+      const send = useCallback(async (replyTo) => {
         if (sending || !detail || !draft.trim()) return
         setSending(true); setSendError('')
         try {
-          const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body: draft } })
+          const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body: draft, replyTo } })
           setDraft('')
           // Optimistic echo: show the comment the server just created right
           // away, without waiting for the next thread refetch.
@@ -1681,9 +1734,8 @@ window.__ModuleLoader__.load({
       const clearSearch = () => { setSearchInput(''); setSearchResults(null); setSearchError('') }
 
       const togglePin = (num) => setPinned((prev) => {
-        const has = prev.includes(num)
-        const next = has ? prev.filter((x) => x !== num) : [...prev, num]
-        try { localStorage.setItem('dsh-github-chat/pinned', JSON.stringify(next)) } catch { /* ignore */ }
+        const next = togglePinned(prev, num)
+        pinnedStore().write(next)
         return next
       })
       const toggleMute = (num) => setMuted((prev) => {
@@ -1843,12 +1895,11 @@ window.__ModuleLoader__.load({
                       repo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
                       onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
                       onBack: () => { setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
-                      extraActions: mode === 'channels' && detail ? [
-                        h('button', { key: 'edit', type: 'button', className: 'ghc-btn', onClick: () => setEditingChannel(true) }, '编辑频道'),
-                        h('button', { key: 'archive', type: 'button', className: 'ghc-btn', onClick: () => changeChannelState(detail.thread.state === 'open' ? 'closed' : 'open') }, detail.thread.state === 'open' ? '归档' : '重新打开'),
-                        h('button', { key: 'pin', type: 'button', className: 'ghc-btn', onClick: () => togglePin(channelKey(detail.number)) }, pinned.includes(channelKey(detail.number)) ? '取消置顶' : '置顶'),
-                        h('button', { key: 'mute', type: 'button', className: 'ghc-btn', onClick: () => toggleMute(channelKey(detail.number)) }, muted[channelKey(detail.number)] ? '取消静音' : '静音'),
-                      ] : null,
+                      channelActions: mode === 'channels' && detail ? {
+                        onEdit: () => setEditingChannel(true),
+                        pinned: pinned.includes(channelKey(detail.number)),
+                        onTogglePin: () => togglePin(channelKey(detail.number)),
+                      } : null,
                     }),
           ),
         ),

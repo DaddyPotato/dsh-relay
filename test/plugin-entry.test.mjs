@@ -68,6 +68,10 @@ async function startMockGitHub() {
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
     if (req.method === 'GET' && p === '/repos/acme/chat/issues') return send(200, [channelIssue])
     if (req.method === 'GET' && p === '/repos/acme/chat/issues/11') return send(200, channelIssue)
+    // Issue 21 remembers its assignees across PATCHes so subscribe/unsubscribe
+    // can be observed through a later GET.
+    state.issue21Assignees ??= ['xiaoli']
+    if (req.method === 'GET' && p === '/repos/acme/chat/issues/21') return send(200, { ...channelIssue, number: 21, title: '#产品', assignees: state.issue21Assignees.map((login) => ({ login })), html_url: 'https://github.com/acme/chat/issues/21' })
     if (req.method === 'PATCH' && p === '/repos/acme/chat/issues/21') {
       let raw = ''
       req.on('data', (c) => { raw += c })
@@ -75,7 +79,7 @@ async function startMockGitHub() {
         const parsed = JSON.parse(raw || '{}')
         send(200, {
           ...channelIssue, number: 21, title: '#产品', state: 'open',
-          assignees: (parsed.assignees || []).map((login) => ({ login })),
+          assignees: (state.issue21Assignees = parsed.assignees || state.issue21Assignees).map((login) => ({ login })),
           html_url: 'https://github.com/acme/chat/issues/21',
         })
       })
@@ -479,6 +483,32 @@ await t('GET /members returns collaborators and channel participants; POST /chan
   assert.equal(u.status, 200)
   assert.equal(u.body.issue.title, '#后端改名')
   assert.equal(u.body.issue.state, 'closed')
+})
+
+await t('POST /subscribe adds and removes the viewer (tester) from a channel assignees', async () => {
+  // Earlier create-channel test subscribed tester to issue 21; reset to a known baseline.
+  mock.state.issue21Assignees = ['xiaoli']
+  const on = await getJson('/subscribe', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: 21, on: true }),
+  })
+  assert.equal(on.status, 200)
+  assert.equal(on.body.subscribed, true)
+  assert.deepEqual(on.body.thread.assignees, ['xiaoli', 'tester'], 'existing assignee kept, viewer added')
+
+  const off = await getJson('/subscribe', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: 21, on: false }),
+  })
+  assert.equal(off.status, 200)
+  assert.equal(off.body.subscribed, false)
+  assert.deepEqual(off.body.thread.assignees, ['xiaoli'], 'only the viewer is removed')
+
+  const bad = await getJson('/subscribe', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: 'not-a-number!' }),
+  })
+  assert.equal(bad.status, 400)
 })
 
 await t('GET /events (SSE) pushes a thread event when the open thread changes', async () => {
