@@ -128,11 +128,20 @@ assert(!/正在连接/.test(flat), 'panel left the loading state')
 // The sidebar is a project tree now (7b3fbdf): the active project expands
 // into its channels/issues and the Agent inbox sits outside the tree.
 assert(/rl-projects"/.test(flat), 'project tree present')
-assert(/rl-project-row is-active/.test(flat), 'the active project row is marked')
-assert(/rl-project-children/.test(flat), 'the active project expands into channels and issues')
+assert(/rl-team is-active/.test(flat), 'the Team group is active when chatRepo is the workspace')
+assert(!/rl-project-row is-active/.test(flat), 'the chat repo is never duplicated as a project row')
 assert(/rl-inbox-entry/.test(flat), 'the Agent inbox sits outside the project tree')
-assert(!/"rl-team/.test(flat), 'the Team group is hidden when chatRepo is already the active project (no duplicate)')
-assert(/#大厅/.test(flat), 'team channels are listed once')
+{ const iTeam = flat.indexOf('"rl-team'), iProjects = flat.indexOf('"rl-projects"')
+  assert(iTeam !== -1 && iProjects !== -1 && iTeam < iProjects, 'a 团队 group sits above the project list') }
+assert(/团队/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))), 'the group is titled 团队')
+// Team and Projects heads share one structure: [toggle] [identity on Team] [+].
+{ const teamHead = flat.slice(flat.indexOf('rl-team-head'), flat.indexOf('rl-team-head') + 900)
+  const projHead = flat.slice(flat.indexOf('rl-projects-head'), flat.indexOf('rl-projects-head') + 900)
+  assert(/rl-section-toggle/.test(teamHead) && /rl-section-toggle/.test(projHead), 'both heads start with a toggle')
+  assert(/rl-identity/.test(teamHead), 'the identity pill lives on the Team head (it is cross-project)')
+  assert(!/rl-identity/.test(projHead), 'the Projects head no longer carries the identity')
+  assert(/aria-label":"新建团队频道"/.test(teamHead) && /aria-label":"添加项目"/.test(projHead), 'both heads end with a + of their own') }
+assert(/#大厅/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))), 'team channels are listed in the team group (chat repo == active repo here)')
 
 // Navigation belongs to the host tab strip: the chat header has no overflow
 // menu, and the signed-in identity is shown as quiet status.

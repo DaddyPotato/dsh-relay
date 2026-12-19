@@ -115,6 +115,14 @@ window.__ModuleLoader__.load({
       "发消息到 ": "Message ",
       "写评论": "Write a comment",
       "提及成员": "Mention member",
+      "邀请成员": "Invite members",
+      "GitHub 用户名": "GitHub username",
+      "邀请": "Invite",
+      "邀请中…": "Inviting…",
+      "收起": "Hide",
+      "收起邀请": "Hide invite",
+      "频道里的协作者都在了。": "Every collaborator is already in this channel.",
+      "还没有其他协作者，用 GitHub 用户名邀请：": "No other collaborators yet — invite by GitHub username:",
       "加粗": "Bold",
       "斜体": "Italic",
       "行内代码": "Inline code",
@@ -4155,7 +4163,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       'message.reply': '回复消息', 'message.quote': '引用原文', 'message.copy_link': '复制链接',
       'reaction.toggle': '表情回应', 'format.bold': '加粗', 'format.italic': '斜体', 'format.code': '行内代码',
       'channel.open': '打开频道', 'thread.open': '打开线程', 'channel.create': '新建频道', 'channel.edit': '编辑频道',
-      'channel.subscribe': '订阅频道', 'issue.create': '新建 Issue', 'issue.close': '关闭 Issue', 'issue.reopen': '重新打开',
+      'channel.subscribe': '订阅频道', 'channel.invite': '邀请成员', 'issue.create': '新建 Issue', 'issue.close': '关闭 Issue', 'issue.reopen': '重新打开',
       'thread.pin': '置顶', 'thread.archive': '归档', 'search.run': '搜索', 'repo.switch': '切换仓库',
       'memory.write': '写入记忆', 'memory.restore': '恢复记忆', 'followup.create': '新建跟进', 'followup.action': '跟进行动',
       'inbox.open_thread': '跟进打开线程', 'tab.relay': '打开接力', 'view.chat': '查看聊天', 'view.branches': '查看分支',
@@ -5066,12 +5074,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }
       const teamKey = teamRepo ? repoRefKey(teamRepo) : ''
       const isTeamRef = (r) => Boolean(teamKey) && repoRefKey(r) === teamKey
-      // When the chatRepo is itself the active project/default repo, keep its
-      // project row (channels + issues) and hide the separate Team group; in
-      // every other case Team is the single home for chatRepo and it must not
-      // also appear in the Projects list.
-      const keepTeamAsProject = Boolean(teamRepo) && repo === teamRepo && repoSource !== 'team'
-      const notTeamRepo = (r) => !isTeamRef(r) || keepTeamAsProject
+      // Team (chatRepo) is its own workspace, always: it must never reappear
+      // in the Projects list, even when the current session falls back to it.
+      const notTeamRepo = (r) => !isTeamRef(r)
       const workspaceList = []
       if (repo && notTeamRepo(repo)) workspaceList.push(repo)
       if (projectRepo && notTeamRepo(projectRepo) && !workspaceList.includes(projectRepo)) workspaceList.push(projectRepo)
@@ -5181,7 +5186,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               }, h(InboxIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '跟进'), h(InboxBadge)),
               // The team sits above projects: conversations that belong to no
               // project. It is the chat repo's channels, always visible.
-              teamRepo && (repoSource === 'team' || repo !== teamRepo) ? h('div', { className: 'rl-team' + (repoSource === 'team' ? ' is-active' : '') },
+              teamRepo ? h('div', { className: 'rl-team' + (isTeamRef(repo) ? ' is-active' : '') },
                 h('div', { className: 'rl-projects-head rl-team-head' },
                   h('button', {
                     type: 'button', className: 'rl-section-toggle' + (teamUnread ? ' has-unread' : ''), 'aria-expanded': teamOpen ? 'true' : 'false',
@@ -5194,6 +5199,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                     // the same for its message groups).
                     teamUnread ? h('span', { className: 'rl-team-unread', 'aria-label': teamUnread + ' 个未读', title: teamUnread + ' 个频道有新消息' }, teamUnread) : null,
                   ),
+                  connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
                   h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
                     onClick: () => openTeamChannel(null) }, '+'),
                 ),
@@ -5220,7 +5226,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                     h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, projectsOpen ? '▾' : '▸'),
                     h('h3', { className: 'rl-projects-title' }, '项目'),
                   ),
-                  connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
+                  h('button', {
+                    type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '添加项目', title: '添加项目',
+                    disabled: localScanBusy || accountReposBusy,
+                    onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); setProjectsOpen(true); scanLocalProjects(); loadAccountRepos() },
+                  }, '+'),
                 ),
                 projectsOpen ? [
                 orderedWorkspaceList.map((r) => {
