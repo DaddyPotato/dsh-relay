@@ -125,11 +125,13 @@ assert.ok(!json.includes('ghc-day-pill'), 'no day pill on the first day / single
 // Thread link: svg icon, count label, last replier's avatar + relative time, caret.
 assert.ok(json.includes('ghc-thread-icon') && json.includes('ghc-thread-label') && json.includes('ghc-thread-avatar') && json.includes('ghc-thread-when'), 'thread link carries icon, label, last-replier avatar and time')
 assert.ok(!/[▸▾] "\s*,\s*"children"\s*:\s*"\d+ 条回复/.test(json), 'reply count is no longer a text-arrow string')
-// Standing "＋" reaction entry is present even when a message has no reactions yet.
-const adds = (json.match(/ghc-reaction-add"/g) || []).length
-assert.ok(adds >= 3, `every root message shows the standing add-reaction pill (got ${adds})`)
-assert.ok(json.includes('"aria-expanded":false') || json.includes('"aria-expanded":"false"'), 'add pill reports its collapsed state')
-assert.ok(!json.includes('ghc-reaction-picker'), 'picker stays closed until the pill is clicked')
+// No standing "＋" reaction pill at rest — the smile toggle in the hover bar
+// opens the same picker. Only the message that actually has a reaction gets a
+// reactions row (the fixture seeds one heart on message 1).
+assert.equal((json.match(/ghc-reaction-add"/g) || []).length, 0, 'no standing add-reaction pill on any message')
+assert.equal((json.match(/className":"ghc-reactions"/g) || []).length, 1, 'only the message with a reaction renders a reactions row')
+assert.ok(json.includes('"aria-expanded":false') || json.includes('"aria-expanded":"false"'), 'hover-bar toggles report their collapsed state')
+assert.ok(!json.includes('ghc-reaction-picker'), 'picker stays closed at rest')
 // Composer tools are icons from the one linear set, not letters.
 assert.ok(json.includes('ghc-composer-tools'), 'composer toolbar is rendered')
 assert.ok(!/className":"ghc-tool-b"|className":"ghc-tool-i"|className":"ghc-tool-code"/.test(json), 'no letter-as-icon tool classes remain')

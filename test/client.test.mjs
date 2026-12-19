@@ -234,6 +234,19 @@ await t('togglePinned: ignores duplicates and non-strings', () => {
   assert.deepEqual(mod.togglePinned(undefined, 'x#1'), ['x#1'])
 })
 
+await t('renderMarkdown: with a mention renderer, @names become whatever it returns (bare login, no @)', () => {
+  const made = []
+  const tree = mod.renderMarkdown('ping @alice and @bob.x', 'k', { mention: (login) => { made.push(login); return { type: 'AuthorButton', props: { login } } } })
+  assert.deepEqual(made, ['alice', 'bob.x'])
+  const json = JSON.stringify(tree)
+  assert.ok(json.includes('"type":"AuthorButton"'))
+  assert.ok(!json.includes('"className":"ghc-mention"'), 'the plain mention span is gone when a renderer is given')
+})
+await t('renderMarkdown: without a mention renderer, @names stay the plain span (other callers unchanged)', () => {
+  const tree = mod.renderMarkdown('hi @alice', 'k')
+  assert.ok(JSON.stringify(tree).includes('ghc-mention'))
+})
+
 await t('renderMarkdown renders headings, bold, code, lists, fences, quotes and mentions', () => {
   const tree = mod.renderMarkdown('## 标题\n\n**bold** and `code` @bob\n\n- one\n- two\n\n```js\nlet x = 1\n```\n\n> quote')
   const json = JSON.stringify(tree)
@@ -272,6 +285,20 @@ await t('relativeWhen: empty and garbage input render as empty, never "Invalid D
 
 // ---- day dividers (pure) ---------------------------------------------------
 
+// ---- repo web URL (pure) -------------------------------------------------------
+
+await t('repoWebUrl: bare owner/name goes to github.com', () => {
+  assert.equal(mod.repoWebUrl('acme/widget'), 'https://github.com/acme/widget')
+})
+await t('repoWebUrl: a gitee: prefix goes to gitee.com and is stripped from the path', () => {
+  assert.equal(mod.repoWebUrl('gitee:acme/widget'), 'https://gitee.com/acme/widget')
+  assert.equal(mod.repoWebUrl('github:acme/widget'), 'https://github.com/acme/widget')
+})
+await t('repoWebUrl: an empty repo yields no link', () => {
+  assert.equal(mod.repoWebUrl(''), '')
+  assert.equal(mod.repoWebUrl(null), '')
+})
+
 // ---- user card (pure) ---------------------------------------------------------
 
 await t('userCardFacts: counts a member\'s messages in the current thread and resolves their profile', () => {
@@ -300,13 +327,17 @@ await t('userCardFacts: an empty or missing login yields null so no card is show
 
 // ---- thread actions (pure) --------------------------------------------------
 
-await t('threadActions: a channel gets edit/pin/subscribe and NO archive — closing an issue is not a channel op', () => {
+await t('threadActions: a channel gets edit/pin/subscribe AND archive (local); still no GitHub close', () => {
   const a = mod.threadActions('channels', { number: 7, state: 'open', title: '#lobby' }, {})
   assert.ok(a.channel)
   assert.equal(typeof a.channel.onEdit, 'function')
   assert.equal(typeof a.channel.onTogglePin, 'function')
   assert.equal(a.channel.pinned, false)
-  assert.equal('onArchive' in a.channel, false)
+  // Archive is a local, personal list preference — so it exists for channels
+  // too, and needs no write permission on the repo.
+  assert.equal(typeof a.channel.onArchive, 'function')
+  assert.equal(a.channel.archived, false)
+  assert.equal(a.channel.canClose, false, 'closing the underlying issue is not offered for a channel')
   assert.equal(a.issue, null)
 })
 await t('threadActions: an issue gets close/reopen; a PR gets it too', () => {
@@ -315,6 +346,8 @@ await t('threadActions: an issue gets close/reopen; a PR gets it too', () => {
   assert.ok(issue.issue)
   assert.equal(issue.issue.closed, false)
   assert.equal(typeof issue.issue.onToggle, 'function')
+  assert.equal(typeof issue.issue.onArchive, 'function', 'issues can be archived locally as well')
+  assert.equal(issue.issue.archived, false)
   assert.equal(issue.channel, null)
   const pr = mod.threadActions('threads', { number: 13, state: 'closed', isPull: true }, h)
   assert.ok(pr.issue)
@@ -322,6 +355,67 @@ await t('threadActions: an issue gets close/reopen; a PR gets it too', () => {
 })
 await t('threadActions: state closed or rejected both read as closed', () => {
   assert.equal(mod.threadActions('threads', { number: 1, state: 'rejected' }, {}).issue.closed, true)
+})
+await t('threadActions: the GitHub close action is hidden when the viewer cannot write', () => {
+  // In someone else's repo (push: false) "关闭 Issue" would 404/403; only the
+  // local archive is offered.
+  const a = mod.threadActions('threads', { number: 12, state: 'open' }, { canWrite: false })
+  assert.equal(a.issue.canClose, false)
+  assert.equal(typeof a.issue.onArchive, 'function')
+  const w = mod.threadActions('threads', { number: 12, state: 'open' }, { canWrite: true })
+  assert.equal(w.issue.canClose, true)
+})
+await t('threadActions: archived reflects the caller-supplied local state', () => {
+  const a = mod.threadActions('threads', { number: 12, state: 'open' }, { archived: true })
+  assert.equal(a.issue.archived, true)
+  const c = mod.threadActions('channels', { number: 7, state: 'open' }, { archived: true })
+  assert.equal(c.channel.archived, true)
+})
+
+// ---- archive store (pure + localStorage) -------------------------------------
+
+await t('toggleArchived: adds and removes a repo-scoped key', () => {
+  assert.deepEqual(mod.toggleArchived(['a#1'], 'b#2'), ['a#1', 'b#2'])
+  assert.deepEqual(mod.toggleArchived(['a#1', 'b#2'], 'a#1'), ['b#2'])
+  assert.deepEqual(mod.toggleArchived(undefined, 'x#1'), ['x#1'])
+})
+await t('archivedStore: persists under its own localStorage key, separate from pinned', () => {
+  const store = {}
+  const prev = globalThis.localStorage
+  globalThis.localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v) },
+  }
+  try {
+    const s = mod.archivedStore()
+    assert.deepEqual(s.read(), [])
+    s.write(['a#1', 'b#2'])
+    assert.deepEqual(s.read(), ['a#1', 'b#2'])
+    assert.ok('dsh-github-chat/archived' in store, 'its own key')
+    assert.equal('dsh-github-chat/pinned' in store, false, 'pinned untouched')
+  } finally {
+    if (prev === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prev
+  }
+})
+await t('sortForList: pinned first, then subscribed, then the rest; archived last', () => {
+  const rows = [
+    { number: 1, title: 'plain', subscribed: false },
+    { number: 2, title: 'arch', subscribed: true },
+    { number: 3, title: 'sub', subscribed: true },
+    { number: 4, title: 'pin', subscribed: false },
+  ]
+  const isPinned = (n) => n === 4
+  const isArchived = (n) => n === 2
+  const sorted = mod.sortForList(rows, isPinned, isArchived).map((r) => r.number)
+  assert.deepEqual(sorted, [4, 3, 1, 2])
+})
+await t('partitionByArchive: hidden archive count is reported so the list can offer "已归档 · N"', () => {
+  const rows = [{ number: 1 }, { number: 2 }, { number: 3 }]
+  const isArchived = (n) => n !== 1
+  const { visible, archived } = mod.partitionByArchive(rows, isArchived)
+  assert.deepEqual(visible.map((r) => r.number), [1])
+  assert.equal(archived.length, 2)
 })
 
 // ---- reply banner (pure) ---------------------------------------------------

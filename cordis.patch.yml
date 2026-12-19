@@ -6,3 +6,19 @@
           - octocat/hello-world
         chatRepo: octocat/team-chat
         channelLabel: channel
+    # DSH's native session-search tools (same rows as the official
+    # @deepseek-ai/dsh-experimental-session-search bundle) are merged into this
+    # bundle so one install gives github-chat its Agent-facing history search.
+    - id: optional-session-search
+      name: cordis:group
+      group: true
+      isolate:
+        sessionQuery: true
+      config:
+        - id: optional-session-query-sqlite
+          name: '@deepseek-ai/dsh-session-query-sqlite'
+          config:
+            path: ':memory:'
+            openAt: first-search
+        - id: optional-tool-session-query
+          name: '@deepseek-ai/dsh-tool-session-query'
