@@ -222,14 +222,17 @@ await t('module metadata + Config defaults', () => {
   assert.equal(c.watchSeconds, 2)
   assert.equal(c.chatRepo, '')
   assert.equal(c.channelLabel, 'channel')
+  assert.equal(c.memoryFile, '')
 })
 
 const mock = await startMockGitHub()
 const world = makeCtx()
+const memoryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ghc-plugin-memory-'))
+const memoryFile = path.join(memoryDir, 'memory.json')
 apply(world.ctx, {
   repos: ['acme/pair-mesh'], pollSeconds: 3600, watchSeconds: 0.05, inbound: 'inbox',
   apiBase: mock.url, token: 'test-token', httpApi: true,
-  chatRepo: 'acme/chat', channelLabel: 'channel',
+  chatRepo: 'acme/chat', channelLabel: 'channel', memoryFile,
 })
 const gc = world.ctx.githubChat
 
@@ -246,8 +249,8 @@ await t('startup connects as the viewer and parks the mention in the inbox', asy
   assert.ok(mock.state.auth.every((a) => a === 'Bearer test-token'))
 })
 
-await t('registers exactly gh_chat_list / gh_chat_read / gh_chat_reply', () => {
-  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['gh_chat_list', 'gh_chat_read', 'gh_chat_reply'])
+await t('registers exactly the three chat tools plus gh_memory_read / gh_memory_write', () => {
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['gh_chat_list', 'gh_chat_read', 'gh_chat_reply', 'gh_memory_read', 'gh_memory_write'])
   for (const tool of world.tools) {
     assert.equal(typeof tool.execute, 'function', tool.name)
     assert.ok(tool.output?.schema, tool.name)
@@ -286,6 +289,30 @@ await t('gh_chat_reply posts a real comment through the mock API', async () => {
   assert.equal(r.comment.agent, true)
   assert.equal(r.comment.author, 'tester')
   assert.deepEqual(mock.state.posts, [{ body: '<!-- dsh-agent -->\n来自测试的回复' }])
+})
+
+await t('gh_memory_write/read handle all four scopes and gh_chat_read includes memory', async () => {
+  const w = tool('gh_memory_write')
+  const r1 = await w.execute({ scope: 'personal', slot: 'reply_style', content: '简洁中文' }, {})
+  assert.equal(r1.ok, true); assert.equal(r1.updatedBy, 'agent'); assert.equal(r1.label, '回复风格')
+  assert.equal(r1.key, 'personal:github:tester')
+  const r2 = await w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', content: '用中文回复' }, {})
+  assert.equal(r2.label, '约定')
+  await w.execute({ repo: 'acme/pair-mesh', number: '12', scope: 'channel', slot: 'purpose', content: '后端频道' }, {})
+  await w.execute({ repo: 'acme/pair-mesh', number: '12', scope: 'thread', slot: 'status', content: '正在调查' }, {})
+  const rd = tool('gh_memory_read')
+  const all = await rd.execute({ repo: 'acme/pair-mesh', number: '12' }, {})
+  assert.ok(all.context.some((c) => c.scope === 'personal'))
+  assert.ok(all.context.some((c) => c.scope === 'workspace'))
+  assert.ok(all.context.some((c) => c.scope === 'channel'))
+  assert.ok(all.context.some((c) => c.scope === 'thread'))
+  assert.match(all.digest, /\[记忆 · 线程 · 当前状态\]/)
+  assert.match(all.digest, /正在调查/)
+  const read = await tool('gh_chat_read').execute({ number: '12' }, {})
+  assert.match(read.memory, /用中文回复/)
+  assert.match(read.memory, /正在调查/)
+  await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'nope', content: 'x' }, {}), /unknown slot/)
+  await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', content: 'x'.repeat(4001) }, {}), /too long/)
 })
 
 await t('gh_chat_reply rejects blank bodies and malformed repo slugs', async () => {
@@ -423,6 +450,65 @@ await t('POST /wake delivers the thread to the default Session', async () => {
   })
   assert.equal(r.status, 200)
   assert.equal(r.body.ok, true)
+})
+
+await t('wake messages carry the local memory digest plus the update-memory instruction', async () => {
+  const steered = []
+  const agent = { id: 'sess-memory-abcdef', session: { header: {} }, steer: (m) => steered.push(m) }
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+  const r = await getJson('/wake', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', number: 12 }),
+  })
+  assert.equal(r.status, 200)
+  const text = steered.at(-1).content[1].text
+  assert.match(text, /\[记忆 · 工作区 · 约定\]/)
+  assert.match(text, /用中文回复/)
+  assert.match(text, /gh_memory_write/)
+  assert.match(text, /status \/ open_questions \/ next_steps/)
+})
+
+await t('HTTP memory routes read, write, restore and reject bad input', async () => {
+  const g = await getJson('/memory?repo=acme/pair-mesh&number=12')
+  assert.equal(g.status, 200)
+  assert.equal(g.body.contexts.length, 4)
+  assert.equal(g.body.limits.maxSlotChars, 4000)
+  const ws = g.body.contexts.find((c) => c.scope === 'workspace')
+  assert.equal(ws.slots.find((x) => x.slot === 'conventions').content, '用中文回复')
+  assert.ok(Array.isArray(ws.slots.find((x) => x.slot === 'conventions').revisions))
+
+  const w = await getJson('/memory/write', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', content: '新的约定' }),
+  })
+  assert.equal(w.status, 200)
+  assert.equal(w.body.updatedBy, 'human')
+  assert.equal(w.body.slots.find((x) => x.slot === 'conventions').content, '新的约定')
+  const before = w.body.slots.find((x) => x.slot === 'conventions')
+  assert.equal(before.revisions.at(-1).content, '用中文回复')
+
+  const r = await getJson('/memory/restore', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', index: before.revisions.length - 1 }),
+  })
+  assert.equal(r.status, 200)
+  assert.equal(r.body.slots.find((x) => x.slot === 'conventions').content, '用中文回复')
+
+  const scoped = await getJson('/memory?repo=acme/pair-mesh&number=12&scope=thread')
+  assert.equal(scoped.status, 200)
+  assert.equal(scoped.body.scope, 'thread')
+  assert.equal(scoped.body.slots.find((x) => x.slot === 'status').content, '正在调查')
+
+  const bad = await getJson('/memory/write', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'nope', content: 'x' }),
+  })
+  assert.equal(bad.status, 400)
+  const long = await getJson('/memory/write', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', content: 'x'.repeat(4001) }),
+  })
+  assert.equal(long.status, 400)
 })
 
 await t('second poll emits nothing (dedupe by notification id + updated_at)', async () => {

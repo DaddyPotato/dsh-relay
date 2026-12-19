@@ -123,8 +123,10 @@
 | 工具 | 作用 |
 |---|---|
 | `gh_chat_list` | 列出某个仓库的 issue / PR（编号、标题、状态、作者、评论数、链接） |
-| `gh_chat_read` | 读一个线程：描述 + 全部评论 |
+| `gh_chat_read` | 读一个线程：描述 + 全部评论 + 该线程的本机记忆摘要（`memory`） |
 | `gh_chat_reply` | 以你的 GitHub 身份发一条评论（对外可见，需用户要求才用） |
+| `gh_memory_read` | 读本机记忆槽位：默认返回适用于当前线程的四层上下文与摘要；可按 `scope`/`slot` 读全文 |
+| `gh_memory_write` | 写本机记忆槽位（`scope` + `slot` + Markdown `content`，空串清空）；写入记入 Agent 动态 |
 
 ## 配置
 
@@ -143,6 +145,7 @@
     token: ''              # 留空。令牌放凭据存储/环境变量，不要写在这里
     giteeToken: ''         # 留空。Gitee 令牌存为凭据 GITEE_TOKEN（~/.dsh/.credentials.yaml refs）或环境变量
     httpApi: true          # 在 DSH 自带 web server 上注册 /api/github-chat
+    memoryFile: ''         # 本机 Agent 记忆文件；留空 = ~/.dsh/github-chat/memory.json
 ```
 
 `apiBase` 可指向 GitHub Enterprise 或测试用的 mock 服务。
@@ -214,8 +217,29 @@ refs:
 - `POST /api/github-chat/comment` `{repo, number, body}`
 - `POST /api/github-chat/issue` `{repo, title, body}` → 新建 issue，返回 `{repo, issue}`
 - `GET /api/github-chat/inbox`
+- `GET /api/github-chat/agent-activity` → 最近的 Agent 回复 / 唤醒 / 记忆写入记录（进程内，最多 200 条）
+- `POST /api/github-chat/agent-activity/forget` `{id}` → 从动态列表移除一条记录（不删除评论）
 - `POST /api/github-chat/wake` `{repo, number}`
+- `GET /api/github-chat/memory?scope=…&repo=…&number=…&rootCommentId=…` → 记忆槽位（含 revisions）与摘要；`scope` 省略时返回当前可用的四层
+- `POST /api/github-chat/memory/write` `{repo?, number?, rootCommentId?, scope, slot, content}` → 人编辑记忆（`updatedBy: human`）
+- `POST /api/github-chat/memory/restore` `{repo?, number?, rootCommentId?, scope, slot, index}` → 恢复该槽位的一条历史修订
 - `GET /api/github-chat/events?repo=…&number=12` → `text/event-stream`：当前线程变了就推一条 `event: thread`
+
+## Agent 记忆（本机）
+
+Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆摘要注入唤醒消息；`gh_chat_read` 也返回同一摘要。Agent 处理完线程后被要求用 `gh_memory_write` 更新线程槽位，也可以把稳定内容写到频道 / 工作区 / 我的偏好。人在右侧栏「记忆」页签（聊天 `⋯` 菜单 →「记忆」）查看、编辑、清空并恢复历史修订；Agent 的记忆写入显示在「Agent 动态」。
+
+| 层级 | 固定槽位 |
+|---|---|
+| 我的偏好（跨仓库，按 provider+登录用户） | 回复风格 / 协作规则 / 常用背景 |
+| 工作区（仓库） | 项目背景 / 约定 / 关键决策 |
+| 频道（channel issue） | 频道职责 / 常驻背景 / 已定决议 |
+| 线程（Issue/PR；频道的消息串再加根评论 id） | 目标 / 当前状态 / 未决问题 / 下一步 |
+
+- 存储：本机 `~/.dsh/github-chat/memory.json`（可用配置 `memoryFile` 覆盖），权限 0600，原子写入；每槽位最多 4000 字符，保留最近 20 条修订。
+- 摘要预算：个人 800 / 工作区 1200 / 频道 900 / 线程 1400 字符；超预算截断并标记「…（已截断）」；空槽位不注入。
+- 不向 GitHub/Gitee 写任何记忆内容；仅本机 Agent 与面板可见。不同机器/用户之间不同步。
+- `@你` 是给人，`@你 🤖`（或 `:robot:` / 旧 `/agent`）才是叫 Agent；自己 @ 自己的 Agent 从面板发送会直接唤醒默认 Session。
 
 ## 边界与已知限制
 

@@ -1,0 +1,180 @@
+// Interaction check for the message hover bar's popovers. Unlike
+// verify-message-row-runtime (structure only), this uses a STATEFUL hook stub
+// so clicks change state and re-render: open/close, mutual exclusion,
+// outside-press, Escape, and per-message action visibility.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+
+let captured = null
+const listeners = {}
+globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
+globalThis.document = {
+  createElement: () => ({ setAttribute() {}, remove() {}, style: {} }),
+  head: { appendChild() {} },
+  addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn) },
+  removeEventListener: (ev, fn) => { listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn) },
+}
+new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
+
+// ---- stateful React: hook slots persist across renders -----------------------
+function makeReact() {
+  const slots = []
+  let cursor = 0
+  let effects = []
+  let seededReactions = false
+  const React = {
+    createElement: (type, p, ...children) => (typeof type === 'function' ? type({ ...(p || {}), children }) : { type, props: p || {}, children }),
+    useState(init) {
+      const v = typeof init === 'function' ? init() : init
+      const i = cursor++
+      if (!(i in slots)) {
+        // First `{}`-initialised state is `reactions` (declared before
+        // collapsedThreads); seed it so pills render without a fetch.
+        if (!seededReactions && v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0) {
+          seededReactions = true
+          slots[i] = { 1: [{ content: 'heart', count: 1 }] }
+        } else slots[i] = v
+      }
+      return [slots[i], (next) => { slots[i] = typeof next === 'function' ? next(slots[i]) : next }]
+    },
+    useRef: (v) => { const i = cursor++; if (!(i in slots)) slots[i] = { current: v }; return slots[i] },
+    useEffect: (fn, deps) => {
+      const i = cursor++
+      const prev = slots[i]
+      if (!prev || !deps || deps.some((d, k) => d !== prev.deps[k])) { slots[i] = { deps }; effects.push(fn) }
+    },
+    useCallback: (fn) => fn,
+  }
+  return {
+    React,
+    render(Component, props) {
+      cursor = 0; effects = []
+      const tree = Component(props)
+      const run = effects; effects = []
+      run.forEach((fn) => { if (typeof fn === 'function') fn() })
+      return tree
+    },
+  }
+}
+
+const R = makeReact()
+const mod = captured.factory((n) => { if (n === 'react') return R.React; throw new Error('unexpected require: ' + n) })
+
+// ---- tree helpers -------------------------------------------------------------
+const find = (node, pred) => {
+  if (!node || typeof node !== 'object') return null
+  if (Array.isArray(node)) { for (const c of node) { const r = find(c, pred); if (r) return r } return null }
+  if (pred(node)) return node
+  return find(node.children, pred)
+}
+const findAll = (node, pred, out = []) => {
+  if (!node || typeof node !== 'object') return out
+  if (Array.isArray(node)) { node.forEach((c) => findAll(c, pred, out)); return out }
+  if (pred(node)) out.push(node)
+  findAll(node.children, pred, out)
+  return out
+}
+const byClass = (cls) => (n) => typeof n.props?.className === 'string' && n.props.className.split(' ').includes(cls)
+const byLabel = (label) => (n) => n.type === 'button' && n.props['aria-label'] === label
+const menuLabels = (tree) => findAll(find(tree, byClass('ghc-msg-menu')), (n) => n.props.role === 'menuitem')
+  .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
+
+// ---- fixture ------------------------------------------------------------------
+const now = Date.now()
+const iso = (m) => new Date(now - m * 60000).toISOString()
+const props = (comments) => ({
+  detail: { number: 7, thread: { number: 7, title: 'T', author: 'octocat', state: 'open', createdAt: iso(600), body: '' }, comments },
+  loading: false, error: null, draft: '', setDraft() {}, sending: false,
+  onSend: async () => {}, onWake: null, wakeNote: '', channelActions: [], onBack: null,
+  repo: 'acme/chat', reactionsEnabled: true, viewerLogin: 'octocat', onRefresh: () => {},
+})
+const own = props([{ id: 1, author: 'octocat', body: 'i2', createdAt: iso(95) }])
+const render = (p = own) => R.render(mod.ThreadView, p)
+
+// ---- 1. rest ------------------------------------------------------------------
+let tree = render()
+assert.equal(find(tree, byClass('ghc-msg-menu')), null, 'more-menu closed at rest')
+assert.equal(find(tree, byClass('ghc-reaction-picker')), null, 'picker closed at rest')
+assert.ok(find(tree, byLabel('添加表情回应')) && find(tree, byLabel('更多操作')), 'both toggles render')
+assert.equal((listeners.mousedown || []).length, 0, 'no document listeners while nothing is open')
+
+// ---- 2. open picker -----------------------------------------------------------
+find(tree, byLabel('添加表情回应')).props.onClick()
+tree = render()
+assert.ok(find(tree, byClass('ghc-reaction-picker')), 'picker opens')
+assert.equal(find(tree, byClass('ghc-msg-menu')), null, 'menu stays closed')
+assert.equal(find(tree, byLabel('添加表情回应')).props['aria-expanded'], 'true')
+assert.equal(find(tree, byLabel('更多操作')).props['aria-expanded'], 'false')
+const options = findAll(find(tree, byClass('ghc-reaction-picker')), (n) => n.type === 'button' && n.props.className === 'ghc-reaction-option')
+assert.equal(options.length, 8, 'picker lists all 8 GitHub reactions')
+
+// ---- 3. open menu → picker closes ---------------------------------------------
+find(tree, byLabel('更多操作')).props.onClick()
+tree = render()
+assert.ok(find(tree, byClass('ghc-msg-menu')), 'menu opens')
+assert.equal(find(tree, byClass('ghc-reaction-picker')), null, 'opening the menu closes the picker')
+
+// ---- 4. own message: four actions --------------------------------------------
+const ownLabels = menuLabels(tree)
+assert.deepEqual(ownLabels, ['引用', '复制链接', '编辑', '删除'], 'own message shows all four')
+
+// ---- 5. Escape closes ----------------------------------------------------------
+;(listeners.keydown || []).forEach((fn) => fn({ key: 'Escape' }))
+tree = render()
+assert.equal(find(tree, byClass('ghc-msg-menu')), null, 'Escape closes the menu')
+
+// ---- 6. outside press vs inside press -----------------------------------------
+find(tree, byLabel('添加表情回应')).props.onClick()
+tree = render()
+assert.ok(find(tree, byClass('ghc-reaction-picker')), 'picker reopened')
+const press = (inside) => (listeners.mousedown || []).forEach((fn) => fn({ target: { closest: (sel) => (inside ? sel : null) } }))
+press(true)
+tree = render()
+assert.ok(find(tree, byClass('ghc-reaction-picker')), 'press inside the picker leaves it open')
+press(false)
+tree = render()
+assert.equal(find(tree, byClass('ghc-reaction-picker')), null, 'outside press closes the picker')
+
+// ---- 7. toggle closes on second click -----------------------------------------
+find(tree, byLabel('更多操作')).props.onClick()
+tree = render()
+assert.ok(find(tree, byClass('ghc-msg-menu')), 'menu open')
+find(tree, byLabel('更多操作')).props.onClick()
+tree = render()
+assert.equal(find(tree, byClass('ghc-msg-menu')), null, 'clicking the toggle again closes')
+
+// ---- 8. choosing an emoji calls doReact (optimistic pill flip) and closes ----
+// doReact hits api() → fetch; stub fetch so it resolves without a server.
+let posted = null
+globalThis.fetch = async (url, init) => {
+  if (init && init.method === 'POST') posted = JSON.parse(init.body)
+  return { ok: true, status: 200, json: async () => (String(url).includes('/reactions?') ? { supported: true, reactions: { 1: [{ content: 'heart', count: 0 }] } } : {}), text: async () => '' }
+}
+find(tree, byLabel('添加表情回应')).props.onClick()
+tree = render()
+// The existing heart pill is seeded; pick "rocket" (not yet present) → optimistic +1.
+const rocket = find(find(tree, byClass('ghc-reaction-picker')), (n) => n.type === 'button' && n.props['aria-label'] === '用 🚀 回应')
+assert.ok(rocket, 'rocket option present')
+rocket.props.onClick()
+tree = render()
+assert.equal(find(tree, byClass('ghc-reaction-picker')), null, 'choosing closes the picker')
+assert.deepEqual(posted, { repo: 'acme/chat', commentId: 1, content: 'rocket' }, 'POST carries the REST content name')
+const pills = findAll(find(tree, byClass('ghc-reactions')), byClass('ghc-reaction'))
+  .filter((n) => !n.props.className.includes('ghc-reaction-add'))
+  .map((n) => n.children.filter((c) => c && c.type === 'span').map((c) => c.children[0]).join(''))
+assert.ok(pills.some((p) => p.includes('🚀') && p.includes('1')), 'rocket appears optimistically with count 1')
+
+// ---- 9. someone else's message: no edit/delete --------------------------------
+const R2 = makeReact()
+const mod2 = captured.factory((n) => { if (n === 'react') return R2.React; throw new Error(n) })
+const other = props([{ id: 9, author: 'mira', body: 'x', createdAt: iso(5) }])
+let t2 = R2.render(mod2.ThreadView, other)
+find(t2, byLabel('更多操作')).props.onClick()
+t2 = R2.render(mod2.ThreadView, other)
+const otherLabels = menuLabels(t2)
+assert.deepEqual(otherLabels, ['引用', '复制链接'], "someone else's message: no edit/delete, no separator")
+
+console.log('popover interactions: ok')
+console.log('  own message menu    :', ownLabels.join(' · '))
+console.log("  other's message menu:", otherLabels.join(' · '))
+console.log('  posted reaction     :', JSON.stringify(posted))
