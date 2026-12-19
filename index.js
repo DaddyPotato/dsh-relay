@@ -17,6 +17,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { homedir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
@@ -162,14 +163,33 @@ const commentOutProps = {
   url: { type: 'string', required: true },
 }
 
+/**
+ * Default memory file under ~/.dsh/<plugin>/. The plugin was renamed
+ * (081ba74: github-chat → relay), so an installation that already wrote
+ * memory under the former name must keep reading it: the new path when it
+ * exists, else the old one when that exists, else the new one. Explicit
+ * `memoryFile` config always wins over this.
+ * @param {string} name file or dir name under the plugin directory
+ * @param {string} home the user's home directory
+ * @param {(p: string) => boolean} exists fs existence check
+ */
+export function pickMemoryPath(name, home, exists) {
+  const next = join(home, '.dsh', 'relay', name)
+  if (exists(next)) return next
+  const prev = join(home, '.dsh', 'github-chat', name)
+  if (exists(prev)) return prev
+  return next
+}
+
 export function apply(ctx, config) {
   const log = (...a) => ctx.logger?.info?.(...a)
   const warn = (...a) => ctx.logger?.warn?.(...a)
   const registry = new SessionRegistry()
   const inbox = new Inbox()
   const activity = new AgentActivity()
+  const memoryDefault = (name) => pickMemoryPath(name, homedir(), existsSync)
   const memoryStore = new MemoryStore({
-    file: String(config.memoryFile ?? '').trim() || join(homedir(), '.dsh', 'relay', 'memory.json'),
+    file: String(config.memoryFile ?? '').trim() || memoryDefault('memory.json'),
     mirrorDir: String(config.memoryFilesDir ?? '').trim() || join(homedir(), '.dsh', 'relay', 'memory'),
   })
   const state = {
