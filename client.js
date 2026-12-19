@@ -2354,7 +2354,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         let cancelled = false
         let url = '/memory?scope=thread&repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(number)
         if (selectedRoot) url += '&rootCommentId=' + encodeURIComponent(selectedRoot)
-        setLoading(true); setError('')
+        setLoading(true); setError(''); setSlots([])
         api(url).then((d) => {
           if (cancelled) return
           const list = (d && Array.isArray(d.slots)) ? d.slots : []
@@ -2394,6 +2394,8 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const hasContent = slots.some((s) => String((s && s.content) || '').trim())
       if (!hasContent && !error) return null
 
+      const hasContent = slots.some((slot) => String((slot && slot.content) || '').trim())
+      if (!isChannel && (loading || !hasContent)) return null
       return h('details', { className: 'ghc-thread-context' },
         h('summary', null, '任务上下文'),
         h('div', { className: 'ghc-thread-context-body' },
