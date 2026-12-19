@@ -261,3 +261,43 @@ test('team notes are separate from private titles, require approval, and never a
   await assert.rejects(a.act(late.id, 'approve'))
   assert.equal(comments.length, 3)
 })
+
+test('reload during a network read prevents the old host from writing', async t => {
+  const { open, comments, advance } = await setup(t)
+  let finish
+  const entered = new Promise(resolve => { finish = resolve })
+  let resume
+  const response = new Promise(resolve => { resume = resolve })
+  const a = open('me', { readThread: () => { finish(); return response } })
+  const q = await a.add(ask); await a.act(q.id, 'approve'); advance(60)
+  const check = a.tick(); await entered
+  a.dispose?.(); resume({ thread: { state: 'open' }, comments: [] }); await check
+  assert.equal(comments.length, 0)
+  await open().tick(); assert.equal(comments.length, 1)
+})
+
+test('a legacy approval is not valid under a newly identified account or on a different server', async t => {
+  const { open, advance, comments } = await setup(t)
+  const a = open(), q = await a.add(ask)
+  await a.act(q.id, 'approve'); advance(60)
+  await open('me', { identity: () => 'https://api.github.com:123' }).tick()
+  assert.equal(comments.length, 0)
+  assert.equal((await open().list())[0].reason, 'account')
+})
+
+test('a corrupt stored preview cannot post, and unavailable replies surface after a day without a false timeout', async t => {
+  const { open, advance, file, comments } = await setup(t)
+  const a = open(), q = await a.add(ask)
+  await a.act(q.id, 'approve'); advance(60)
+  const data = JSON.parse(await readFile(file, 'utf8'))
+  data.items[0].preview = '错的评论'
+  await writeFile(file, JSON.stringify(data))
+  await assert.rejects(open().tick(), /follow-up file/)
+  assert.equal(comments.length, 0)
+  await a.tick(); advance(1441)
+  const b = open('me', { readThread: async () => { throw new Error('network') } })
+  await b.tick()
+  const [row] = await b.list()
+  assert.equal(row.reason, 'unavailable'); assert.ok(row.attention)
+  advance(3); await open().tick(); assert.equal((await open().list())[0].reason, 'timeout')
+})

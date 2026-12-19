@@ -44,13 +44,13 @@ const mod = captured.factory((name) => {
 })
 
 const api = async (path, init) => {
-  const r = await fetch('/api/relay' + path, init)
+  const r = await fetch('/api/relay' + path, init?.body ? { ...init, body: JSON.stringify(init.body) } : init)
   const d = await r.json()
   if (!r.ok) throw new Error(d.error)
   return d
 }
-let doneCount = 0
-const render = () => { cursor = 0; pending = []; const t = mod.SetupWizard({ api, onDone: () => { doneCount++ } }); for (const h of pending) h.fn(); return t }
+let doneCount = 0, opened = 0
+const render = () => { cursor = 0; pending = []; const t = mod.SetupWizard({ api, openInbox: () => { opened++ }, onDone: () => { doneCount++ } }); for (const h of pending) h.fn(); return t }
 const expand = (n) => {
   if (n == null || typeof n !== 'object') return n
   if (Array.isArray(n)) return n.map(expand)
@@ -78,6 +78,9 @@ assert_(/欢迎使用接力/.test(flat), 'wizard renders its title')
 assert_(/连接账号/.test(flat) && /选择仓库/.test(flat), 'wizard shows both steps')
 assert_(calls.some((c) => c.u.includes('/setup/status')), 'wizard probes provider status on mount')
 assert_(!/已检测到本机 gh 登录/.test(flat), 'GitHub token field is shown while gh login is not detected')
+const local = find(tree, n => n.type === 'button' && n.children.includes('直接打开收件箱'))
+local?.props.onClick()
+assert_(opened === 1 && !calls.some(c => c.method === 'POST'), 'local reminders are reachable before setup without posting anything')
 
 // GitHub already detected → the token field disappears for that tab.
 status = { ...status, github: true }
@@ -93,7 +96,6 @@ tokenInput.props.onChange({ target: { value: 'ghp_test' } })
 tree = render()
 const saveBtn = find(tree, (n) => n.type === 'button' && (n.children ?? []).includes('保存'))
 assert_(saveBtn, 'a save button exists')
-console.log('DBG saveBtn props keys:', Object.keys(saveBtn.props), '| onClick:', String(saveBtn.props.onClick).slice(0, 60), '| children:', JSON.stringify(saveBtn.children))
 await saveBtn.props.onClick()
 await new Promise((r) => setTimeout(r, 30))
 tree = render()
@@ -103,7 +105,7 @@ assert_(doneCount === 1, 'onDone fires once after a successful connect')
 assert_(!/ghp_test/.test(flatOf(tree)), 'the typed token is cleared from the form after saving')
 
 // Gitee tab: hint about where to get a token.
-const giteeTab = find(tree, (n) => n.type === 'button' && (n.children ?? []).includes('Gitee'))
+const giteeTab = find(expand(tree), (n) => n.type === 'button' && (n.children ?? []).includes('Gitee'))
 assert_(giteeTab, 'Gitee tab exists')
 giteeTab.props.onClick(); tree = render()
 assert_(/私人令牌/.test(flatOf(tree)), 'Gitee tab explains where to create the token')
