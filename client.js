@@ -356,17 +356,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ArchiveIcon({ size = 15 }) {
-      return h('svg', {
-        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
-      },
-        h('rect', { x: 3, y: 4, width: 18, height: 4, rx: 1 }),
-        h('path', { d: 'M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8' }),
-        h('path', { d: 'M10 12h4' }),
-      )
-    }
-
     function ChatIcon({ size }) {
       const s = size || 18
       return h('svg', {
@@ -1089,6 +1078,14 @@ window.__ModuleLoader__.load({
 .ghc-memory-rev { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--ghc-bg); }
 .ghc-memory-rev-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--ghc-ink); max-height: 80px; overflow-y: auto; }
 
+.ghc-memory-scope { display: flex; flex-direction: column; gap: 10px; }
+.ghc-thread-context { margin: 8px 20px 0; border: 1px solid var(--ghc-rule); border-radius: 12px; background: var(--ghc-surface); flex-shrink: 0; }
+.ghc-thread-context > summary { cursor: pointer; padding: 8px 12px; font-size: 11.5px; font-weight: 600; color: var(--ghc-muted); list-style: none; }
+.ghc-thread-context > summary::-webkit-details-marker { display: none; }
+.ghc-thread-context[open] > summary { color: var(--ghc-ink); border-bottom: 1px solid var(--ghc-rule); }
+.ghc-thread-context-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.ghc-thread-context .ghc-memory-slot { padding: 10px 12px; border-radius: 12px; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -1490,7 +1487,7 @@ window.__ModuleLoader__.load({
             // storage detail, so only issue/PR threads show "#12 · title".
             h('span', { className: 'ghc-grow' }, channelActions ? t.title : '#' + t.number + ' · ' + t.title),
             t.state !== 'open' ? h('span', { className: 'ghc-badge' }, t.state) : null,
-            onWake || channelActions ? h('div', { className: 'ghc-menu-wrap', ref: menuRef },
+            onWake || channelActions || issueActions ? h('div', { className: 'ghc-menu-wrap', ref: menuRef },
               h('button', {
                 type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn',
                 'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多',
@@ -1498,11 +1495,10 @@ window.__ModuleLoader__.load({
               }, '⋯'),
               channelMenuOpen ? h('div', { className: 'ghc-menu', role: 'menu' },
                 onWake ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); onWake() } }, '让 Agent 直接处理（不经审核）') : null,
-                issueActions ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); issueActions.onToggle() } }, issueActions.closed ? '重新打开 Issue' : '关闭 Issue') : null,
-                onWake && channelActions ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
+                issueActions ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); issueActions.onToggle() } }, issueActions.closed ? '重新打开' : (issueActions.isPull ? '关闭 PR' : '关闭 Issue')) : null,
+                onWake && (channelActions || issueActions) ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
                 channelActions ? [
                   h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
-                  h('button', { key: 'archive', type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onArchive() } }, channelActions.archived ? '重新打开频道' : '归档频道'),
                   h('button', {
                     key: 'pin',
                     type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
@@ -1519,6 +1515,7 @@ window.__ModuleLoader__.load({
             ? (t.body ? h('div', { className: 'ghc-topic', title: t.body }, t.body) : null)
             : h('div', { className: 'ghc-meta' }, (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt)),
         ),
+        repo && detail ? h(ThreadContextPanel, { repo, number: detail.number }) : null,
         h('div', { className: 'ghc-scroll', ref: scrollRef },
           // Issues keep the body as a card (it is the report itself); channels
           // already showed their topic in the header.
@@ -1640,7 +1637,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Slack-style channel list: each row is a channel issue in the chat repo. */
-    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onArchive, onPin }) {
+    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onPin }) {
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'ghc-empty ghc-error' }, error)
       if (!channels.length) return h('div', { className: 'ghc-empty' }, '还没有频道')
@@ -1680,14 +1677,6 @@ window.__ModuleLoader__.load({
               onClick: (e) => { e.stopPropagation(); onPin(c) },
               onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onPin(c) } },
             }, h(PinIcon)) : null,
-            onArchive ? h('span', {
-              role: 'button', tabIndex: 0,
-              className: 'ghc-row-act',
-              title: (c.state === 'closed' || c.state === 'rejected') ? '重新打开频道' : '归档频道',
-              'aria-label': ((c.state === 'closed' || c.state === 'rejected') ? '重新打开频道 ' : '归档频道 ') + c.title,
-              onClick: (e) => { e.stopPropagation(); onArchive(c) },
-              onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onArchive(c) } },
-            }, h(ArchiveIcon)) : null,
           ),
         )),
       )
@@ -1969,28 +1958,25 @@ window.__ModuleLoader__.load({
       )
     }
 
-    const MEMORY_SCOPE_NAMES = { personal: '我的偏好', workspace: '工作区', channel: '频道', thread: '线程' }
+    const MEMORY_SCOPE_NAMES = { personal: '我的工作方式', workspace: '项目上下文', channel: '频道上下文', thread: '任务上下文' }
     const MEMORY_SLOT_NAMES = {
       personal: { reply_style: '回复风格', collab_rules: '协作规则', common_background: '常用背景' },
-      workspace: { background: '项目背景', conventions: '约定', decisions: '关键决策' },
+      workspace: { design_style: '设计风格与思路', requirements: '需求与边界', conventions: '约定', decisions: '关键决策' },
       channel: { purpose: '频道职责', standing_context: '常驻背景', decisions: '已定决议' },
       thread: { goal: '目标', status: '当前状态', open_questions: '未决问题', next_steps: '下一步' },
     }
 
-    /** Local Agent memory editor: fixed slots for personal/workspace/channel/thread. */
+    /** Long-term memory page: 我的工作方式 + 项目上下文 in one flowing document (no tabs). */
     function MemoryPanel() {
       const [facts, setFacts] = useState(repoStore.get())
       useEffect(() => repoStore.subscribe(setFacts), [])
       const [meRepo, setMeRepo] = useState('')
-      const [scope, setScope] = useState('personal')
-      const [number, setNumber] = useState('')
-      const [channels, setChannels] = useState([])
-      const [threads, setThreads] = useState([])
-      const [data, setData] = useState(null)
+      const [contexts, setContexts] = useState([])
       const [drafts, setDrafts] = useState({})
-      const [loading, setLoading] = useState(false)
+      const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
-      const [busySlot, setBusySlot] = useState('')
+      const [busyKey, setBusyKey] = useState('')
+      const [maxChars, setMaxChars] = useState(4000)
       const repo = facts.repo || meRepo
 
       useEffect(() => {
@@ -2002,67 +1988,52 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => {
-        if (!repo) { setChannels([]); setThreads([]); return undefined }
         let cancelled = false
-        api('/channels?repo=' + encodeURIComponent(repo)).then((d) => { if (!cancelled) setChannels((d && d.channels) || []) }).catch(() => {})
-        api('/threads?repo=' + encodeURIComponent(repo) + '&state=all').then((d) => { if (!cancelled) setThreads((d && d.threads) || []) }).catch(() => {})
-        return () => { cancelled = true }
-      }, [repo])
-
-      useEffect(() => {
-        setData(null); setDrafts({}); setError('')
-        if (scope === 'workspace' && !repo) { setLoading(false); return undefined }
-        if ((scope === 'channel' || scope === 'thread') && (!repo || !number)) { setLoading(false); return undefined }
-        let cancelled = false
-        let url = '/memory?scope=' + encodeURIComponent(scope)
-        if (scope !== 'personal' && repo) url += '&repo=' + encodeURIComponent(repo)
-        if (scope === 'channel' || scope === 'thread') url += '&number=' + encodeURIComponent(number)
+        setError('')
         setLoading(true)
+        const url = '/memory' + (repo ? '?repo=' + encodeURIComponent(repo) : '')
         api(url).then((d) => {
           if (cancelled) return
-          setData(d)
+          const list = (d && Array.isArray(d.contexts)) ? d.contexts : []
+          setContexts(list)
+          setMaxChars((d && d.limits && d.limits.maxSlotChars) || 4000)
           const next = {}
-          for (const slot of (d && d.slots) || []) next[slot.slot] = slot.content || ''
+          for (const ctx of list) for (const slot of ctx.slots || []) next[ctx.scope + ':' + slot.slot] = slot.content || ''
           setDrafts(next)
           setLoading(false)
         }).catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
         return () => { cancelled = true }
-      }, [scope, repo, number])
+      }, [repo])
 
-      const targetBody = (slot) => ({
-        repo: scope === 'personal' ? undefined : repo,
-        number: (scope === 'channel' || scope === 'thread') ? number : undefined,
-        scope, slot,
-      })
-      const applyResult = (d) => {
-        if (!d) return
-        setData((prev) => (prev && Array.isArray(d.slots)) ? { ...prev, slots: d.slots } : prev)
-        if (Array.isArray(d.slots)) {
-          const next = {}
-          for (const slot of d.slots) next[slot.slot] = slot.content || ''
-          setDrafts(next)
-        }
+      const applyResult = (scope, d) => {
+        if (!d || !Array.isArray(d.slots)) return
+        setContexts((prev) => prev.map((ctx) => ctx.scope === scope ? { ...ctx, slots: d.slots } : ctx))
+        setDrafts((prev) => {
+          const next = { ...prev }
+          for (const slot of d.slots) next[scope + ':' + slot.slot] = slot.content || ''
+          return next
+        })
       }
-      const saveSlot = (slot) => {
-        if (busySlot) return
-        setBusySlot(slot); setError('')
-        api('/memory/write', { method: 'POST', body: { ...targetBody(slot), content: drafts[slot] ?? '' } })
-          .then(applyResult)
+      const writeBody = (scope, slot) => ({ repo: scope === 'personal' ? undefined : repo, scope, slot })
+      const saveSlot = (scope, slot) => {
+        const key = scope + ':' + slot
+        if (busyKey) return
+        setBusyKey(key); setError('')
+        api('/memory/write', { method: 'POST', body: { ...writeBody(scope, slot), content: drafts[key] ?? '' } })
+          .then((d) => applyResult(scope, d))
           .catch((e) => setError(String((e && e.message) || e)))
-          .finally(() => setBusySlot(''))
+          .finally(() => setBusyKey(''))
       }
-      const restoreSlot = (slot, index) => {
-        if (busySlot) return
-        setBusySlot(slot); setError('')
-        api('/memory/restore', { method: 'POST', body: { ...targetBody(slot), index } })
-          .then(applyResult)
+      const restoreSlot = (scope, slot, index) => {
+        const key = scope + ':' + slot
+        if (busyKey) return
+        setBusyKey(key); setError('')
+        api('/memory/restore', { method: 'POST', body: { ...writeBody(scope, slot), index } })
+          .then((d) => applyResult(scope, d))
           .catch((e) => setError(String((e && e.message) || e)))
-          .finally(() => setBusySlot(''))
+          .finally(() => setBusyKey(''))
       }
       const strip = repoStatus(facts)
-      const slots = (data && Array.isArray(data.slots)) ? data.slots : []
-      const maxChars = (data && data.limits && data.limits.maxSlotChars) || 4000
-      const threadOptions = threads.filter((t) => !channels.some((c) => String(c.number) === String(t.number)))
 
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
@@ -2075,71 +2046,131 @@ window.__ModuleLoader__.load({
         ),
         error ? h('div', { className: 'ghc-notice' }, error) : null,
         h('div', { className: 'ghc-memory' },
-          h('div', { className: 'ghc-memory-tabs', role: 'tablist', 'aria-label': '记忆范围' },
-            ['personal', 'workspace', 'channel', 'thread'].map((sName) => h('button', {
-              key: sName, type: 'button', role: 'tab',
-              'aria-selected': scope === sName ? 'true' : 'false',
-              className: 'ghc-memory-tab' + (scope === sName ? ' is-active' : ''),
-              onClick: () => { if (scope !== sName) { setScope(sName); setNumber('') } },
-            }, MEMORY_SCOPE_NAMES[sName])),
-          ),
-          scope === 'channel' ? h('select', {
-            className: 'ghc-select', 'aria-label': '选择频道', value: number,
-            onChange: (e) => setNumber(e.target.value),
-          },
-            h('option', { value: '' }, '选择频道'),
-            channels.map((c) => h('option', { key: c.number, value: String(c.number) }, c.title + (c.state && c.state !== 'open' ? '（已归档）' : ''))),
-          ) : null,
-          scope === 'thread' ? h('select', {
-            className: 'ghc-select', 'aria-label': '选择线程', value: number,
-            onChange: (e) => setNumber(e.target.value),
-          },
-            h('option', { value: '' }, '选择线程'),
-            threadOptions.map((t) => h('option', { key: t.number, value: String(t.number) }, '#' + t.number + ' ' + t.title)),
-          ) : null,
-          (scope === 'channel' || scope === 'thread') && !number
-            ? h('div', { className: 'ghc-empty' }, scope === 'channel' ? '还没有可编辑的频道' : '还没有可编辑的线程')
-            : loading && !data
-              ? h('div', { className: 'ghc-empty' }, '正在读取…')
-              : slots.map((slot) => {
-                  const draft = drafts[slot.slot] ?? ''
-                  const changed = draft !== (slot.content || '')
-                  const revs = Array.isArray(slot.revisions) ? slot.revisions : []
-                  const shown = revs.slice(-5).reverse()
-                  return h('section', { key: slot.slot, className: 'ghc-memory-slot' },
-                    h('div', { className: 'ghc-memory-slot-head' },
-                      h('span', { className: 'ghc-memory-slot-label' }, slot.label),
-                      h('span', { className: 'ghc-memory-slot-meta' },
-                        slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
-                    ),
-                    h('textarea', {
-                      className: 'ghc-memory-textarea', value: draft, 'aria-label': slot.label,
-                      onChange: (e) => setDrafts((prev) => ({ ...prev, [slot.slot]: e.target.value })),
-                    }),
-                    h('div', { className: 'ghc-memory-slot-foot' },
-                      h('span', { className: 'ghc-meta' }, draft.length + '/' + maxChars),
-                      h('span', { className: 'ghc-grow' }),
-                      h('button', {
-                        type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost',
-                        disabled: busySlot === slot.slot || !changed || draft.length > maxChars,
-                        onClick: () => saveSlot(slot.slot),
-                      }, busySlot === slot.slot ? '保存中…' : '保存'),
-                    ),
-                    revs.length ? h('details', { className: 'ghc-memory-history' },
-                      h('summary', null, '历史 · ' + revs.length),
-                      h('div', { className: 'ghc-memory-history-list' },
-                        shown.map((rev, ri) => h('div', { key: ri, className: 'ghc-memory-rev' },
-                          h('span', { className: 'ghc-meta' }, (rev.by === 'agent' ? 'Agent' : '你') + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
-                          h('span', { className: 'ghc-memory-rev-text' }, rev.content || '（空）'),
-                          h('button', {
-                            type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', disabled: busySlot === slot.slot,
-                            onClick: () => restoreSlot(slot.slot, revs.length - 1 - ri),
-                          }, '恢复'),
-                        )),
-                      ),
-                    ) : null,
-                  )
+          loading && !contexts.length ? h('div', { className: 'ghc-empty' }, '正在读取…') : null,
+          !loading && !contexts.length ? h('div', { className: 'ghc-empty' }, '还没有可编辑的记忆。') : null,
+          contexts.map((ctx) => h('section', { key: ctx.scope, className: 'ghc-memory-scope' },
+            h('h3', { className: 'ghc-section-title' }, ctx.label),
+            (ctx.slots || []).map((slot) => {
+              const key = ctx.scope + ':' + slot.slot
+              const draft = drafts[key] ?? ''
+              const changed = draft !== (slot.content || '')
+              const revs = Array.isArray(slot.revisions) ? slot.revisions : []
+              const shown = revs.slice(-5).reverse()
+              return h('div', { key: slot.slot, className: 'ghc-memory-slot' },
+                h('div', { className: 'ghc-memory-slot-head' },
+                  h('span', { className: 'ghc-memory-slot-label' }, slot.label),
+                  h('span', { className: 'ghc-memory-slot-meta' },
+                    slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
+                ),
+                h('textarea', {
+                  className: 'ghc-memory-textarea', value: draft, 'aria-label': slot.label,
+                  onChange: (e) => setDrafts((prev) => ({ ...prev, [key]: e.target.value })),
                 }),
+                h('div', { className: 'ghc-memory-slot-foot' },
+                  h('span', { className: 'ghc-meta' }, draft.length + '/' + maxChars),
+                  h('span', { className: 'ghc-grow' }),
+                  h('button', {
+                    type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost',
+                    disabled: busyKey === key || !changed || draft.length > maxChars,
+                    onClick: () => saveSlot(ctx.scope, slot.slot),
+                  }, busyKey === key ? '保存中…' : '保存'),
+                ),
+                revs.length ? h('details', { className: 'ghc-memory-history' },
+                  h('summary', null, '历史 · ' + revs.length),
+                  h('div', { className: 'ghc-memory-history-list' },
+                    shown.map((rev, ri) => h('div', { key: ri, className: 'ghc-memory-rev' },
+                      h('span', { className: 'ghc-meta' }, (rev.by === 'agent' ? 'Agent' : '你') + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
+                      h('span', { className: 'ghc-memory-rev-text' }, rev.content || '（空）'),
+                      h('button', {
+                        type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', disabled: busyKey === key,
+                        onClick: () => restoreSlot(ctx.scope, slot.slot, revs.length - 1 - ri),
+                      }, '恢复'),
+                    )),
+                  ),
+                ) : null,
+              )
+            }),
+          )),
+        ),
+      )
+    }
+
+    /** Task context inline in the thread header: current thread goal/status/open questions/next steps. */
+    function ThreadContextPanel({ repo, number, rootCommentId }) {
+      const [slots, setSlots] = useState([])
+      const [drafts, setDrafts] = useState({})
+      const [loading, setLoading] = useState(true)
+      const [error, setError] = useState('')
+      const [busySlot, setBusySlot] = useState('')
+      const [maxChars, setMaxChars] = useState(4000)
+
+      useEffect(() => {
+        if (!repo || number == null) return undefined
+        let cancelled = false
+        let url = '/memory?scope=thread&repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(number)
+        if (rootCommentId) url += '&rootCommentId=' + encodeURIComponent(rootCommentId)
+        setLoading(true); setError('')
+        api(url).then((d) => {
+          if (cancelled) return
+          const list = (d && Array.isArray(d.slots)) ? d.slots : []
+          setSlots(list)
+          const next = {}
+          for (const slot of list) next[slot.slot] = slot.content || ''
+          setDrafts(next)
+          setMaxChars((d && d.limits && d.limits.maxSlotChars) || 4000)
+          setLoading(false)
+        }).catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
+        return () => { cancelled = true }
+      }, [repo, number, rootCommentId])
+
+      const applyResult = (d) => {
+        if (!d || !Array.isArray(d.slots)) return
+        setSlots(d.slots)
+        const next = {}
+        for (const slot of d.slots) next[slot.slot] = slot.content || ''
+        setDrafts(next)
+      }
+      const saveSlot = (slot) => {
+        if (busySlot) return
+        setBusySlot(slot); setError('')
+        const body = { repo, number, scope: 'thread', slot, content: drafts[slot] ?? '' }
+        if (rootCommentId) body.rootCommentId = rootCommentId
+        api('/memory/write', { method: 'POST', body })
+          .then(applyResult)
+          .catch((e) => setError(String((e && e.message) || e)))
+          .finally(() => setBusySlot(''))
+      }
+
+      return h('details', { className: 'ghc-thread-context' },
+        h('summary', null, '任务上下文'),
+        h('div', { className: 'ghc-thread-context-body' },
+          error ? h('div', { className: 'ghc-notice' }, error) : null,
+          loading && !slots.length
+            ? h('div', { className: 'ghc-meta' }, '正在读取…')
+            : slots.map((slot) => {
+                const draft = drafts[slot.slot] ?? ''
+                const changed = draft !== (slot.content || '')
+                return h('div', { key: slot.slot, className: 'ghc-memory-slot' },
+                  h('div', { className: 'ghc-memory-slot-head' },
+                    h('span', { className: 'ghc-memory-slot-label' }, slot.label),
+                    h('span', { className: 'ghc-memory-slot-meta' },
+                      slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
+                  ),
+                  h('textarea', {
+                    className: 'ghc-memory-textarea', value: draft, 'aria-label': slot.label,
+                    onChange: (e) => setDrafts((prev) => ({ ...prev, [slot.slot]: e.target.value })),
+                  }),
+                  h('div', { className: 'ghc-memory-slot-foot' },
+                    h('span', { className: 'ghc-meta' }, draft.length + '/' + maxChars),
+                    h('span', { className: 'ghc-grow' }),
+                    h('button', {
+                      type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost',
+                      disabled: busySlot === slot.slot || !changed || draft.length > maxChars,
+                      onClick: () => saveSlot(slot.slot),
+                    }, busySlot === slot.slot ? '保存中…' : '保存'),
+                  ),
+                )
+              }),
         ),
       )
     }
@@ -2598,27 +2629,6 @@ window.__ModuleLoader__.load({
       // Let the branches / members tabs trigger the same action.
       useEffect(() => repoStore.onBack(backToProject), [backToProject])
 
-      const changeChannelState = (state) => {
-        if (!detail) return
-        api('/channel/update', { method: 'POST', body: { repo, number: detail.number, state } })
-          .then(() => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + detail.number))
-          .then((d) => setDetail(d))
-          .then(() => api('/channels?repo=' + encodeURIComponent(repo)))
-          .then((d) => setChannels(d.channels || []))
-          .catch((e) => setSendError(String((e && e.message) || e)))
-      }
-
-      const toggleChannelArchived = (c) => {
-        const archived = c.state === 'closed' || c.state === 'rejected'
-        api('/channel/update', { method: 'POST', body: { repo, number: c.number, state: archived ? 'open' : 'closed' } })
-          .then(() => api('/channels?repo=' + encodeURIComponent(repo)))
-          .then((d) => setChannels(d.channels || []))
-          .then(() => {
-            if (selected === c.number) return api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + c.number).then((d) => setDetail(d))
-          })
-          .catch((e) => setSendError(String((e && e.message) || e)))
-      }
-
       const changeIssueState = (state) => {
         if (!detail) return
         api('/issue/state', { method: 'POST', body: { repo, number: detail.number, state } })
@@ -2814,7 +2824,7 @@ window.__ModuleLoader__.load({
                       h('h3', { className: 'ghc-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
                       h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
                     ),
-                    h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError, onArchive: toggleChannelArchived, onPin: (c) => togglePin(channelKey(c.number)) }),
+                    h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError, onPin: (c) => togglePin(channelKey(c.number)) }),
                     closedChannelCount ? h('button', { type: 'button', className: 'ghc-show-closed', onClick: () => setShowClosedChannels((v) => !v) }, showClosedChannels ? '隐藏已归档' : '已归档 · ' + closedChannelCount) : null,
                   ),
                   h('section', { className: 'ghc-section' },
@@ -2846,21 +2856,21 @@ window.__ModuleLoader__.load({
                       repo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
                       onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
                       onBack: () => { setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
-                      issueActions: mode !== 'channels' && detail && !detail.thread.isPull ? {
-                        closed: detail.thread.state === 'closed' || detail.thread.state === 'rejected',
-                        onToggle: () => changeIssueState(detail.thread.state === 'closed' || detail.thread.state === 'rejected' ? 'open' : 'closed'),
-                      } : null,
-                       channelActions: mode === 'channels' && detail ? {
-                         onEdit: () => setEditingChannel(true),
-                         archived: detail.thread.state === 'closed' || detail.thread.state === 'rejected',
-                         onArchive: () => changeChannelState(detail.thread.state === 'open' ? 'closed' : 'open'),
-                         pinned: pinned.includes(channelKey(detail.number)),
-                         onTogglePin: () => togglePin(channelKey(detail.number)),
-                         // Subscription lives on the channel (assignee); the
-                         // thread payload carries it, so no extra lookup.
-                         subscribed: isSubscribed(detail.thread || {}),
-                         onToggleSub: myLogin ? () => toggleSubscription({ number: detail.number, subscribed: isSubscribed(detail.thread || {}), assignees: (detail.thread || {}).assignees }) : null,
-                       } : null,
+                      ...(() => {
+                        if (!detail) return { issueActions: null, channelActions: null }
+                        const th = detail.thread || {}
+                        const a = threadActions(mode, th, {
+                          onEdit: () => setEditingChannel(true),
+                          pinned: pinned.includes(channelKey(th.number)),
+                          onTogglePin: () => togglePin(channelKey(th.number)),
+                          // Subscription lives on the channel (assignee); the
+                          // thread payload carries it, so no extra lookup.
+                          subscribed: isSubscribed(th),
+                          onToggleSub: myLogin ? () => toggleSubscription({ number: th.number, subscribed: isSubscribed(th), assignees: th.assignees }) : null,
+                          onToggleState: () => changeIssueState(th.state === 'closed' || th.state === 'rejected' ? 'open' : 'closed'),
+                        })
+                        return { issueActions: a.issue, channelActions: a.channel }
+                      })(),
                     }),
           ),
         ),

@@ -20,7 +20,7 @@
 ### 目标
 
 1. Agent 被唤醒时自动获得相关的持续上下文，而不是从零开始。
-2. 记忆明确分为四层，槽位固定，每槽为自由 Markdown。
+2. 长期记忆收拢为两块：**我的工作方式** 与 **项目上下文**（设计风格与思路、需求与边界、约定、关键决策）；频道/线程是临时**任务上下文**，不是并列的记忆文档。
 3. 记忆保存在本机（Host 侧），不写入 GitHub/Gitee。
 4. Agent 可以自动读写四层；人可以查看、编辑、清空、查看修订历史并恢复。
 5. 上下文注入有字符预算，控制 token 占用并明确截断。
@@ -40,7 +40,7 @@
 | 维度 | 决策 |
 |---|---|
 | 主要目标 | 让 Agent 有持续上下文 |
-| 层级 | 我的偏好 → 工作区 → 频道 → 线程 |
+| 层级 | 长期记忆：我的工作方式 / 项目上下文；任务上下文：频道上下文 / 任务上下文 |
 | 存储 | 先做本机持久化，不做仓库共享 |
 | 写入方 | Agent 自动写 + 人可编辑；Agent 可自由写四层 |
 | 槽位形状 | 固定槽位 + 每槽自由 Markdown |
@@ -54,7 +54,7 @@
    - 管理 scope key → 槽位内容。
    - 负责固定槽位校验、字符上限、修订记录、原子持久化。
 2. **MemoryContext**（`lib/memory-context.js`）
-   - 根据 repo / number / rootCommentId 解析四层 scope。
+   - 根据 repo / number / rootCommentId 解析作用域（长期块 + 任务上下文）。
    - 把槽位渲染成带标题、预算和截断标记的摘要文本（digest）。
 3. **面板与工具适配层**
    - Agent 工具：`gh_memory_read`、`gh_memory_write`。
@@ -69,17 +69,19 @@
 
 scope key 由 provider 前缀 + repo + 可选编号构成；provider 缺省时使用默认 provider（与 `ProviderRouter` / `repoProvider` 一致）。
 
-| 层级 | 名称 | scope key | 固定槽位（slot key → 显示名） |
+| 类型 | 名称 | scope key | 固定槽位（slot key → 显示名） |
 |---|---|---|---|
-| 1 | 我的偏好 | `personal:<provider>:<login>` | `reply_style` → 回复风格；`collab_rules` → 协作规则；`common_background` → 常用背景 |
-| 2 | 工作区 | `workspace:<provider>:<owner>/<repo>` | `background` → 项目背景；`conventions` → 约定；`decisions` → 关键决策 |
-| 3 | 频道 | `channel:<provider>:<owner>/<repo>#<number>` | `purpose` → 频道职责；`standing_context` → 常驻背景；`decisions` → 已定决议 |
-| 4 | 线程 | `thread:<provider>:<owner>/<repo>#<number>`；频道消息串再加 `/<rootCommentId>` | `goal` → 目标；`status` → 当前状态；`open_questions` → 未决问题；`next_steps` → 下一步 |
+| 长期记忆 | 我的工作方式 | `personal:<provider>:<login>` | `reply_style` → 回复风格；`collab_rules` → 协作规则；`common_background` → 常用背景 |
+| 长期记忆 | 项目上下文 | `workspace:<provider>:<owner>/<repo>` | `design_style` → 设计风格与思路；`requirements` → 需求与边界；`conventions` → 约定；`decisions` → 关键决策 |
+| 任务上下文 | 频道上下文 | `channel:<provider>:<owner>/<repo>#<number>` | `purpose` → 频道职责；`standing_context` → 常驻背景；`decisions` → 已定决议 |
+| 任务上下文 | 任务上下文 | `thread:<provider>:<owner>/<repo>#<number>`；频道消息串再加 `/<rootCommentId>` | `goal` → 目标；`status` → 当前状态；`open_questions` → 未决问题；`next_steps` → 下一步 |
+
+长期记忆就是「这个项目怎么做事」：设计风格与思路、需求与边界、约定、关键决策；个人层是跨仓库的工作方式。频道/线程只保存当前任务状态，会过期，不作为长期记忆页面里的并列分类。
 
 规则：
 
 - `personal`：按当前登录者（provider + login）唯一，跨仓库；`login` 来自 `state.viewer` / `state.viewers`。
-- `workspace`：每个仓库一份。
+- `workspace`：每个仓库一份；旧的 `background` 槽在加载时迁移到 `requirements`。
 - `channel`：每个频道 issue 一份（频道本身是一个带 `channel` 标签的 issue）。
 - `thread`：
   - 普通 Issue/PR：key 就是 `thread:<provider>:<repo>#<number>`。
@@ -145,28 +147,28 @@ Host 侧本地 JSON 文件，默认路径：
 
 按以下顺序拼接所有**非空**槽位：
 
-1. 我的偏好（若当前登录者已知）
-2. 工作区
-3. 频道（若存在 `channel` scope 内容）
-4. 线程（主线程或 `/<rootCommentId>` 线程）
+1. 我的工作方式（若当前登录者已知）
+2. 项目上下文
+3. 频道上下文（若存在 `channel` scope 内容）
+4. 任务上下文（主线程或 `/<rootCommentId>` 线程）
 
 格式（示意）：
 
 ```
-[记忆 · 我的偏好 · 回复风格]
+[记忆 · 我的工作方式 · 回复风格]
 ……
-[记忆 · 工作区 · 约定]
+[记忆 · 项目上下文 · 约定]
 ……
 [记忆 · 线程 · 当前状态]
 ……
 ```
 
 - 每层带独立字符预算，默认：
-  - personal：800
-  - workspace：1200
-  - channel：900
-  - thread：1400
-- 合计目标上限约 4000 字符（不计标题行）；可配置。
+  - personal（我的工作方式）：800
+  - workspace（项目上下文）：2000
+  - channel（频道上下文）：600
+  - thread（任务上下文）：1000
+- 合计目标上限约 4400 字符（不计标题行）；可配置。
 - 超出预算的槽位文本截断为 `…（已截断）`，不抛出错误。
 - 空槽位不输出标题。
 - digest 为空时返回空字符串，不注入空段落。
@@ -181,7 +183,7 @@ Host 侧本地 JSON 文件，默认路径：
   - 若解析失败或记忆读取异常：记录警告但不阻塞唤醒；唤醒消息仍正常发送。
 - 唤醒文本的行动提示固定包含：
   - 读线程（`gh_chat_read`）、回复（`gh_chat_reply`）；
-  - 处理完后更新线程记忆（至少 `status` / `open_questions` / `next_steps`），稳定事实可写入频道/工作区/我的偏好（Agent 可自由写四层）。
+  - 处理完后更新线程记忆（至少 `status` / `open_questions` / `next_steps`），稳定事实可写入频道上下文 / 项目上下文 / 我的工作方式（Agent 可自由写四层）。
 
 ### 7.3 Agent 工具
 
@@ -233,12 +235,12 @@ Host 侧本地 JSON 文件，默认路径：
 
 - 新增右侧栏 tab：`记忆`（id `@local/dsh-github-chat/memory`，kind `github-memory`）。
 - 入口：仓库聊天 `⋯` 菜单 → `记忆`，以及该 tab 注册。
-- 页面结构：
-  - 顶部标题 `记忆`；`我的偏好` 与 `工作区 <repo>` 总是可见/可选；`频道`、`线程` 需要选择具体目标。
-  - scope 选择器：我的偏好 / 工作区 / 频道 / 线程。
+- 页面结构：**一页连续文档，不做四块标签**：
+  - 顶部标题 `记忆` + 仓库条。
+  - 只有两个长期块：**我的工作方式**（我的偏好槽位）和 **项目上下文**（项目槽位）。没有 tabs、没有下拉选择。
   - 每个槽位：显示名、Markdown textarea、保存按钮、字符计数、`最后更新：Agent/human · 时间`、修订历史（最多显示最近 5 条，含恢复按钮）。
   - 保存空内容显示为清空该槽位；保存中禁用按钮；错误显示在面板顶部 notice。
-  - 当前未选择目标时给出空状态与选择控件（频道列表来自 `/channels?repo=`，线程列表来自 `/threads?repo=&state=all`）。
+- 任务上下文不在这个页面里：打开任意线程时，标题下方有可折叠的 **「任务上下文」**（`<details>`），内含 `目标 / 当前状态 / 未决问题 / 下一步` 四个槽位，可原地编辑保存；同样有字符数与最后更新信息。
 - 面板刷新不覆盖正在编辑的未保存文本（以本地 state 为准）。
 - 窄屏单栏：tab 本身以全宽显示，内容纵向滚动。
 
@@ -259,11 +261,11 @@ Host 侧本地 JSON 文件，默认路径：
 ## 10. 测试计划
 
 - `MemoryStore` 单测：scope key 生成（含 Gitee 前缀/默认 provider）、固定槽位校验、写/读/清空、`MAX_SLOT_CHARS`、`updatedBy`、revision 上限与恢复、持久化到临时文件、损坏文件降级、并发写串行化。
-- `MemoryContext` 单测：四层顺序、空槽位省略、频道 scope 带 `number`、频道消息串 `rootCommentId`、预算截断与提示行、无记忆返回空串。
+- `MemoryContext` 单测：作用域顺序、空槽位省略、频道 scope 带 `number`、频道消息串 `rootCommentId`、预算截断与提示行、无记忆返回空串。
 - 工具测试：`gh_memory_read` / `gh_memory_write` 参数校验、四层写入、`gh_chat_read` 返回 `memory`、注册工具总数更新（当前测试断言 3 个工具 → 5 个）。
 - 唤醒测试：plugin-entry mock 中 mention 事件文本包含记忆段落与「更新记忆」提示；读取失败时仍投递。
 - HTTP 测试：`GET /memory`、`POST /memory/write`、`POST /memory/restore` 的 200/400 路径；`POST /memory/write` 不触发任何 GitHub 请求。
-- Client 测试：`记忆` tab 注册/菜单入口/effect 数量更新；scope 切换与槽位编辑、保存、清空、修订历史渲染；字符上限提示；窄屏样式不溢出。
+- Client 测试：`记忆` tab 注册/菜单入口/effect 数量更新；单页两块渲染、槽位编辑/保存/恢复；线程内联任务上下文渲染；窄屏样式不溢出。
 - 所有已有测试继续通过。
 
 ## 11. 实现影响文件（预估）
