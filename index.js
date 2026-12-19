@@ -27,6 +27,7 @@ import { Watcher } from './lib/watcher.js'
 import { ChatService, MAX_COMMENT_CHARS } from './lib/chat-service.js'
 import { SessionRegistry } from './lib/sessions.js'
 import { Inbox, formatEntry } from './lib/inbox.js'
+import { AgentActivity } from './lib/agent-activity.js'
 import { createApiHandler } from './lib/http-api.js'
 import { detectRepoRef } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
@@ -151,6 +152,7 @@ export function apply(ctx, config) {
   const warn = (...a) => ctx.logger?.warn?.(...a)
   const registry = new SessionRegistry()
   const inbox = new Inbox()
+  const activity = new AgentActivity()
   const state = {
     ready: null,
     error: null,
@@ -173,6 +175,10 @@ export function apply(ctx, config) {
       text: eventText(ev),
     })
     if ('error' in result) return result
+    activity.record({
+      kind: 'wake', repo: ev.repo, number: ev.number, title: ev.title || '', reason: ev.reason || '',
+      url: ev.url || '', at: Date.now(),
+    })
     log('github-chat: delivered to Session', sessionId, `${ev.repo}#${ev.number}`)
     return result
   }
@@ -369,7 +375,12 @@ export function apply(ctx, config) {
       if (typeof args.body !== 'string' || args.body.trim().length === 0) throw new ToolArgsError(['body must contain non-whitespace text'])
       if (args.body.length > MAX_COMMENT_CHARS) throw new ToolArgsError([`comment is too long (${args.body.length} characters; max ${MAX_COMMENT_CHARS})`])
       const repo = resolveRepoArg(args.repo)
-      const res = await state.service.postComment({ repo, number: args.number, body: args.body, replyTo: args.replyTo })
+      const res = await state.service.postComment({ repo, number: args.number, body: args.body, replyTo: args.replyTo, agent: true })
+      activity.record({
+        kind: 'reply', repo: res.repo, number: res.number, commentId: res.comment?.id ?? null,
+        replyTo: args.replyTo || null, author: res.comment?.author || '', body: args.body,
+        url: res.comment?.url || '', at: Date.now(),
+      })
       return { ...res, number: String(res.number) }
     },
   }))
@@ -408,6 +419,7 @@ export function apply(ctx, config) {
       },
       getRepos: () => [...(config.repos ?? [])],
       inbox,
+      activity,
       deliverEvent,
       getProject: resolveProject,
       watchHub,
@@ -520,7 +532,7 @@ export function apply(ctx, config) {
   })
 
   // Handle for other code (and tests) to inspect the plugin.
-  ctx.effect(() => ctx.provide('githubChat', { inbox, state, onEvent, deliverEvent, formatEntry }))
+  ctx.effect(() => ctx.provide('githubChat', { inbox, activity, state, onEvent, deliverEvent, formatEntry }))
 
   ctx.effect(() => () => {
     inbox.clear()
