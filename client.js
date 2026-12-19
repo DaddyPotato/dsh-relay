@@ -92,7 +92,7 @@ window.__ModuleLoader__.load({
     const CSS = `
 .ghc-root { container-type: inline-size; container-name: ghc; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; box-sizing: border-box; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 1.45; text-align: left; }
 .ghc-root *, .ghc-root *::before, .ghc-root *::after { box-sizing: border-box; }
-.ghc-root button, .ghc-root input, .ghc-root select, .ghc-root textarea { font: inherit; color: inherit; }
+.ghc-root :where(button, input, select, textarea) { font: inherit; color: inherit; }
 .ghc-grow { flex: 1; min-width: 0; }
 .ghc-meta { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .ghc-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; padding: 10px 14px; border-bottom: 1px solid var(--dsw-alias-border-l1); flex-shrink: 0; }
