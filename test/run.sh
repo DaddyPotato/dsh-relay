@@ -27,7 +27,7 @@ for f in \
   test/inbox-sessions.test.mjs \
   test/plugin-entry.test.mjs \
   test/client.test.mjs test/tabs.test.mjs test/lib-edges.test.mjs \
-  test/wizard.test.mjs test/collaboration.test.mjs \
+  test/wizard.test.mjs test/collaboration.test.mjs test/two-hosts.test.mjs \
   test/render.test.mjs \
   test/verify-message-row.mjs \
   test/verify-message-row-runtime.mjs \

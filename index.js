@@ -468,6 +468,9 @@ export function apply(ctx, config) {
         ? (state.viewers?.gitee?.login || state.viewer?.login)
         : (state.viewers?.github?.login || state.viewer?.login)) || ''
       try {
+        // A notification means the thread changed; the routing read below must
+        // see the new comment, not a cached copy from before the change.
+        state.service.router?.invalidateThread?.(ev.repo, ev.number)
         const { thread, comments } = await state.service.getThread({ repo: ev.repo, number: ev.number })
         const latest = comments.length ? comments[comments.length - 1] : null
         const text = latest ? latest.body : (thread?.body || '')
