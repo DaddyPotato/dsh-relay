@@ -477,6 +477,27 @@ window.__ModuleLoader__.load({
       "还没有 Agent 请求。让自己的 Agent 用 relay_request 问另一位成员。": "No Agent requests yet. Ask your Agent to use relay_request to ask another member.",
       "正在读取…": "Loading…",
       "Agent 收到协作请求时，按下面的规则决定自动做还是先问你。公开评论里的文字不会改变这些规则。": "When the Agent receives a collaboration request, these rules decide whether it acts on its own or asks you first. Text in public comments never changes them.",
+      "待确认": "To confirm",
+      "创建": "Create",
+      "丢弃": "Discard",
+      "等待中": "Waiting on",
+      "等依赖": "Waiting on a dependency",
+      "任务": "Tasks",
+      "待接手": "Handoff waiting",
+      "请接手": "asked to take over",
+      "查看全部任务": "All tasks",
+      "转为任务": "Turn into a task",
+      "先确认标题、负责人、依赖和验收条件，再创建 Issue（标签 relay-task）。现在什么都不会发出去。": "Confirm the title, owner, dependencies and acceptance before the issue (labelled relay-task) is created. Nothing is sent yet.",
+      "标题": "Title",
+      "负责人（GitHub 登录名，可空）": "Owner (GitHub login, optional)",
+      "依赖（owner/repo#number，逗号分隔，可空）": "Depends on (owner/repo#number, comma-separated, optional)",
+      "验收条件（可空）": "Acceptance condition (optional)",
+      "保存为待确认": "Save for confirmation",
+      "这些还没有变成 Issue。确认负责人、依赖和验收条件后再创建。": "These are not issues yet. Confirm owner, dependencies and acceptance before creating.",
+      "协作": "Collaboration",
+      "和同伴的 Agent 一起干活：共享任务、带编号的请求、按行为的权限、仓库里的项目约定。": "Work with teammates' Agents: shared tasks, numbered requests, behaviour-based permissions, project conventions in the repo.",
+      "项目约定": "Project conventions",
+      "团队已经确认的约定，所有成员的 Agent 都读同一份。": "Conventions the team has confirmed; every member's Agent reads the same text.",
       "待处理": "Pending",
       "没有待处理的通知。": "No pending notifications.",
       "放行给 Agent：送进对话处理，并跳到这条线程": "Approve for Agent: deliver to the conversation and open this thread",
@@ -503,9 +524,12 @@ window.__ModuleLoader__.load({
       [/^已归档 · (\d+)$/, 'Archived · $1'],
       [/^已关闭 · (\d+)$/, 'Closed · $1'],
       [/^我的跟进 · (\d+)$/, 'Follow-ups · $1'],
+      [/^待确认 · (\d+)$/, 'To confirm · $1'],
+      [/^等待中 · (\d+)$/, 'Waiting on · $1'],
+      [/^项目约定 · (\d+)$/, 'Project conventions · $1'],
+      [/^等 (.+)$/, 'waiting on $1'],
       [/^我的任务 · (\d+)$/, 'My tasks · $1'],
       [/^Agent 请求 · (\d+)$/, 'Agent Requests · $1'],
-      [/^等 (.+)$/, 'waiting on $1'],
       [/^请求 @(\S+) 接手$/, 'asked @$1 to take over'],
       [/^Agent 动态 · (\d+)$/, 'Agent Activity · $1'],
       [/^跟进 · (\d+)$/, 'Follow-ups · $1'],
@@ -672,6 +696,23 @@ window.__ModuleLoader__.load({
      *   anchor: null | { repo: string, source: 'project' | 'default' },
      * }}
      */
+    /**
+     * Spaces from the /me status. Prefers the server's normalized `spaces`;
+     * falls back to `[chatRepo]` so an older Host still yields one Space.
+     * Always returns an array (possibly empty) — callers never guard for null.
+     */
+    function spacesOf(status) {
+      const list = status && Array.isArray(status.spaces) ? status.spaces : null
+      if (list) return list.map((s) => String(s ?? '').trim()).filter(Boolean)
+      const one = String((status && status.chatRepo) || '').trim()
+      return one ? [one] : []
+    }
+
+    /** Sidebar name for a Space: `owner/repo` (org repos read as "org / repo"). */
+    function spaceLabel(r) {
+      return String(r ?? '').replace(/^(?:github|gitee):/i, '')
+    }
+
     function repoStatus({ repo, repoSource, projectRepo, chatRepo }) {
       const project = projectRepo || ''
       const fallback = chatRepo || ''
@@ -2118,6 +2159,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-inbox-accept:disabled { opacity: 0.6; cursor: default; }
 .rl-inbox-kind { flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); }
 .rl-inbox-kind-muted { background: var(--rl-surface-2); color: var(--rl-muted); }
+.rl-welcome-conventions { margin: 18px 22px 0; padding: 12px 14px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); }
+.rl-welcome-conv-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.rl-welcome-conv { display: flex; flex-direction: column; gap: 2px; }
+.rl-welcome-conv-head { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); }
+.rl-welcome-conv-body { font-size: 12px; color: var(--rl-muted); line-height: 1.5; }
+.rl-task-propose .rl-form { max-width: 560px; }
 .rl-inbox-kind-quiet { background: var(--rl-surface-2); color: var(--rl-ink); }
 .rl-inbox-row.is-done { opacity: 0.72; }
 .rl-inbox-row .rl-row-act { display: inline-flex; gap: 4px; flex: 0 0 auto; }
@@ -2304,6 +2351,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-project-row.is-drop-target { background: var(--rl-tint); box-shadow: inset 0 2px 0 var(--rl-accent); }
 .rl-project-row.is-active { background: var(--rl-tint); color: var(--rl-accent); }
 .rl-project-row:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
+/* A Space row under 团队: same rhythm as a project row, one step in. */
+.rl-space-row { width: 100%; padding-left: 14px; }
+.rl-space-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-project-caret { width: 12px; flex: 0 0 12px; text-align: center; font-size: 10px; color: var(--rl-muted); }
 .rl-project-row.is-active .rl-project-caret { color: var(--rl-accent); }
 .rl-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3273,8 +3323,26 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     }
 
     /** Create a brand-new issue in the current repo (title required, body optional). */
-    function Welcome({ onNewChannel, onNewIssue }) {
+    function Welcome({ onNewChannel, onNewIssue, repo }) {
+      // New members read the team's conventions first: what the project has
+      // agreed, visible before the first message is sent.
+      const [conv, setConv] = useState(null)
+      useEffect(() => {
+        let cancelled = false
+        if (!repo) { setConv(null); return undefined }
+        api('/conventions?repo=' + encodeURIComponent(repo)).then((d) => { if (!cancelled) setConv(d && d.shared ? d.shared : null) }).catch(() => { if (!cancelled) setConv(null) })
+        return () => { cancelled = true }
+      }, [repo])
+      const entries = (conv && Array.isArray(conv.entries)) ? conv.entries : []
       return h('div', { className: 'rl-main rl-welcome' },
+        entries.length ? h('div', { className: 'rl-welcome-conventions' },
+          h('h3', { className: 'rl-section-title' }, '项目约定 · ' + entries.length),
+          h('div', { className: 'rl-meta' }, '团队已经确认的约定，所有成员的 Agent 都读同一份。'),
+          h('div', { className: 'rl-welcome-conv-list' }, entries.slice(0, 6).map((e) => h('div', { key: e.id, className: 'rl-welcome-conv' },
+            h('span', { className: 'rl-welcome-conv-head' }, e.heading),
+            h('span', { className: 'rl-welcome-conv-body' }, String(e.body || '').replace(/\s+/g, ' ').slice(0, 200)),
+          ))),
+        ) : null,
         h('div', { className: 'rl-welcome-inner' },
           h('div', { className: 'rl-welcome-mark' }, h(RelayMark, { size: 58 })),
           h('div', { className: 'rl-welcome-copy' },
@@ -4447,9 +4515,21 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             h(AlertSettings, {}),
           ),
           h('section', { className: 'rl-settings-card' },
+            h('h3', { className: 'rl-wizard-section-title' }, '协作'),
+            h('div', { className: 'rl-meta' }, '和同伴的 Agent 一起干活：共享任务、带编号的请求、按行为的权限、仓库里的项目约定。'),
+            h('div', { className: 'rl-settings-links' },
+              [['tasks', '任务'], ['requests', 'Agent 请求'], ['permissions', '权限']].map(([key, label]) =>
+                h('button', {
+                  key, type: 'button', className: 'rl-tool-tile',
+                  onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
+                }, label),
+              ),
+            ),
+          ),
+          h('section', { className: 'rl-settings-card' },
             h('h3', { className: 'rl-wizard-section-title' }, '工具'),
             h('div', { className: 'rl-settings-links' },
-              [['tasks', '任务'], ['requests', 'Agent 请求'], ['permissions', '权限'], ['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(([key, label]) =>
+              [['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(([key, label]) =>
                 h('button', {
                   key, type: 'button', className: 'rl-tool-tile',
                   onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
@@ -4604,6 +4684,15 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [draggingProject, setDraggingProject] = useState('')
       const [dropTarget, setDropTarget] = useState('')
       const [teamOpen, setTeamOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/team-open') !== '0' } catch { return true } })
+      // Which Spaces are unfolded. With a single Space this is irrelevant:
+      // the 团队 group itself folds (teamOpen) and the one Space is always
+      // shown expanded — the exact layout from before spaces existed.
+      const [openSpaces, setOpenSpaces] = useState(() => new Set())
+      const toggleSpace = useCallback((r) => setOpenSpaces((prev) => {
+        const next = new Set(prev)
+        if (next.has(r)) next.delete(r); else next.add(r)
+        return next
+      }), [])
       const [projectsOpen, setProjectsOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/projects-open') !== '0' } catch { return true } })
       const toggleTeamOpen = useCallback(() => setTeamOpen((v) => {
         const next = !v
@@ -4651,20 +4740,29 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       // Team channels: the chat repo's channels, shown above the project list
       // regardless of which project this Session is in. Only fetched when the
       // team repo is not the active one (the active one already has its list).
-      const [teamChannels, setTeamChannels] = useState([])
-      const teamRepo = status.chatRepo || ''
+      // Spaces: every chat repo shown side by side under 团队. One Space is
+      // the layout we had before (chatRepo alone); more than one adds a row
+      // per Space. The default/first Space is still `chatRepo`, so every
+      // path that only knows about one repo keeps working.
+      const teamSpaces = spacesOf(status)
+      const teamRepo = teamSpaces[0] || ''
+      // Channels of Spaces that are NOT the active repo. The active one
+      // already has its list in `channels`; others are fetched here, keyed
+      // by repo, so a folded Space still shows its unread count.
+      const [spaceChannels, setSpaceChannels] = useState({})
       useEffect(() => {
-        if (!teamRepo || teamRepo === repo) { if (teamRepo === repo) setTeamChannels([]); return undefined }
+        const others = teamSpaces.filter((r) => r && r !== repo)
+        if (!others.length) { if (Object.keys(spaceChannels).length) setSpaceChannels({}); return undefined }
         let cancelled = false
-        const load = () => api('/channels?repo=' + encodeURIComponent(teamRepo))
-          .then((d) => { if (!cancelled) setTeamChannels(d.channels || []) })
+        const load = () => Promise.all(others.map((r) => api('/channels?repo=' + encodeURIComponent(r)).then((d) => [r, (d && d.channels) || []]).catch(() => [r, []])))
+          .then((pairs) => { if (!cancelled) setSpaceChannels(Object.fromEntries(pairs)) })
           .catch(() => { /* the team row simply stays empty */ })
         load()
         const timer = setInterval(load, 10000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [teamRepo, repo, status.phase])
+      }, [teamSpaces, repo, status.phase])
 
-      // Open a team channel: switch to the team repo as a deliberate pick
+      // Open a team channel: switch to the Space's repo as a deliberate pick
       // (source 'team'), then select the channel there. The project anchor is
       // untouched, so the strip still offers "回到当前项目".
 
@@ -4835,10 +4933,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         } catch { /* storage unavailable */ }
       }, [repo])
 
-      const openTeamChannel = useCallback((num) => {
-        if (!teamRepo) return
+      // Open a channel (or the new-channel form) inside a Space. The Space
+      // defaults to the first one so existing callers keep their shape.
+      const openTeamChannel = useCallback((num, spaceRepo) => {
+        const target = spaceRepo || teamRepo
+        if (!target) return
         track('repo.switch')
-        setThreadRepo(teamRepo); setRepo(teamRepo); setRepoSource('team')
+        setThreadRepo(target); setRepo(target); setRepoSource('team')
         setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setOtherRepo(false)
         setCollapsedProject('')
         setMode('channels'); modeRef.current = 'channels'
@@ -5183,15 +5284,30 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         .sort((a, b) => ((b.unread ? 1 : 0) - (a.unread ? 1 : 0)))
       const sortedChannels = sortForList(channelView, isPinnedKey, isArchivedKey)
 
-      const teamList = teamRepo && teamRepo === repo ? channels : teamChannels
-      const teamUnread = teamRepo ? teamUnreadCount(teamList || [], teamRepo, readMap) : 0
-      const teamProvider = teamRepo ? repoProvider(teamRepo, status.provider) : (status.provider || 'github')
+      // Per-Space view: the active repo's channels are already in `channels`,
+      // any other Space reads from `spaceChannels`. Same shape for every Space
+      // so the sidebar renders one row per Space without special cases.
+      const spaceView = (r) => {
+        const list = r === repo ? channels : (spaceChannels[r] || [])
+        const provider = r ? repoProvider(r, status.provider) : (status.provider || 'github')
+        const viewer = (status.viewers && status.viewers[provider]) || (provider === (status.provider || 'github') ? status.viewer : null)
+        const login = (viewer && viewer.login) || ''
+        return {
+          list,
+          unread: r ? teamUnreadCount(list || [], r, readMap) : 0,
+          provider,
+          login,
+          rows: (list || []).map((c) => ({ ...c, subscribed: !login || !Array.isArray(c.assignees) || c.assignees.includes(login) })),
+        }
+      }
+      // Default Space — the names every pre-spaces path already uses.
+      const teamDefault = spaceView(teamRepo)
+      const teamList = teamRepo && teamRepo === repo ? channels : (spaceChannels[teamRepo] || [])
+      const teamUnread = teamDefault.unread
+      const teamProvider = teamDefault.provider
       const teamViewer = (status.viewers && status.viewers[teamProvider]) || (teamProvider === (status.provider || 'github') ? status.viewer : null)
-      const teamLogin = (teamViewer && teamViewer.login) || ''
-      const teamChannelRows = (teamList || []).map((c) => ({
-        ...c,
-        subscribed: !teamLogin || !Array.isArray(c.assignees) || c.assignees.includes(teamLogin),
-      }))
+      const teamLogin = teamDefault.login
+      const teamChannelRows = teamDefault.rows
       const strip = repoStatus({ repo, repoSource, projectRepo, chatRepo: status.chatRepo })
       const hasMain = selected != null || newOpen || newChannelOpen || (editingChannel && !!detail)
       // Channels are issues too — keep them out of the Issue/PR section so the
@@ -5355,18 +5471,51 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
                     onClick: () => openTeamChannel(null) }, '+'),
                 ),
-                // When the team repo is the active one its channels are already in `channels`.
+                // One Space → exactly the layout from before (its channels sit
+                // directly under 团队). Several → a row per Space, each
+                // unfolding to its own channels; the active one is the one
+                // the panel is currently showing.
                 teamOpen
-                  ? teamChannelRows.length
-                    ? h(ChannelList, {
-                        channels: teamChannelRows,
-                        selected: teamRepo === repo && mode === 'channels' ? selected : null,
-                        onSelect: (num) => openTeamChannel(num),
-                        loading: false, error: '',
-                        onPin: teamRepo === repo ? (c) => togglePin(channelKey(c.number)) : null,
-                      })
-                    : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null) },
-                        repoSource === 'team' ? '还没有团队频道' : '打开团队频道')
+                  ? (teamSpaces.length <= 1
+                    ? (teamChannelRows.length
+                        ? h(ChannelList, {
+                            channels: teamChannelRows,
+                            selected: teamRepo === repo && mode === 'channels' ? selected : null,
+                            onSelect: (num) => openTeamChannel(num),
+                            loading: false, error: '',
+                            onPin: teamRepo === repo ? (c) => togglePin(channelKey(c.number)) : null,
+                          })
+                        : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null) },
+                            repoSource === 'team' ? '还没有团队频道' : '打开团队频道'))
+                    : teamSpaces.map((r) => {
+                        const view = spaceView(r)
+                        const active = r === repo
+                        const open = active || openSpaces.has(r)
+                        return [
+                          h('button', {
+                            key: 'space:' + r, type: 'button',
+                            className: 'rl-project-row rl-space-row' + (active ? ' is-active' : ''),
+                            'aria-expanded': open ? 'true' : 'false',
+                            title: r.replace(/^(?:github|gitee):/i, ''),
+                            onClick: () => { if (active) toggleSpace(r); else openTeamChannel(null, r) },
+                          },
+                            h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+                            h('span', { className: 'rl-space-name' }, spaceLabel(r)),
+                            view.unread ? h('span', { className: 'rl-team-unread', 'aria-label': view.unread + ' 个未读', title: view.unread + ' 个频道有新消息' }, view.unread) : null,
+                          ),
+                          open
+                            ? (view.rows.length
+                                ? h(ChannelList, {
+                                    channels: view.rows,
+                                    selected: active && mode === 'channels' ? selected : null,
+                                    onSelect: (num) => openTeamChannel(num, r),
+                                    loading: false, error: '',
+                                    onPin: active ? (c) => togglePin(channelKey(c.number)) : null,
+                                  })
+                                : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null, r) }, '还没有频道'))
+                            : null,
+                        ]
+                      }))
                   : null,
               ) : null,
               h('div', { className: 'rl-projects' },
@@ -5477,7 +5626,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 : mode !== 'channels' && newOpen
                   ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
                   : selected == null && !detail && !detailLoading && !detailError && !newOpen && !newChannelOpen
-                    ? h(Welcome, {
+                    ? h(Welcome, { repo,
                         onNewChannel: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) },
                         onNewIssue: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) },
                       })
@@ -5971,6 +6120,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [error, setError] = useState('')
       const [tick, setTick] = useState(0)
       const [accepting, setAccepting] = useState(0)
+      // Standing state (not an event): tasks blocked on a dependency, handoffs waiting for me.
+      const [waiting, setWaiting] = useState([])
       const [invites, setInvites] = useState([])
       const [orgInvites, setOrgInvites] = useState([])
       const [inviteOrg, setInviteOrg] = useState({ url: 'https://github.com/settings/organizations' })
@@ -6018,12 +6169,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }, [])
       useEffect(() => {
         let cancelled = false
-        Promise.all([api('/inbox'), api('/agent-activity'), api('/invitations').catch(() => ({ repository: [], organization: {} }))])
-          .then(([ib, act, inv]) => {
+        Promise.all([api('/inbox'), api('/agent-activity'), api('/invitations').catch(() => ({ repository: [], organization: {} })), api('/tasks').catch(() => ({ tasks: [] }))])
+          .then(([ib, act, inv, tk]) => {
             if (cancelled) return
             setInbox((ib && ib.entries) || [])
             setFollowups(ib.followups || [])
             setActivity((act && act.entries) || [])
+            setWaiting((tk && tk.tasks) || [])
             setInvites((inv && Array.isArray(inv.repository)) ? inv.repository : [])
             setOrgInvites((inv && Array.isArray(inv.organization)) ? inv.organization : [])
             setInviteError((inv && inv.error) || '')
@@ -6107,6 +6259,17 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             section === 'add' ? h(FollowupForm, { busy, onSave: save, onCancel: () => setSection('') }) : null,
             followups.map(item => h(FollowupRow, { item, key: item.id, act, busy, openEntry })),
           ),
+          waiting.filter((t) => t.status !== 'done').length ? h('section', { className: 'rl-inbox-section' },
+            h('h3', { className: 'rl-section-title' }, '等待中 · ' + waiting.filter((t) => t.status !== 'done').length),
+            h('div', { className: 'rl-inbox-list' }, waiting.filter((t) => t.status !== 'done').slice(0, 8).map((t) => h('div', { key: t.id, className: 'rl-inbox-row' },
+              h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, t.handoffTo ? '待接手' : t.status === 'waiting' ? '等依赖' : t.status === 'in_progress' ? '进行中' : '任务'),
+              h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
+                h('span', { className: 'rl-inbox-title' }, t.title),
+                h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · @' + t.handoffTo + ' 请接手' : '') + (t.owner ? ' · 负责人 @' + t.owner : '')),
+              ),
+            ))),
+            onOpenView ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => onOpenView('tasks') }, '查看全部任务') : null,
+          ) : null,
           h('section', { className: 'rl-inbox-section' },
             h('h3', { className: 'rl-section-title' }, '待处理' + (inbox.length ? ' · ' + inbox.length : '')),
             loading
@@ -6184,6 +6347,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       partitionByArchive,
       relativeWhen,
       renderMarkdown,
+      spaceLabel,
+      spacesOf,
       agentMentionBody,
       repoStatus,
       repoStore,
@@ -6222,7 +6387,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       NewChannelForm,
       ChannelEditForm,
       UserCard,
-      TasksView, RequestsView, PermissionsView, TaskProposeForm,
+      TasksView, RequestsView, PermissionsView, TaskProposeForm, Welcome,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the
