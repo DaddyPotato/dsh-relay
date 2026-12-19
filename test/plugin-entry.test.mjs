@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { apply, Config, inject, name, resolveSecret } from '../index.js'
+import { apply, Config, inject, name, pickMemoryPath, resolveSecret } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let passed = 0
@@ -722,6 +722,21 @@ await t('Config no longer needs a token in the patch: giteeToken defaults to emp
   const c = Config({})
   assert.equal(c.giteeToken, '')
   assert.equal(c.token, '')
+})
+
+await t('pickMemoryPath: after the rename, memory written under the former plugin dir is still found', () => {
+  const home = '/home/me'
+  const onDisk = (paths) => (p) => paths.includes(p)
+  const NEW = '/home/me/.dsh/relay/memory.json'
+  const OLD = '/home/me/.dsh/github-chat/memory.json'
+  // nothing on disk yet → new location
+  assert.equal(pickMemoryPath('memory.json', home, onDisk([])), NEW)
+  // only the old file exists → keep reading it (rename must not lose memory)
+  assert.equal(pickMemoryPath('memory.json', home, onDisk([OLD])), OLD)
+  // both exist → new wins (the renamed plugin has already written there)
+  assert.equal(pickMemoryPath('memory.json', home, onDisk([NEW, OLD])), NEW)
+  // only the new file → new
+  assert.equal(pickMemoryPath('memory.json', home, onDisk([NEW])), NEW)
 })
 
 console.log(`plugin entry: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
