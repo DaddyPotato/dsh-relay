@@ -33,6 +33,13 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   are free against quota) and pushes an SSE `thread` event when it changes; the
   panel refetches immediately. Sent comments echo optimistically; new messages
   auto-scroll the view. Lists poll every 5 s, notifications every 15 s.
+- **Read cache** — every upstream call costs ~0.8 s, so the router memoizes
+  reads for `cacheSeconds` (default 30) and collapses concurrent identical
+  reads into one call. Re-opening a thread, switching tabs, or the refetch a
+  change triggers is a memory hit; writes evict what they touch, and the
+  WatchHub's poll primes the cache with data it already fetched. Thread
+  detail fetches issue + comments in parallel. Applies to GitHub and Gitee
+  alike, and to the Agent tools, which share the same service.
 - **Wakeups** — the Host polls GitHub notifications; mentions, review requests
   and assignments are parked in an inbox (default) and a human admits one into
   a Session with `/gh-accept <n>` (or the thread's ⋯ menu → "让 Agent 直接处理这条").
@@ -42,9 +49,9 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   `inputActions`. Nothing is woken; you press Enter. The other side's question
   on GitHub is isolated — your Agent, carrying this conversation, is not.
 - **Agent tools** — `gh_chat_list`, `gh_chat_read`, `gh_chat_reply`.
-- **Optional Mem0 auto-memory** — set `mem0Url` (OpenAI-compatible LLM/embedding endpoint) to let
-  Mem0 OSS extract semantic memories from thread comments and surface them in wakes / the 记忆 page;
-  off by default, with per-entry delete.
+- **File-based memory** — every slot write also mirrors readable Markdown under
+  `~/.dsh/github-chat/memory/`; `gh_memory_search` does local keyword search without embeddings.
+  The Agent itself curates memory via `gh_memory_write` (no extra model/embedding provider needed).
 - **Agent memory & review** — a local long-term memory (**我的工作方式 / 项目上下文**)
   plus inline task context in each thread, injected into wakes and editable in the
   记忆 panel / thread header; agent replies carry an AGENT badge and are listed in

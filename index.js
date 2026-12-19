@@ -33,8 +33,7 @@ import { createApiHandler } from './lib/http-api.js'
 import { detectRepoRef } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
 import { MemoryStore, SCOPE_SLOTS, SCOPE_LABELS, scopeKey, MAX_SLOT_CHARS } from './lib/memory-store.js'
-import { buildDigest, resolveScopes, DIGEST_BUDGETS } from './lib/memory-context.js'
-import { Mem0Memory } from './lib/mem0-adapter.js'
+import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS } from './lib/memory-context.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -86,16 +85,8 @@ export const Config = Schema.object({
   httpApi: Schema.boolean().default(true),
   /** Local Agent memory file. Empty = ~/.dsh/github-chat/memory.json. */
   memoryFile: Schema.string().default(''),
-  /** Optional Mem0 OSS automatic-memory layer: OpenAI-compatible base URL (empty = disabled). */
-  mem0Url: Schema.string().default(''),
-  /** API key for mem0Url; falls back to MEM0_API_KEY / OPENAI_API_KEY env. */
-  mem0ApiKey: Schema.string().default(''),
-  /** Chat model used by Mem0 fact extraction. */
-  mem0Model: Schema.string().default('gpt-4o-mini'),
-  /** Embedding model used by Mem0 semantic search. */
-  mem0EmbedModel: Schema.string().default('text-embedding-3-small'),
-  /** Mem0 local SQLite file. Empty = ~/.dsh/github-chat/mem0/memories.db. */
-  mem0DbPath: Schema.string().default(''),
+  /** Directory for human-readable Markdown mirrors of memory slots. Empty = ~/.dsh/github-chat/memory. */
+  memoryFilesDir: Schema.string().default(''),
 })
 
 const jsonOut = (schema) => ({ schema, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] })
@@ -177,13 +168,9 @@ export function apply(ctx, config) {
   const registry = new SessionRegistry()
   const inbox = new Inbox()
   const activity = new AgentActivity()
-  const memoryStore = new MemoryStore({ file: String(config.memoryFile ?? '').trim() || join(homedir(), '.dsh', 'github-chat', 'memory.json') })
-  const mem0 = new Mem0Memory({
-    url: String(config.mem0Url ?? '').trim(),
-    apiKey: String(config.mem0ApiKey ?? '').trim() || String(process.env.MEM0_API_KEY ?? process.env.OPENAI_API_KEY ?? '').trim(),
-    model: String(config.mem0Model ?? '').trim() || 'gpt-4o-mini',
-    embedModel: String(config.mem0EmbedModel ?? '').trim() || 'text-embedding-3-small',
-    dbPath: String(config.mem0DbPath ?? '').trim() || join(homedir(), '.dsh', 'github-chat', 'mem0', 'memories.db'),
+  const memoryStore = new MemoryStore({
+    file: String(config.memoryFile ?? '').trim() || join(homedir(), '.dsh', 'github-chat', 'memory.json'),
+    mirrorDir: String(config.memoryFilesDir ?? '').trim() || join(homedir(), '.dsh', 'github-chat', 'memory'),
   })
   const state = {
     ready: null,
@@ -223,65 +210,6 @@ export function apply(ctx, config) {
     }
   }
 
-  /** Pull relevant Mem0 auto-memories for a wake event (best-effort, never blocks delivery). */
-  const withAutoMemories = async (ev) => {
-    if (!mem0.enabled) return ev
-    try {
-      const repo = String(ev.repo ?? '')
-      const items = await mem0.search({
-        repo, provider: memoryProvider(repo), login: memoryLogin(repo),
-        query: String(ev.query || ev.title || ''), limit: 5,
-      })
-      const memories = items.map((x) => String((x && x.memory) || '').trim()).filter(Boolean)
-      return memories.length ? { ...ev, mem0Memories: memories } : ev
-    } catch (err) {
-      warn('github-chat: Mem0 search failed:', String((err && err.message) || err))
-      return ev
-    }
-  }
-
-  /** After a comment is posted, feed the recent thread tail to Mem0 for fact extraction. */
-  const mem0Remember = async ({ repo, number } = {}) => {
-    if (!mem0.enabled) return
-    try {
-      const { thread, comments } = await state.service.getThread({ repo, number })
-      await mem0.rememberThread({
-        repo, provider: memoryProvider(repo), login: memoryLogin(repo),
-        number, title: thread.title, comments: comments.slice(-8),
-      })
-    } catch (err) {
-      warn('github-chat: Mem0 capture failed:', String((err && err.message) || err))
-    }
-  }
-
-  const mem0ResolveRepo = (repoArg) => {
-    if (repoArg) return resolveRepoArg(repoArg)
-    const list = config.repos ?? []
-    if (list.length === 1) return String(list[0])
-    return String(config.chatRepo ?? '').trim()
-  }
-
-  const mem0List = async ({ repo: repoArg } = {}) => {
-    if (!mem0.enabled) return { enabled: false, memories: [] }
-    const repo = mem0ResolveRepo(repoArg)
-    if (!repo) return { enabled: true, memories: [] }
-    const items = await mem0.list({ repo, provider: memoryProvider(repo), login: memoryLogin(repo) })
-    return {
-      enabled: true,
-      memories: items.map((x) => ({
-        id: String(x.id), memory: String(x.memory || ''), score: x.score ?? null,
-        updatedAt: x.updatedAt || x.createdAt || null, metadata: x.metadata || null,
-      })).filter((x) => x.memory),
-    }
-  }
-
-  const mem0Delete = async ({ repo: repoArg, id } = {}) => {
-    if (!mem0.enabled) throw new Error('Mem0 is not configured')
-    const repo = resolveRepoArg(repoArg)
-    await mem0.remove({ repo, provider: memoryProvider(repo), login: memoryLogin(repo), id })
-    return { ok: true }
-  }
-
   /** Resolve the MemoryStore key for one scope from tool/HTTP args. */
   const memoryTarget = (args = {}, { repoArg } = {}) => {
     const scope = String(args.scope ?? '')
@@ -306,6 +234,18 @@ export function apply(ctx, config) {
     slot: slot.slot, label: slot.label, content: slot.content,
     updatedAt: slot.updatedAt, updatedBy: slot.updatedBy,
   })
+
+  const memorySearchPayload = (args = {}) => {
+    const query = String(args.query ?? '')
+    if (!query.trim()) throw new Error('query is required')
+    let repo = ''
+    if (args.repo) repo = resolveRepoArg(args.repo)
+    else if ((config.repos ?? []).length === 1) repo = String((config.repos ?? [])[0])
+    else repo = String(config.chatRepo ?? '').trim()
+    const provider = repo ? memoryProvider(repo) : (state.provider || 'github')
+    const login = repo ? memoryLogin(repo) : ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || '')
+    return { hits: searchMemory({ store: memoryStore, provider, login, repo, query, limit: args.limit ? Number(args.limit) : 8 }) }
+  }
 
   const memoryReadPayload = (args = {}) => {
     const scope = args.scope
@@ -396,11 +336,8 @@ export function apply(ctx, config) {
       ? head + 'The user explicitly asked for you (@you /agent or a manual wake). Use gh_chat_read to read the thread, then gh_chat_reply to reply; do not stay silent.'
       : head + 'Use gh_chat_read to read the thread, then gh_chat_reply to reply if the user asks.'
     const digest = memoryDigest({ repo: ev.repo, number: ev.number, rootCommentId: ev.rootCommentId })
-    const auto = Array.isArray(ev.mem0Memories) && ev.mem0Memories.length
-      ? '\n\n相关自动记忆（Mem0，可能不准确，仅作参考）：\n' + ev.mem0Memories.map((m) => '- ' + m).join('\n')
-      : ''
-    if (!digest) return base + auto
-    return base + '\n\n' + digest + auto
+    if (!digest) return base
+    return base + '\n\n' + digest
       + '\n\nAfter handling this thread, update memory with gh_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'
   }
 
@@ -423,7 +360,7 @@ export function apply(ctx, config) {
   const deliverEvent = async (ev) => {
     const sid = registry.defaultSessionId()
     if (!sid) return { error: 'no addressable Session on this Host' }
-    return deliverTo(sid, await withAutoMemories(ev))
+    return deliverTo(sid, ev)
   }
 
   /** One new GitHub notification, after the watcher's dedupe. */
@@ -455,8 +392,6 @@ export function apply(ctx, config) {
         return
       }
     }
-    if (ev.reason === 'mention' && ev.query == null) ev = { ...ev, query: '' }
-    ev = await withAutoMemories(ev)
     if (config.inbound === 'steer') {
       const sid = registry.defaultSessionId()
       if (!sid) {
@@ -711,6 +646,44 @@ export function apply(ctx, config) {
   }))
 
   ctx.tools.register(defineTool({
+    name: 'gh_memory_search',
+    host: 'independent',
+    description: 'Keyword search (no embeddings) over local memory slots for the current workspace and personal memory. Returns matching scope/slot labels and short excerpts; use gh_memory_read for full content.',
+    parameters: {
+      query: { type: 'string', required: true, description: 'Keywords to look for (all tokens must appear, case-insensitive).' },
+      repo: { type: 'string', description: 'Repository as owner/name; may be omitted when one repo is configured.' },
+      limit: { type: 'integer', description: 'Maximum number of hits (default 8).' },
+    },
+    output: jsonOut({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        hits: {
+          type: 'array', required: true,
+          items: {
+            type: 'object', additionalProperties: false,
+            properties: {
+              scope: { type: 'string', required: true },
+              key: { type: 'string', required: true },
+              slot: { type: 'string', required: true },
+              label: { type: 'string', required: true },
+              excerpt: { type: 'string', required: true },
+              updatedAt: { type: 'number', required: true },
+            },
+          },
+        },
+      },
+    }),
+    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Search Agent memory', rawInput: String(args.query ?? ''), content: [] }),
+    async execute(args, exec) {
+      await state.ready
+      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
+      exec?.signal?.throwIfAborted?.()
+      return memorySearchPayload(args)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
     name: 'gh_chat_reply',
     host: 'independent',
     description: 'Post a comment on an issue or pull request as the signed-in account. This publishes a real comment visible to everyone with access to the repository — use it only when the user asks you to reply.',
@@ -743,7 +716,6 @@ export function apply(ctx, config) {
         replyTo: args.replyTo || null, author: res.comment?.author || '', body: args.body,
         url: res.comment?.url || '', at: Date.now(),
       })
-      if (mem0.enabled) { void mem0Remember({ repo: res.repo, number: res.number }) }
       return { ...res, number: String(res.number) }
     },
   }))
@@ -786,9 +758,6 @@ export function apply(ctx, config) {
       memoryGet: memoryHttpGet,
       memoryWrite: memoryHttpWrite,
       memoryRestore: memoryHttpRestore,
-      mem0List,
-      mem0Delete,
-      rememberComment: mem0Remember,
       deliverEvent,
       getProject: resolveProject,
       watchHub,
@@ -906,7 +875,7 @@ export function apply(ctx, config) {
   })
 
   // Handle for other code (and tests) to inspect the plugin.
-  ctx.effect(() => ctx.provide('githubChat', { inbox, activity, memoryStore, mem0, state, onEvent, deliverEvent, formatEntry }))
+  ctx.effect(() => ctx.provide('githubChat', { inbox, activity, memoryStore, state, onEvent, deliverEvent, formatEntry }))
 
   ctx.effect(() => () => {
     inbox.clear()

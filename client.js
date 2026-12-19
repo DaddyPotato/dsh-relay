@@ -866,6 +866,22 @@ window.__ModuleLoader__.load({
 .ghc-msg-body { flex: 1; min-width: 0; }
 .ghc-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
 .ghc-author { font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Author name is a button so the user card opens on focus too; looks like plain text. */
+.ghc-author-wrap { position: relative; display: inline-flex; min-width: 0; }
+button.ghc-author { appearance: none; border: 0; background: transparent; padding: 0; margin: 0; color: inherit; cursor: pointer; text-align: left; }
+button.ghc-author:hover { color: var(--ghc-accent); }
+button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; border-radius: 3px; }
+/* Hover card */
+.ghc-usercard { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 220px; max-width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--ghc-bg); border: 1px solid var(--ghc-rule-strong); border-radius: 14px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14); }
+.ghc-msg.is-near-bottom .ghc-usercard { top: auto; bottom: calc(100% + 6px); }
+.ghc-usercard-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ghc-usercard-avatar { width: 40px; height: 40px; border-radius: 999px; flex: 0 0 40px; object-fit: cover; }
+.ghc-usercard-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; }
+.ghc-usercard-id { min-width: 0; }
+.ghc-usercard-name { font-size: 14px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghc-usercard-actions { display: flex; gap: 6px; }
+.ghc-usercard-actions .ghc-btn-mini { text-decoration: none; }
+.ghc-usercard-actions a.ghc-btn-mini { display: inline-flex; align-items: center; color: var(--ghc-muted); background: var(--ghc-hover); }
 .ghc-msg-time { flex-shrink: 0; font-family: inherit; font-size: 11px; color: var(--ghc-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ghc-msg .ghc-body-text { margin-top: 1px; font-size: 13px; line-height: 1.55; }
 .ghc-composer { padding: 12px 20px 16px; gap: 6px; border-top: 1px solid var(--ghc-rule); background: var(--ghc-bg); }
@@ -1109,9 +1125,6 @@ window.__ModuleLoader__.load({
 .ghc-thread-context-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .ghc-thread-context .ghc-memory-slot { padding: 10px 12px; border-radius: 12px; }
 
-.ghc-memory-auto-list { display: flex; flex-direction: column; gap: 6px; }
-.ghc-memory-auto { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--ghc-rule); border-radius: 12px; background: var(--ghc-surface); }
-.ghc-memory-auto-text { flex: 1; min-width: 0; font-size: 12px; line-height: 1.5; color: var(--ghc-ink); overflow-wrap: anywhere; }
 
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
@@ -1448,7 +1461,8 @@ window.__ModuleLoader__.load({
         const isMine = Boolean(viewerLogin && c.author === viewerLogin)
         const editing = editingId === c.id
         const items = reactions[c.id] || []
-        return h('div', { key: c.id, className: 'ghc-msg' + (grouped ? ' is-grouped' : '') },
+        const nearBottom = idx >= roots.length - 2
+        return h('div', { key: c.id, className: 'ghc-msg' + (grouped ? ' is-grouped' : '') + (nearBottom ? ' is-near-bottom' : '') },
           grouped
             ? h('span', { className: 'ghc-msg-avatar ghc-msg-avatar-empty', 'aria-hidden': 'true' })
             : h('span', { className: 'ghc-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
@@ -2066,8 +2080,6 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [busyKey, setBusyKey] = useState('')
       const [maxChars, setMaxChars] = useState(4000)
-      const [mem0, setMem0] = useState({ enabled: false, memories: [] })
-      const [mem0Busy, setMem0Busy] = useState('')
       const repo = facts.repo || meRepo
 
       useEffect(() => {
@@ -2077,15 +2089,6 @@ window.__ModuleLoader__.load({
         }).catch(() => {})
         return () => { cancelled = true }
       }, [])
-
-      useEffect(() => {
-        if (!repo) { setMem0({ enabled: false, memories: [] }); return undefined }
-        let cancelled = false
-        api('/mem0?repo=' + encodeURIComponent(repo)).then((d) => {
-          if (!cancelled) setMem0({ enabled: Boolean(d && d.enabled), memories: (d && Array.isArray(d.memories) && d.memories) || [] })
-        }).catch(() => { if (!cancelled) setMem0({ enabled: false, memories: [] }) })
-        return () => { cancelled = true }
-      }, [repo])
 
       useEffect(() => {
         let cancelled = false
@@ -2132,14 +2135,6 @@ window.__ModuleLoader__.load({
           .then((d) => applyResult(scope, d))
           .catch((e) => setError(String((e && e.message) || e)))
           .finally(() => setBusyKey(''))
-      }
-      const removeMem0 = (id) => {
-        if (mem0Busy) return
-        setMem0Busy(id); setError('')
-        api('/mem0/delete', { method: 'POST', body: { repo, id } })
-          .then(() => setMem0((prev) => ({ ...prev, memories: prev.memories.filter((m) => String(m.id) !== String(id)) })))
-          .catch((e) => setError(String((e && e.message) || e)))
-          .finally(() => setMem0Busy(''))
       }
       const strip = repoStatus(facts)
 
@@ -2199,20 +2194,6 @@ window.__ModuleLoader__.load({
               )
             }),
           )),
-          mem0.enabled ? h('section', { className: 'ghc-memory-scope' },
-            h('h3', { className: 'ghc-section-title' }, '自动记忆'),
-            mem0.memories.length === 0
-              ? h('div', { className: 'ghc-empty' }, '还没有自动提炼的记忆。')
-              : h('div', { className: 'ghc-memory-auto-list' },
-                  mem0.memories.map((m) => h('div', { key: m.id, className: 'ghc-memory-auto' },
-                    h('span', { className: 'ghc-memory-auto-text' }, m.memory),
-                    h('button', {
-                      type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', disabled: mem0Busy === m.id,
-                      onClick: () => removeMem0(m.id),
-                    }, mem0Busy === m.id ? '删除中…' : '删除'),
-                  )),
-                ),
-          ) : null,
         ),
       )
     }
@@ -2265,6 +2246,13 @@ window.__ModuleLoader__.load({
           .catch((e) => setError(String((e && e.message) || e)))
           .finally(() => setBusySlot(''))
       }
+
+      // An ordinary issue/PR must not carry an empty "任务上下文" shell above
+      // its messages: the box appears there only once a slot has content.
+      // Channels are where the context is worked, so they always show it.
+      // While loading, render nothing on issues so no empty box flashes.
+      const hasContent = slots.some((s) => String((s && s.content) || '').trim())
+      if (!isChannel && !hasContent && !error) return null
 
       return h('details', { className: 'ghc-thread-context' },
         h('summary', null, '任务上下文'),
@@ -2428,6 +2416,9 @@ window.__ModuleLoader__.load({
       const [channelsError, setChannelsError] = useState('')
       const [newChannelOpen, setNewChannelOpen] = useState(false)
       const [editingChannel, setEditingChannel] = useState(false)
+      // Collaborators, fetched once per repo: avatars and display names for
+      // the user card. Non-collaborators simply fall back to the initial disc.
+      const [members, setMembers] = useState([])
       // Channel extras (stored in this browser's localStorage).
       const [searchInput, setSearchInput] = useState('')
       const [searchResults, setSearchResults] = useState(null)
@@ -2567,6 +2558,12 @@ window.__ModuleLoader__.load({
         const timer = setInterval(() => { load(false) }, 5000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo, status.phase])
+      useEffect(() => {
+        if (!repo) { setMembers([]); return undefined }
+        let cancelled = false
+        api('/members?repo=' + encodeURIComponent(repo)).then((d) => { if (!cancelled) setMembers((d && d.members) || []) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [repo])
 
       // One thread + its comments; refresh every 7s while mounted.
       useEffect(() => {
@@ -2986,6 +2983,7 @@ window.__ModuleLoader__.load({
                       detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote,
                       onDraftReply: draftReply, draftNote,
                       repo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
+                      members, providerBase: repoProvider(repo, status.provider) === 'gitee' ? 'https://gitee.com' : 'https://github.com',
                       onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
                       onBack: () => { setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
                       ...(() => {
@@ -3126,6 +3124,7 @@ window.__ModuleLoader__.load({
       // Exported for the visual harness (docs/preview) so the real component
       // renders against the real stylesheet. Not part of the plugin surface.
       CSS,
+      ThreadContextPanel,
       ThreadView,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The

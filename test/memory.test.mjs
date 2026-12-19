@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { MemoryStore, scopeKey, SCOPE_SLOTS, MAX_SLOT_CHARS, REVISION_LIMIT } from '../lib/memory-store.js'
-import { buildDigest, resolveScopes, DIGEST_BUDGETS, DIGEST_PREFIX, TRUNCATED_SUFFIX } from '../lib/memory-context.js'
+import { mirrorPath } from '../lib/memory-store.js'
+import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS, DIGEST_PREFIX, TRUNCATED_SUFFIX } from '../lib/memory-context.js'
 
 let passed = 0
 const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
@@ -155,6 +156,45 @@ await t('MemoryContext truncates over-budget slots and skips missing scopes', as
     assert.ok(d.includes(TRUNCATED_SUFFIX))
     assert.ok(d.length < DIGEST_BUDGETS.workspace + 200)
     assert.ok(!d.includes('我的工作方式'))
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('Markdown mirror files are written per scope with readable headings', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const mirror = join(dir, 'mirror')
+    const s = new MemoryStore({ file, mirrorDir: mirror }); await s.load()
+    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'acme/chat' }), slot: 'design_style', content: 'Soft Wave' })
+    const wsText = await fs.readFile(mirrorPath(mirror, 'workspace:github:acme/chat').file, 'utf8')
+    assert.match(wsText, /# 项目上下文/)
+    assert.match(wsText, /## 设计风格与思路/)
+    assert.match(wsText, /Soft Wave/)
+    await s.write({ key: scopeKey({ scope: 'thread', repo: 'acme/chat', number: 9, rootCommentId: '55' }), slot: 'status', content: '进行中' })
+    const thText = await fs.readFile(mirrorPath(mirror, 'thread:github:acme/chat#9/55').file, 'utf8')
+    assert.match(thText, /# 任务上下文/)
+    assert.match(thText, /进行中/)
+    await s.write({ key: scopeKey({ scope: 'personal', provider: 'github', login: 'me' }), slot: 'reply_style', content: '简洁' })
+    const pText = await fs.readFile(mirrorPath(mirror, 'personal:github:me').file, 'utf8')
+    assert.match(pText, /# 我的工作方式/)
+    assert.match(pText, /简洁/)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('searchMemory does a local keyword search (no embeddings) scoped to personal + workspace', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    await s.write({ key: scopeKey({ scope: 'personal', provider: 'github', login: 'me' }), slot: 'reply_style', content: '简洁中文' })
+    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'acme/chat' }), slot: 'conventions', content: '用中文回复' })
+    await s.write({ key: scopeKey({ scope: 'thread', repo: 'acme/chat', number: 9 }), slot: 'status', content: '正在用中文调查' })
+    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'acme/other' }), slot: 'conventions', content: '中文 不应出现' })
+    const hits = searchMemory({ store: s, provider: 'github', login: 'me', repo: 'acme/chat', query: '中文' })
+    assert.ok(hits.length >= 3)
+    assert.ok(hits.every((h) => h.key.includes('acme/chat') || h.key === 'personal:github:me'))
+    assert.ok(hits.some((h) => h.scope === 'workspace' && h.label === '约定'))
+    assert.ok(hits.some((h) => h.scope === 'thread' && h.slot === 'status'))
+    assert.deepEqual(searchMemory({ store: s, repo: 'acme/chat', query: '不存在' }), [])
+    assert.deepEqual(searchMemory({ store: s, repo: 'acme/chat', query: '   ' }), [])
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

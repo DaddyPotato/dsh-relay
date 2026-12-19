@@ -104,10 +104,10 @@ const collect = (n, out = []) => {
 }
 const flat = collect(tree).filter((m) => m.body !== 'reply')
 assert.equal(flat.length, 3, 'three root rows (reply is nested, not a root)')
-assert.equal(flat[0].cls, 'ghc-msg', 'first root is not grouped')
-assert.equal(flat[1].cls, 'ghc-msg is-grouped', 'follow-up 4 min later by same author groups')
+assert.ok(/^ghc-msg( |$)/.test(flat[0].cls) && !/is-grouped/.test(flat[0].cls), 'first root is not grouped')
+assert.ok(/^ghc-msg is-grouped( |$)/.test(flat[1].cls), 'follow-up 4 min later by same author groups')
 assert.equal(flat[1].author, undefined, 'grouped row hides the author row')
-assert.equal(flat[2].cls, 'ghc-msg', "a different author's message never groups")
+assert.ok(/^ghc-msg( |$)/.test(flat[2].cls) && !/is-grouped/.test(flat[2].cls), "a different author's message never groups")
 
 const tree2 = mod.ThreadView({
   detail: interleaved, loading: false, error: null, draft: '', setDraft() {}, sending: false,
@@ -116,7 +116,7 @@ const tree2 = mod.ThreadView({
 })
 const flat2 = collect(tree2)
 assert.deepEqual(flat2.map((m) => m.body), ['root', 'followup'], 'reply is nested under its root, not a root row')
-assert.equal(flat2[1].cls, 'ghc-msg is-grouped', 'interleaved reply does not break grouping against the previous root')
+assert.ok(/^ghc-msg is-grouped( |$)/.test(flat2[1].cls), 'interleaved reply does not break grouping against the previous root')
 
 // ---- the four Slack-borrowed additions --------------------------------------
 // Day pills: no pill before the very first root (single-day fixture → none).

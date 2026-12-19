@@ -1,0 +1,110 @@
+// ThreadContextPanel visibility: the "任务上下文" box must not appear as an
+// empty shell on ordinary issues/PRs. It renders for channels always, and
+// for issues/PRs only once at least one slot has content.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+
+let captured = null
+globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
+globalThis.document = { createElement: () => ({ setAttribute() {}, remove() {}, style: {} }), head: { appendChild() {} }, addEventListener() {}, removeEventListener() {} }
+new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
+
+function makeReact() {
+  const slots = []
+  let cursor = 0
+  let effects = []
+  return {
+    reset() { slots.length = 0; cursor = 0; effects = [] },
+    React: {
+      createElement: (type, p, ...children) => (typeof type === 'function' ? type({ ...(p || {}), children }) : { type, props: p || {}, children }),
+      useState(init) {
+        const v = typeof init === 'function' ? init() : init
+        const i = cursor++
+        if (!(i in slots)) slots[i] = v
+        // Capture the index in the closure: setters fire from microtasks
+        // after render, when `cursor` has moved on.
+        return [slots[i], (n) => { slots[i] = typeof n === 'function' ? n(slots[i]) : n }]
+      },
+      useRef: (v) => { const i = cursor++; if (!(i in slots)) slots[i] = { current: v }; return slots[i] },
+      useEffect: (fn, deps) => { const i = cursor++; const prev = slots[i]; if (!prev || !deps || deps.some((d, k) => d !== prev.deps[k])) { slots[i] = { deps }; effects.push(fn) } },
+      useCallback: (fn) => fn,
+    },
+    render(Component, props) { cursor = 0; effects = []; const tree = Component(props); const run = effects; effects = []; run.forEach((f) => f()); return tree },
+  }
+}
+
+// One React instance per scenario is NOT enough: the module captured a single
+// React at factory time, so every scenario must reuse THAT instance's slots.
+// Build one React, give it to the factory, and reset its slots per scenario.
+const R = makeReact()
+const mod = captured.factory((n) => { if (n === 'react') return R.React; throw new Error(n) })
+
+// Stub fetch: resolve the panel's /memory read with the given slot contents.
+let nextSlots = []
+let resolveGate = null
+globalThis.fetch = async (url) => ({
+  ok: true, status: 200,
+  json: async () => {
+    if (!String(url).includes('/memory')) return {}
+    if (resolveGate) await new Promise((r) => { resolveGate.push(r) })
+    return { slots: nextSlots.map(([slot, content]) => ({ slot, content })), limits: { maxSlotChars: 4000 } }
+  },
+  text: async () => '',
+})
+
+const SLOT_NAMES = ['goal', 'status', 'open_questions', 'next_steps']
+// Mount, flush effects (kicks off the fetch), let the promise settle, then
+// render once more so the component sees the loaded state.
+const mount = async (R, props) => {
+  R.render(mod.ThreadContextPanel, { repo: 'acme/chat', number: 7, ...props })
+  await new Promise((r) => setTimeout(r, 0))
+  return R.render(mod.ThreadContextPanel, { repo: 'acme/chat', number: 7, ...props })
+}
+const empty = SLOT_NAMES.map((s) => [s, ''])
+
+// 1. Issue/PR, all slots empty → renders nothing (no empty shell on the page).
+{
+  R.reset()
+  nextSlots = empty
+  assert.equal(await mount(R, { isChannel: false, rootOptions: [] }), null, 'issue with empty slots renders nothing')
+}
+
+// 2. Issue/PR, one slot filled → renders the <details> box.
+{
+  R.reset()
+  nextSlots = [['goal', 'Ship the row redesign'], ...empty.slice(1)]
+  const tree = await mount(R, { isChannel: false, rootOptions: [] })
+  assert.equal(tree.type, 'details', 'issue with content renders the details box')
+  assert.ok(JSON.stringify(tree).includes('任务上下文'))
+}
+
+// 3. Channel → renders even when empty (channels are where the context is worked).
+{
+  R.reset()
+  nextSlots = empty
+  const tree = await mount(R, { isChannel: true, rootOptions: [{ id: 1, label: '@a · hi' }] })
+  assert.equal(tree.type, 'details', 'channel renders the box even when empty')
+  assert.ok(JSON.stringify(tree).includes('选择消息线程'), 'channel gets the root selector')
+}
+
+// 4. Loading: must not flash an empty box before the fetch resolves.
+{
+  R.reset()
+  nextSlots = empty
+  const gate = []
+  resolveGate = gate
+  // Render + flush: the fetch is now in flight but gated.
+  const inFlight = R.render(mod.ThreadContextPanel, { repo: 'acme/chat', number: 7, isChannel: false, rootOptions: [] })
+  assert.equal(inFlight, null, 'nothing rendered while loading on an issue')
+  resolveGate = null
+  gate.forEach((r) => r())
+}
+
+// 5. Whitespace-only content counts as empty.
+{
+  R.reset()
+  nextSlots = [['goal', '   \n '], ...empty.slice(1)]
+  assert.equal(await mount(R, { isChannel: false, rootOptions: [] }), null, 'whitespace-only slots count as empty')
+}
+
+console.log('thread context visibility: ok')

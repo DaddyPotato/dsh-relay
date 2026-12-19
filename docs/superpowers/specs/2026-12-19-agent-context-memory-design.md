@@ -288,14 +288,11 @@ Host 侧本地 JSON 文件，默认路径：
 4. 没有填写任何记忆时，唤醒文本与现有行为等价（不出现空记忆段），所有既有测试通过。
 5. 单槽超长写入被拒绝；摘要超预算按槽位截断并给出明确标记。
 
-## 14. 可选自动记忆层 Mem0（已实现）
+## 14. 记忆文件镜像与关键词检索（替代 Mem0）
 
-在上述固定槽位之外，提供可选的 Mem0 OSS 自动记忆层；配置 `mem0Url` 后启用，否则完全关闭。
+设计调整：调研 2026 年 personal / coding agent 记忆实践后，放弃了需要 LLM + embedding + 向量库的 Mem0 方案，改用 Agent 自维护的 Markdown 记忆文件 + 本地关键词检索（与 Letta Context Repositories、Claude Code auto memory、OpenClaw 的 MEMORY.md 路线一致）。
 
-- `lib/mem0-adapter.js`：`Mem0Memory`（懒加载 `mem0ai/oss`；OpenAI 兼容 LLM/embedding + 内置 SQLite 向量库）
-- 配置：`mem0Url`、`mem0ApiKey`、`mem0Model`、`mem0EmbedModel`、`mem0DbPath`
-- 评论发出后异步把线程尾部评论交给 Mem0 抽取事实；唤醒时用标题检索相关记忆（≤5 条）附在唤醒文本中
-- 作用域：`user_id=github-chat:<provider>:<login>`，`agent_id=github-chat:<provider>:<repo>`，`run_id=thread:<number>`
-- 「记忆」页显示「自动记忆」列表，可逐条删除；不会覆盖固定槽位
-- HTTP：`GET /mem0?repo=`、`POST /mem0/delete`
-- 未配置或调用失败时自动退回现有槽位/摘要能力，不影响评论与唤醒
+- 记忆抽取由**当前 Agent** 完成：回复后按唤醒提示调用 `gh_memory_write`，不额外调用第二套模型；因此不需要 `mem0Url` / embedding 配置。
+- `MemoryStore` 增加 `mirrorDir`（默认 `~/.dsh/github-chat/memory`，配置 `memoryFilesDir`）：每次 `write` 后把该 scope 写成可读 Markdown 镜像（`workspaces/<provider>/<owner>/<repo>/MEMORY.md`、`channels/<num>.md`、`threads/<num>[-<root>].md`、`personal/<provider>/<login>.md`）；镜像失败不影响 JSON 主存储。
+- 新增工具 `gh_memory_search({query, repo?, limit?})`：对个人槽位 + 当前仓库的工作区/频道/线程槽位做大小写不敏感的本地关键词匹配，返回 `{hits:[{scope,key,slot,label,excerpt,updatedAt}]}`；不依赖 embedding/向量库。
+- 移除 `mem0ai` 依赖、`lib/mem0-adapter.js`、`/mem0` 路由、记忆页「自动记忆」区及带 `mem0*` 的配置项。

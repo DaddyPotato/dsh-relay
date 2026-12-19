@@ -223,8 +223,7 @@ await t('module metadata + Config defaults', () => {
   assert.equal(c.chatRepo, '')
   assert.equal(c.channelLabel, 'channel')
   assert.equal(c.memoryFile, '')
-  assert.equal(c.mem0Url, '')
-  assert.equal(c.mem0Model, 'gpt-4o-mini')
+  assert.equal(c.memoryFilesDir, '')
 })
 
 const mock = await startMockGitHub()
@@ -234,7 +233,7 @@ const memoryFile = path.join(memoryDir, 'memory.json')
 apply(world.ctx, {
   repos: ['acme/pair-mesh'], pollSeconds: 3600, watchSeconds: 0.05, inbound: 'inbox',
   apiBase: mock.url, token: 'test-token', httpApi: true,
-  chatRepo: 'acme/chat', channelLabel: 'channel', memoryFile,
+  chatRepo: 'acme/chat', channelLabel: 'channel', memoryFile, memoryFilesDir: path.join(memoryDir, 'files'),
 })
 const gc = world.ctx.githubChat
 
@@ -251,8 +250,8 @@ await t('startup connects as the viewer and parks the mention in the inbox', asy
   assert.ok(mock.state.auth.every((a) => a === 'Bearer test-token'))
 })
 
-await t('registers exactly the three chat tools plus gh_memory_read / gh_memory_write', () => {
-  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['gh_chat_list', 'gh_chat_read', 'gh_chat_reply', 'gh_memory_read', 'gh_memory_write'])
+await t('registers exactly the three chat tools plus memory read/search/write', () => {
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['gh_chat_list', 'gh_chat_read', 'gh_chat_reply', 'gh_memory_read', 'gh_memory_search', 'gh_memory_write'])
   for (const tool of world.tools) {
     assert.equal(typeof tool.execute, 'function', tool.name)
     assert.ok(tool.output?.schema, tool.name)
@@ -313,6 +312,16 @@ await t('gh_memory_write/read handle all four scopes and gh_chat_read includes m
   const read = await tool('gh_chat_read').execute({ number: '12' }, {})
   assert.match(read.memory, /用中文回复/)
   assert.match(read.memory, /正在调查/)
+  const mirror = fs.readFileSync(path.join(memoryDir, 'files', 'workspaces', 'github', 'acme', 'pair-mesh', 'MEMORY.md'), 'utf8')
+  assert.match(mirror, /# 项目上下文/)
+  assert.match(mirror, /## 约定/)
+  assert.match(mirror, /用中文回复/)
+  const found = await tool('gh_memory_search').execute({ repo: 'acme/pair-mesh', query: '中文' }, {})
+  assert.ok(found.hits.length >= 1)
+  assert.ok(found.hits.some((x) => x.scope === 'workspace' && x.slot === 'conventions'))
+  assert.ok(found.hits.some((x) => x.scope === 'personal' && x.slot === 'reply_style'))
+  const none = await tool('gh_memory_search').execute({ repo: 'acme/pair-mesh', query: 'zzz-no-such-token' }, {})
+  assert.deepEqual(none.hits, [])
   await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'nope', content: 'x' }, {}), /unknown slot/)
   await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', content: 'x'.repeat(4001) }, {}), /too long/)
 })
@@ -468,13 +477,6 @@ await t('wake messages carry the local memory digest plus the update-memory inst
   assert.match(text, /用中文回复/)
   assert.match(text, /gh_memory_write/)
   assert.match(text, /status \/ open_questions \/ next_steps/)
-})
-
-await t('GET /mem0 reports disabled when mem0Url is not configured', async () => {
-  const r = await getJson('/mem0?repo=acme/pair-mesh')
-  assert.equal(r.status, 200)
-  assert.equal(r.body.enabled, false)
-  assert.deepEqual(r.body.memories, [])
 })
 
 await t('HTTP memory routes read, write, restore and reject bad input', async () => {

@@ -127,6 +127,7 @@
 | `gh_chat_reply` | 以你的 GitHub 身份发一条评论（对外可见，需用户要求才用） |
 | `gh_memory_read` | 读本机记忆槽位：默认返回适用于当前线程的四层上下文与摘要；可按 `scope`/`slot` 读全文 |
 | `gh_memory_write` | 写本机记忆槽位（`scope` + `slot` + Markdown `content`，空串清空）；写入记入 Agent 动态 |
+| `gh_memory_search` | 对本机记忆槽位做关键词检索（无 embedding），返回命中的 scope/slot 与摘录 |
 
 ## 配置
 
@@ -147,11 +148,7 @@
     giteeToken: ''         # 留空。Gitee 令牌存为凭据 GITEE_TOKEN（~/.dsh/.credentials.yaml refs）或环境变量
     httpApi: true          # 在 DSH 自带 web server 上注册 /api/github-chat
     memoryFile: ''         # 本机 Agent 记忆文件；留空 = ~/.dsh/github-chat/memory.json
-    mem0Url: ''            # 可选：Mem0 OSS 自动记忆层的 OpenAI 兼容 LLM/embedding 地址；留空 = 关闭
-    mem0ApiKey: ''         # 可选：mem0Url 的密钥；留空时读 MEM0_API_KEY / OPENAI_API_KEY 环境变量
-    mem0Model: gpt-4o-mini # Mem0 事实抽取用的对话模型
-    mem0EmbedModel: text-embedding-3-small
-    mem0DbPath: ''         # Mem0 向量库 SQLite；留空 = ~/.dsh/github-chat/mem0/memories.db
+    memoryFilesDir: ''     # 槽位的人可读 Markdown 镜像目录；留空 = ~/.dsh/github-chat/memory
 ```
 
 `apiBase` 可指向 GitHub Enterprise 或测试用的 mock 服务。
@@ -229,8 +226,6 @@ refs:
 - `GET /api/github-chat/memory?scope=…&repo=…&number=…&rootCommentId=…` → 记忆槽位（含 revisions）与摘要；`scope` 省略时返回当前可用的四层
 - `POST /api/github-chat/memory/write` `{repo?, number?, rootCommentId?, scope, slot, content}` → 人编辑记忆（`updatedBy: human`）
 - `POST /api/github-chat/memory/restore` `{repo?, number?, rootCommentId?, scope, slot, index}` → 恢复该槽位的一条历史修订
-- `GET /api/github-chat/mem0?repo=…` → Mem0 自动记忆 `{enabled, memories:[{id,memory,updatedAt,score,metadata}]}`；未配置时 `enabled:false`
-- `POST /api/github-chat/mem0/delete` `{repo, id}` → 删除一条自动记忆（必须先属于该工作区）
 - `GET /api/github-chat/events?repo=…&number=12` → `text/event-stream`：当前线程变了就推一条 `event: thread`
 
 ## Agent 记忆（本机）
@@ -249,15 +244,20 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 - 不向 GitHub/Gitee 写任何记忆内容；仅本机 Agent 与面板可见。不同机器/用户之间不同步。
 - `@你` 是给人，`@你 🤖`（或 `:robot:` / 旧 `/agent`）才是叫 Agent；自己 @ 自己的 Agent 从面板发送会直接唤醒默认 Session。
 
-### 可选自动记忆层 Mem0
+### 记忆文件镜像与关键词检索（替代 Mem0）
 
-配置 `mem0Url`（OpenAI 兼容端点，如 OpenAI 或本地 Ollama 的 `/v1`）后启用；未配置时完全关闭，行为与上面的槽位模型一致。
+2026 年 personal / coding agent 的主流做法已转向 Agent 自己维护可读的 Markdown 记忆文件（Letta Context Repositories、Claude Code auto memory、OpenClaw 的 `MEMORY.md` + 每日笔记），不依赖 embedding。本插件采用同一路线：
 
-- 评论发出后（面板评论 / Agent 的 `gh_chat_reply`），异步把最近 8 条评论交给 `mem0ai/oss` 抽取语义记忆（失败只记日志，不影响评论）。
-- 唤醒时用线程标题检索该工作区的相关自动记忆（最多 5 条），以「相关自动记忆（Mem0，可能不准确，仅作参考）」附在唤醒消息里。
-- 作用域按工作区隔离（Mem0 `user_id = github-chat:<provider>:<login>`，`agent_id = github-chat:<provider>:<repo>`，`run_id = thread:<number>`）。
-- 「记忆」页会在两个长期块下面显示 **自动记忆** 列表，可逐条删除；它们与手工槽位分开，不会覆盖「我的工作方式 / 项目上下文」。
-- 需要本机 `mem0ai` 依赖（已写入 `package.json`）以及可用的 LLM + embedding 端点。
+- **抽取由同一个 Agent 完成**：Agent 在回复后调用 `gh_memory_write` 更新「我的工作方式 / 项目上下文 / 任务上下文」，不额外调用第二套 LLM。
+- **Markdown 镜像**：每次写入槽位时同步生成可读文件，默认在 `~/.dsh/github-chat/memory/` 下：
+  - `personal/<provider>/<login>.md` → 我的工作方式
+  - `workspaces/<provider>/<owner>/<repo>/MEMORY.md` → 项目上下文
+  - `workspaces/<provider>/<owner>/<repo>/channels/<number>.md` → 频道上下文
+  - `workspaces/<provider>/<owner>/<repo>/threads/<number>[-<root>].md` → 任务上下文
+  - 目录可用配置 `memoryFilesDir` 覆盖；镜像失败不影响 JSON 主存储。
+- **关键词检索**：`gh_memory_search({query, repo?, limit?})` 在当前登录者的个人槽位 + 当前仓库的工作区/频道/线程槽位里做大小写不敏感的全词匹配（所有词都要出现），返回短摘录；不需要 embedding 或向量库。
+- 数据源仍是 `~/.dsh/github-chat/memory.json`（含修订历史）；Markdown 文件是给人和 git 看的镜像，修改请用面板或 `gh_memory_write`。
+- 已移除 `mem0ai` 依赖与相关配置/路由/界面区块。
 
 ## 边界与已知限制
 
