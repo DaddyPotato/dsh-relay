@@ -73,9 +73,9 @@ await t('registers a right-sidebar tab type with a guide entry', () => {
   const def = c.defs.find((d) => d.id === '@local/dsh-github-chat')
   assert.ok(def)
   assert.equal(def.kind, 'github-chat')
-  assert.equal(def.title(), 'GitHub 聊天')
+  assert.equal(def.title(), '仓库聊天')
   assert.ok(Array.isArray(def.guide) && def.guide.length === 1)
-  assert.equal(def.guide[0].title(), 'GitHub 聊天')
+  assert.equal(def.guide[0].title(), '仓库聊天')
   assert.ok(def.guide[0].description().includes('issue'))
 })
 
@@ -121,7 +121,7 @@ await t('ChatPanel initial render produces a loading element (hooks discipline)'
   const tree = panel({})
   assert.ok(tree && tree.type === 'div')
   const text = JSON.stringify(tree)
-  assert.match(text, /正在连接 GitHub/)
+  assert.match(text, /正在连接/)
 })
 
 await t('registers the read-only branches tab type, guide entry and body', () => {
@@ -130,7 +130,7 @@ await t('registers the read-only branches tab type, guide entry and body', () =>
   const def = c.defs.find((d) => d.id === '@local/dsh-github-chat/branches')
   assert.ok(def)
   assert.equal(def.kind, 'github-branches')
-  assert.equal(def.title(), 'GitHub 分支')
+  assert.equal(def.title(), '分支')
   assert.ok(Array.isArray(def.guide) && def.guide.length === 1)
   const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat/branches')
   assert.ok(body)
@@ -175,7 +175,7 @@ await t('registers the members tab type, guide entry and body; chat body gets op
   const def = c.defs.find((d) => d.id === '@local/dsh-github-chat/members')
   assert.ok(def)
   assert.equal(def.kind, 'github-members')
-  assert.equal(def.title(), 'GitHub 成员')
+  assert.equal(def.title(), '成员')
   const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat/members')
   assert.ok(body)
   assert.equal(typeof body.component, 'function')

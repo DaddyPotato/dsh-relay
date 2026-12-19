@@ -385,7 +385,7 @@ export function apply(ctx, config) {
       deliverEvent,
       getProject: resolveProject,
       watchHub,
-      getChatConfig: () => ({ chatRepo: String(config.chatRepo ?? '').trim(), channelLabel: String(config.channelLabel ?? 'channel').trim() || 'channel' }),
+      getChatConfig: () => ({ chatRepo: String(config.chatRepo ?? '').trim(), channelLabel: String(config.channelLabel ?? 'channel').trim() || 'channel', provider: state.provider || 'github' }),
     })
     ctx.inject(['webServer'], (scope) => {
       scope.effect(() => scope.webServer.register({
