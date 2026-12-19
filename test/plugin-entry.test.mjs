@@ -465,6 +465,7 @@ await t('the Agent can track a PR but cannot approve a GitHub comment; the inbox
   const { items: [ask] } = await track({ action: 'add', kind: 'ask', number: '12', title: '问接口', peer: 'xiaoli', at: new Date(Date.now() + 3600000).toISOString() })
   assert.equal(ask.status, 'approval')
   await assert.rejects(() => track({ action: 'approve', id: ask.id }), /action/)
+  await assert.rejects(tool('relay_reply').execute({ repo: 'acme/pair-mesh', number: '12', body: '@xiaoli 这条现在进展如何？' }, exec), /收件箱/)
   const { body } = await getJson('/inbox')
   assert.equal(body.followups.find(i => i.id === pr.id).reason, 'merged')
   assert.equal(body.followups.find(i => i.id === ask.id).login, 'tester')
@@ -527,6 +528,80 @@ await t('manual entry stays local until an independent approval and rechecks a c
   const personal = await submit({ title: '喝水', at: new Date(Date.now() + 60000).toISOString() })
   assert.equal(personal.body.repo, '')
   await gc.followups.act(personal.body.id, 'cancel')
+})
+
+await t('no login: local preferences and a timed commitment work in a fresh session', async () => {
+  const saved = { viewer: gc.state.viewer, viewers: gc.state.viewers, error: gc.state.error }
+  const agent = { id: 'no-remote', session: { header: {} } }
+  try {
+    Object.assign(gc.state, { viewer: null, viewers: {}, error: 'offline' })
+    const personal = { scope: 'personal', slot: 'reply_style' }
+    const write = await tool('relay_memory_write').execute({ ...personal, content: '先说日期' }, { agent })
+    assert.equal(write.key, 'personal:github:@local')
+    assert.match((await tool('relay_memory_read').execute(personal, { agent: { id: 'other' } })).digest, /先说日期/)
+    assert.equal((await tool('relay_memory_search').execute({ query: '日期' }, { agent })).hits.length, 1)
+    const before = Date.now()
+    const msg = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '我30分钟后发登录页预览。' }] })
+    const replay = () => world.handlers.get('agent/pre-step')[0]({ agent, messages: [msg], step: 1 }, async () => ({ kind: 'enter', messages: [msg] }))
+    await replay(); await sleep(5); await replay()
+    const items = (await tool('relay_followup').execute({ action: 'list' }, { agent: { id: 'other' } })).items
+    assert.equal(items.length, 1)
+    const [row] = items
+    assert.equal(row.title, '发登录页预览'); assert.equal(row.repo, '')
+    assert.ok(row.at >= before + 1800000 && row.at <= Date.now() + 1800000)
+    await gc.followups.act(row.id, 'done')
+  } finally { Object.assign(gc.state, saved) }
+  assert.equal((await tool('relay_memory_search').execute({ query: '先说日期' }, {})).hits.length, 0)
+})
+
+await t('two separate hosts approve, ask and answer through the GitHub REST adapter, never waking another session', async () => {
+  const posts = [], wakes = [], worlds = []
+  let now = Date.now()
+  const server = http.createServer(async (req, res) => {
+    const login = req.headers.authorization?.endsWith('alice') ? 'alice' : 'chen'
+    const path = req.url.split('?')[0]
+    const send = data => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data)) }
+    if (path === '/user') return send({ login, id: login === 'alice' ? 11 : 12 })
+    if (path === '/notifications') return send([])
+    if (path === '/repos/acme/api/issues/42') return send({ number: 42, state: 'open' })
+    if (path === '/repos/acme/api/issues/42/comments') {
+      if (req.method === 'GET') return send(posts)
+      let raw = ''; for await (const part of req) raw += part
+      const comment = { id: 800 + posts.length, user: { login }, body: JSON.parse(raw).body, created_at: new Date(now).toISOString() }
+      posts.push(comment); return send(comment)
+    }
+    res.writeHead(404); res.end()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const start = async (login, args) => {
+      const w = makeCtx(); worlds.push(w)
+      w.agentMap.set('other', { id: 'other', steer: msg => wakes.push(msg) })
+      apply(w.ctx, { repos: [], apiBase: `http://127.0.0.1:${server.address().port}`, token: login, pollSeconds: 3600,
+        memoryFile: pathJoin(login, 'memory.json'), memoryFilesDir: pathJoin(login, 'files') })
+      const { followups, state } = w.ctx.relay
+      await state.ready; followups.now = () => now
+      const call = async (path, body) => {
+        const { req, res } = mockReqRes(path, { method: 'POST', body })
+        await w.routes[0].handler(req, res); assert.equal(res.status, 200); return res.__body
+      }
+      const { id } = await call('/followups', { ...args, repo: 'github:acme/api', number: '42', title: '私下的计划',
+        at: new Date(now + (login === 'alice' ? 60000 : 3600000)).toISOString() })
+      await call('/followups/action', { id, action: 'approve' })
+      return followups
+    }
+    const pathJoin = (login, file) => path.join(memoryDir, login, file)
+    const a = await start('alice', { kind: 'ask', peer: 'chen' })
+    const b = await start('chen', { kind: 'share', peer: 'alice', answer: '预计下午修好' })
+    assert.equal(posts.length, 0)
+    now += 60000; await a.tick(); now += 1000; await b.tick(); now += 120000; await a.tick()
+    assert.deepEqual(posts.map(p => p.body), ['<!-- dsh-agent -->\n@chen 这条现在进展如何？', '<!-- dsh-agent -->\n@alice 预计下午修好\n\n<!-- dsh-reply-to:800 -->'])
+    assert.equal((await a.list())[0].reason, 'answered'); assert.equal((await b.list())[0].reason, 'shared')
+    assert.equal(wakes.length, 0)
+  } finally {
+    for (const w of worlds) for (const dispose of w.effects) if (typeof dispose === 'function') await dispose()
+    await new Promise(resolve => server.close(resolve))
+  }
 })
 
 await t('GET /me, /threads, /thread, /inbox return panel data', async () => {

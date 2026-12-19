@@ -2394,7 +2394,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           return next
         })
       }
-      const writeBody = (scope, slot) => ({ repo: scope === 'personal' ? undefined : repo, scope, slot })
+      const writeBody = (scope, slot) => ({ repo: repo || undefined, scope, slot })
       const saveSlot = (scope, slot) => {
         const key = scope + ':' + slot
         if (busyKey) return
@@ -2655,7 +2655,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
      * while no provider is connected. Tokens go straight to the Host's
      * credential store and are never kept in the browser after the POST.
      */
-    function SetupWizard({ api, onDone }) {
+    function SetupWizard({ api, onDone, openInbox }) {
       const [tab, setTab] = useState('github')
       const [token, setToken] = useState('')
       const [repo, setRepo] = useState('')
@@ -2696,7 +2696,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       return h('div', { className: 'rl-wizard', role: 'dialog', 'aria-label': '首次设置' },
         h('div', { className: 'rl-wizard-head' },
           h('div', { className: 'rl-wizard-title' }, '欢迎使用接力'),
-          h('div', { className: 'rl-wizard-sub' }, '两步开始：连接一个代码托管账号，然后选一个仓库。'),
+          openInbox ? h('button', { type: 'button', className: 'rl-inbox-entry', onClick: openInbox },
+            h(InboxIcon, { size: 16 }), '直接打开收件箱') : null,
+          h('div', { className: 'rl-wizard-sub' }, '仓库协作'),
         ),
         h('ol', { className: 'rl-wizard-steps' },
           h('li', { className: 'rl-wizard-step' },
@@ -3258,7 +3260,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       const connected = status.connected
       // No provider connected yet: the whole panel is the first-run setup.
-      if (!connected) return h(SetupWizard, { api, onDone: () => setStatus({ phase: 'loading' }) })
+      if (!connected) return h(SetupWizard, { api, openInbox: props?.openInbox, onDone: () => setStatus({ phase: 'loading' }) })
       const repos = status.repos || []
       // Which provider this repo routes to, and who "I" am there. Needed by
       // the subscription view below, so declared before it (TDZ).

@@ -232,18 +232,15 @@ export function apply(ctx, config) {
     const ref = String(repo || '')
     if (/^gitee:/i.test(ref)) return 'gitee'
     if (/^github:/i.test(ref)) return 'github'
-    return state.provider || 'github'
+    return state.provider || config.provider || 'github'
   }
-  const memoryLogin = (repo) => {
-    const p = memoryProvider(repo)
-    return (state.viewers && state.viewers[p] && state.viewers[p].login)
-      || (state.viewer && state.viewer.login) || ''
-  }
+  // An offline profile is separate from every signed-in provider account.
+  const memoryLogin = (repo, provider = memoryProvider(repo)) => state.viewers?.[provider]?.login || '@local'
   const memoryDigest = (args = {}) => {
     try {
       const repo = String(args.repo ?? '')
       const provider = args.provider || memoryProvider(repo)
-      const login = args.login != null ? args.login : (repo ? memoryLogin(repo) : ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || ''))
+      const login = args.login ?? memoryLogin(repo, provider)
       return buildDigest({
         store: memoryStore, provider, login, repo,
         number: args.number == null ? '' : String(args.number),
@@ -265,10 +262,8 @@ export function apply(ctx, config) {
     } else {
       repo = resolveRepoArg(repoArg !== undefined ? repoArg : args.repo)
     }
-    const provider = scope === 'personal' && !repo ? ((state.provider || 'github')) : memoryProvider(repo)
-    const login = scope === 'personal'
-      ? ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || '')
-      : memoryLogin(repo)
+    const provider = memoryProvider(repo)
+    const login = memoryLogin(repo)
     const number = args.number == null ? '' : String(args.number)
     const rootCommentId = args.rootCommentId == null ? '' : String(args.rootCommentId)
     const key = scopeKey({ scope, provider, login, repo, number, rootCommentId })
@@ -287,8 +282,8 @@ export function apply(ctx, config) {
     if (args.repo) repo = resolveRepoArg(args.repo)
     else if ((config.repos ?? []).length === 1) repo = String((config.repos ?? [])[0])
     else repo = String(config.chatRepo ?? '').trim()
-    const provider = repo ? memoryProvider(repo) : (state.provider || 'github')
-    const login = repo ? memoryLogin(repo) : ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || '')
+    const provider = memoryProvider(repo)
+    const login = memoryLogin(repo)
     return { hits: searchMemory({ store: memoryStore, provider, login, repo, query, limit: args.limit ? Number(args.limit) : 8 }) }
   }
 
@@ -299,8 +294,8 @@ export function apply(ctx, config) {
       if (args.repo) repo = resolveRepoArg(args.repo)
       else if ((config.repos ?? []).length === 1) repo = String((config.repos ?? [])[0])
       else repo = String(config.chatRepo ?? '').trim()
-      const provider = repo ? memoryProvider(repo) : (state.provider || 'github')
-      const login = repo ? memoryLogin(repo) : ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || '')
+      const provider = memoryProvider(repo)
+      const login = memoryLogin(repo)
       const number = args.number == null ? '' : String(args.number)
       const rootCommentId = args.rootCommentId == null ? '' : String(args.rootCommentId)
       const scopes = resolveScopes({ store: memoryStore, provider, login, repo, number, rootCommentId })
@@ -333,8 +328,8 @@ export function apply(ctx, config) {
     if (args.repo) repo = resolveRepoArg(args.repo)
     else if ((config.repos ?? []).length === 1) repo = String((config.repos ?? [])[0])
     else repo = String(config.chatRepo ?? '').trim()
-    const provider = repo ? memoryProvider(repo) : (state.provider || 'github')
-    const login = repo ? memoryLogin(repo) : ((state.viewers && state.viewers[provider] && state.viewers[provider].login) || (state.viewer && state.viewer.login) || '')
+    const provider = memoryProvider(repo)
+    const login = memoryLogin(repo)
     const number = args.number == null ? '' : String(args.number)
     const rootCommentId = args.rootCommentId == null ? '' : String(args.rootCommentId)
     const keys = []
@@ -675,7 +670,6 @@ export function apply(ctx, config) {
     presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Read Agent memory', rawInput: String(args.scope ?? 'all'), content: [] }),
     async execute(args, exec) {
       await state.ready
-      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
       exec?.signal?.throwIfAborted?.()
       return memoryReadPayload(args)
     },
@@ -710,7 +704,6 @@ export function apply(ctx, config) {
     presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Write Agent memory', rawInput: `${args.scope ?? ''}/${args.slot ?? ''}`, content: [{ type: 'text', text: String(args.content ?? '') }] }),
     async execute(args, exec) {
       await state.ready
-      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
       exec?.signal?.throwIfAborted?.()
       if (typeof args.slot !== 'string' || !args.slot) throw new ToolArgsError(['slot is required'])
       const target = memoryTarget(args)
@@ -757,7 +750,6 @@ export function apply(ctx, config) {
     presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Search Agent memory', rawInput: String(args.query ?? ''), content: [] }),
     async execute(args, exec) {
       await state.ready
-      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
       exec?.signal?.throwIfAborted?.()
       return memorySearchPayload(args)
     },
@@ -790,6 +782,7 @@ export function apply(ctx, config) {
       if (typeof args.body !== 'string' || args.body.trim().length === 0) throw new ToolArgsError(['body must contain non-whitespace text'])
       if (args.body.length > MAX_COMMENT_CHARS) throw new ToolArgsError([`comment is too long (${args.body.length} characters; max ${MAX_COMMENT_CHARS})`])
       const repo = resolveRepoArg(args.repo)
+      await personal.checkReply(repo, args.number, args.body)
       const res = await state.service.postComment({ repo, number: args.number, body: args.body, replyTo: args.replyTo, agent: true })
       activity.record({
         kind: 'reply', repo: res.repo, number: res.number, commentId: res.comment?.id ?? null,
@@ -915,7 +908,7 @@ export function apply(ctx, config) {
     const giteeToken = String(config.giteeToken ?? '').trim()
       || await resolveSecret(ctx, 'GITEE_TOKEN')
       || (provider === 'gitee' ? configToken : '')
-    let githubToken = provider === 'github' ? configToken : ''
+    let githubToken = (provider === 'github' ? configToken : '')
       || await resolveSecret(ctx, 'GITHUB_TOKEN')
     if (!githubToken) {
       try {
@@ -948,6 +941,7 @@ export function apply(ctx, config) {
     }
 
     state.provider = provider
+    state.error = null
     state.clients = clients
     state.github = clients.github || null
     const router = new ProviderRouter({
@@ -1006,7 +1000,7 @@ export function apply(ctx, config) {
     state.ready.then(check)
     const timer = setInterval(check, 30000)
     timer.unref?.()
-    return () => { disposed = true; clearInterval(timer) }
+    return () => { disposed = true; clearInterval(timer); return followups.dispose() }
   })
 
   ctx.effect(() => () => {
