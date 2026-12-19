@@ -165,6 +165,11 @@ const commentOutProps = {
   body: { type: 'string', required: true },
   createdAt: { type: 'string', required: true },
   url: { type: 'string', required: true },
+  // Set by parseReplyMarker for replies / Agent replies; the tool output
+  // schema is strict (additionalProperties: false), so omit them and valid
+  // comments get rejected after the side effect already happened.
+  agent: { type: 'boolean' },
+  replyTo: { type: 'integer' },
 }
 
 /**
@@ -396,9 +401,10 @@ export function apply(ctx, config) {
     return result
   }
 
-  /** Deliver an event to the current default Session (used by the panel's Wake button). */
-  const deliverEvent = async (ev) => {
-    const sid = registry.defaultSessionId()
+  /** Deliver an event to the Session that owns the panel; fall back to the default Session. */
+  const deliverEvent = async (ev, sessionId) => {
+    const requested = typeof sessionId === 'string' && sessionId ? sessionId : ''
+    const sid = requested || registry.defaultSessionId()
     if (!sid) return { error: 'no addressable Session on this Host' }
     return deliverTo(sid, ev)
   }
