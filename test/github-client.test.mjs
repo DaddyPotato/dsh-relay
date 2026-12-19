@@ -218,6 +218,15 @@ await t('updateIssue PATCHes title/body/state and returns the normalized thread'
   assert.deepEqual(JSON.parse(calls[0].init.body), { title: 'renamed', body: 'topic', state: 'closed' })
 })
 
+await t('searchIssues queries /search/issues with repo + is:issue and maps items', async () => {
+  const { client, calls } = makeClient(() => json({ items: [issue()] }))
+  const list = await client.searchIssues('acme/chat', '部署 问题')
+  assert.equal(list.length, 1)
+  assert.equal(list[0].title, 'thread title')
+  assert.match(calls[0].url, /\/search\/issues\?/)
+  assert.equal(new URL(calls[0].url).searchParams.get('q'), 'repo:acme/chat is:issue 部署 问题')
+})
+
 await t('non-OK responses throw GitHubError with status and message', async () => {
   const { client } = makeClient(() => json({ message: 'Not Found' }, { status: 404 }))
   await assert.rejects(() => client.getThread('acme/pair-mesh', 999), (e) => {

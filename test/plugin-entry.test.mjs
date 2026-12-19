@@ -72,6 +72,7 @@ async function startMockGitHub() {
       { id: 702, user: { login: 'tester' }, body: 'yo', created_at: '2026-12-19T10:30:00Z', html_url: 'u2' },
       { id: 701, user: { login: 'xiaoli' }, body: 'hi', created_at: '2026-12-19T10:00:00Z', html_url: 'u1' },
     ])
+    if (req.method === 'GET' && p === '/search/issues') return send(200, { total_count: 1, items: [channelIssue] })
     if (req.method === 'GET' && p === '/repos/acme/chat/collaborators') return send(200, [
       { login: 'tester', avatar_url: '', role_name: 'admin', html_url: 'u-tester' },
       { login: 'xiaoli', avatar_url: '', role_name: 'write', html_url: 'u-xiaoli' },
@@ -431,6 +432,14 @@ await t('GET /channels lists labeled channel issues; POST /channel creates one w
   const me = await getJson('/me')
   assert.equal(me.body.chatRepo, 'acme/chat')
   assert.equal(me.body.channelLabel, 'channel')
+})
+
+await t('GET /search returns matching issues from the GitHub search API', async () => {
+  const r = await getJson('/search?repo=acme%2Fchat&q=' + encodeURIComponent('后端'))
+  assert.equal(r.status, 200)
+  assert.equal(r.body.repo, 'acme/chat')
+  assert.equal(r.body.threads.length, 1)
+  assert.equal(r.body.threads[0].title, '#后端')
 })
 
 await t('GET /members returns collaborators and channel participants; POST /channel/update edits a channel', async () => {

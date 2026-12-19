@@ -43,6 +43,11 @@
   GitHub 没有 `@channel` / `@here`，也没有 DM。
 - 初始聊天仓库：`octocat/team-chat`（private），`channel` 标签，已建 #大厅 / #后端 / #产品 三个频道。
 - **频道管理**：选中频道后，标题栏有「编辑频道」（改名 / topic，PATCH issue）和「归档」（关闭 issue）/「重新打开」。
+- **搜索**：频道模式左栏顶部的搜索框，回车用 GitHub Search API 在 `chatRepo` 里搜 issue 标题/正文/评论；结果显示在左栏，点一条直接打开。清空或 Esc 恢复频道列表。
+- **未读 / 静音 / 置顶**（存在**本浏览器 localStorage**，不跨设备、不进 GitHub）：
+  - 没读过的频道名后有品牌色小圆点；选中频道（或它在看时来了新消息）就标为已读。
+  - 频道里的「静音」让该频道不再显示未读点；「置顶」把频道排到列表最前并带「置顶」badge。
+  - localStorage 键：`dsh-github-chat/read`、`dsh-github-chat/muted`、`dsh-github-chat/pinned`。
 - **成员**：聊天面板顶栏「成员」按钮（或右侧栏引导页「GitHub 成员」）打开成员页签：
   - **仓库成员** = GitHub collaborators（login + 角色 admin/write/read…），这是真正能进这个聊天空间的人；
   - **频道参与者** = 按该频道 issue 的作者 + 评论作者统计出的“在这里说过话的人”，
@@ -106,6 +111,7 @@
 - `POST /api/github-chat/channel` `{title, topic}` → 在 chatRepo 里新建带 channel 标签的 issue
 - `POST /api/github-chat/channel/update` `{number, title?, topic?, state?}` → 改名 / 改 topic / 归档(closed) / 重开(open)
 - `GET /api/github-chat/members?repo=…[&number=…]` → `{repo, members:[{login,avatarUrl,role,url}], participants:[{login,messages}]|null}`
+- `GET /api/github-chat/search?repo=…&q=…` → GitHub Search API 在仓库内的 issue 结果 `{repo, query, threads}`
 - `GET /api/github-chat/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库
 - `GET /api/github-chat/threads?repo=owner/name&state=all`
 - `GET /api/github-chat/thread?repo=…&number=12`

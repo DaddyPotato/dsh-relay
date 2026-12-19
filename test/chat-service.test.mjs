@@ -195,6 +195,17 @@ await t('updateChannel patches title/topic/state and validates', async () => {
   await assert.rejects(() => noChat.updateChannel({ number: 1, title: 'x' }), /chatRepo is not configured/)
 })
 
+await t('searchThreads validates the query and maps summaries', async () => {
+  const { github } = makeStub()
+  github.searchIssues = async (repo, q) => { assert.equal(repo, 'acme/chat'); assert.equal(q, 'hi'); return [thread] }
+  const svc = new ChatService({ github, config: { repos: [], chatRepo: 'acme/chat' } })
+  const r = await svc.searchThreads({ q: 'hi' })
+  assert.equal(r.repo, 'acme/chat')
+  assert.equal(r.threads.length, 1)
+  assert.equal('body' in r.threads[0], false)
+  await assert.rejects(() => svc.searchThreads({ q: '   ' }), /search query is required/)
+})
+
 await t('viewer passes through', async () => {
   const { github } = makeStub()
   const svc = new ChatService({ github, config: { repos: [] } })

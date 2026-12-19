@@ -28,6 +28,7 @@ const makeReact = () => {
   const initials = [
     { phase: 'loading' }, '', '', [], false, '', null, null, false, '', '', false, '', false, // 15 useState
     'threads', '', [], false, '', false, false, // mode, threadRepo, channels, channelsLoading, channelsError, newChannelOpen, editingChannel
+    '', null, false, '', {}, {}, [], // searchInput, searchResults, searching, searchError, readMap, muted, pinned
   ]
   return {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
