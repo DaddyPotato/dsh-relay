@@ -35,12 +35,21 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   auto-scroll the view. Lists poll every 5 s, notifications every 15 s.
 - **Wakeups** — the Host polls GitHub notifications; mentions, review requests
   and assignments are parked in an inbox (default) and a human admits one into
-  a Session with `/gh-accept <n>` (or the panel's "让我的 Agent 看这条").
+  a Session with `/gh-accept <n>` (or the thread's ⋯ menu → "让 Agent 直接处理这条").
+- **Draft a reply with your context** — the thread page's primary button writes a
+  bounded task ("read this thread, draft a reply from what we discussed here, no
+  file edits, I send it") into the **current Session's** composer via the host's
+  `inputActions`. Nothing is woken; you press Enter. The other side's question
+  on GitHub is isolated — your Agent, carrying this conversation, is not.
 - **Agent tools** — `gh_chat_list`, `gh_chat_read`, `gh_chat_reply`.
 - **Channel mode** — set `chatRepo: owner/name` and the panel becomes a
   Slack-like chat room: issues in that repo carrying `channelLabel` (default
   `channel`) are channels, their comments are the timeline. People can chat
   without hanging off a code repository; an empty repo is enough.
+- **Channel subscriptions** — ★ on a channel marks it as yours. The marker is
+  server-side ("I am an assignee" on the channel issue), so it follows you
+  across devices and each person subscribes independently; the list shows your
+  channels by default and a toggle reveals the rest. Zero extra API calls to read.
 - **No new server, no new identity.** GitHub holds the data and the permissions;
   the plugin reuses the local `gh auth login` token. The browser never sees it.
 - **GitHub + Gitee at once** — store a `GITEE_TOKEN` credential (`~/.dsh/.credentials.yaml` `refs:`, or the env var; never in `cordis.patch.yml`) and use provider-prefixed
