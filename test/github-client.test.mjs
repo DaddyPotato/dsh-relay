@@ -376,4 +376,158 @@ await t('listRepos maps /user/repos to {name, private, pushedAt, description, ur
     { name: 'me/a', private: false, pushedAt: '2026-12-01T10:00:00Z', description: '', fork: true, url: 'https://github.com/me/a' },
   ])
 })
+await t('inviteCollaborator: PUTs /collaborators/{login} and reports pending vs already-in; 404 means no such user or no admin', async () => {
+  // GitHub returns 201 when an invitation is created, 204 when the user is already a collaborator.
+  {
+    const { client, calls } = makeClient((url, init) => new Response(null, { status: 201, headers: { 'content-type': 'application/json' } }))
+    const r = await client.inviteCollaborator('acme/chat', 'mira', 'push')
+    assert.deepEqual(r, { login: 'mira', invited: true, pending: true })
+    assert.equal(calls[0].init.method, 'PUT')
+    assert.ok(calls[0].url.endsWith('/repos/acme/chat/collaborators/mira'), calls[0].url)
+    assert.equal(JSON.parse(calls[0].init.body).permission, 'push')
+  }
+  {
+    const { client } = makeClient(() => new Response(null, { status: 204 }))
+    assert.deepEqual(await client.inviteCollaborator('acme/chat', 'mira'), { login: 'mira', invited: false, pending: false }, '204 → already a collaborator')
+  }
+  {
+    const { client } = makeClient(() => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: { 'content-type': 'application/json' } }))
+    await assert.rejects(() => client.inviteCollaborator('acme/chat', 'ghost-user-xyz'), /no such GitHub user|not found|admin|404/i)
+  }
+  await assert.rejects(() => new GitHubClient({ token: 't', apiBase: 'https://api.example/', fetchImpl: async () => new Response() }).inviteCollaborator('acme/chat', ''), /login/i)
+})
+
+await t('isCollaborator: GET /collaborators/{login}/permission → true/false; pending invites are not yet collaborators', async () => {
+  let status = 204
+  const { client } = makeClient(() => new Response(null, { status }))
+  assert.equal(await client.isCollaborator('acme/chat', 'mira'), true)
+  status = 404
+  assert.equal(await client.isCollaborator('acme/chat', 'ghost'), false)
+})
+
+await t('inviteOrgMemberByEmail: POST /orgs/{org}/invitations {email,role}; 201 created, 204 already a member; email is required', async () => {
+  {
+    const { client, calls } = makeClient(() => new Response(JSON.stringify({ id: 7, login: null, email: 'new@example.com', role: 'direct_member', state: 'pending' }), { status: 201, headers: { 'content-type': 'application/json' } }))
+    const r = await client.inviteOrgMemberByEmail('dsh-relay', 'new@example.com')
+    assert.deepEqual(r, { email: 'new@example.com', invited: true, pending: true })
+    assert.equal(calls[0].init.method, 'POST')
+    assert.ok(calls[0].url.endsWith('/orgs/dsh-relay/invitations'), calls[0].url)
+    assert.equal(JSON.parse(calls[0].init.body).role, 'direct_member')
+    assert.equal(JSON.parse(calls[0].init.body).email, 'new@example.com')
+  }
+  {
+    const { client } = makeClient(() => new Response(null, { status: 204 }))
+    assert.deepEqual(await client.inviteOrgMemberByEmail('dsh-relay', 'already@example.com'), { email: 'already@example.com', invited: false, pending: false }, '204 → already in the org')
+  }
+  await assert.rejects(() => new GitHubClient({ token: 't', apiBase: 'https://api.example/', fetchImpl: async () => new Response() }).inviteOrgMemberByEmail('dsh-relay', 'not-an-email'), /email/i)
+  await assert.rejects(() => new GitHubClient({ token: 't', apiBase: 'https://api.example/', fetchImpl: async () => new Response() }).inviteOrgMemberByEmail('', 'a@b.c'), /org/i)
+})
+
+await t('repoOwnerOrg: returns the org login when the repo belongs to an organization, null for a user-owned repo', async () => {
+  {
+    const { client } = makeClient(() => new Response(JSON.stringify({ owner: { login: 'dsh-relay', type: 'Organization' } }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    assert.equal(await client.repoOwnerOrg('dsh-relay/dsh-chat'), 'dsh-relay')
+  }
+  {
+    const { client } = makeClient(() => new Response(JSON.stringify({ owner: { login: 'octocat', type: 'User' } }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    assert.equal(await client.repoOwnerOrg('octocat/dsh-chat'), null, 'personal repo → no org, email invites unavailable')
+  }
+})
+
+
+await t('invitations: list repo + org (pending only), accept/decline repo, accept org, and their error paths', async () => {
+  const { client, calls } = makeClient((url, init) => {
+    const u = new URL(url)
+    const method = init.method
+    if (u.pathname === '/user/repository_invitations' && method === 'GET') {
+      assert.equal(u.searchParams.get('per_page'), '100')
+      return json([
+        { id: 42, repository: { full_name: 'acme/chat', private: true, html_url: 'https://github.com/acme/chat' }, inviter: { login: 'alice' }, permissions: 'write', created_at: '2026-01-01T00:00:00Z' },
+        { id: 0, repository: { full_name: 'acme/bad' } },        // dropped: no usable id
+        { id: 43, repository: {} },                              // dropped: no repo name
+      ])
+    }
+    if (u.pathname === '/user/memberships/orgs' && method === 'GET') {
+      assert.equal(u.searchParams.get('state'), 'pending')
+      return json([
+        { organization: { login: 'dsh-relay', avatar_url: 'https://a/o.png', html_url: 'https://github.com/dsh-relay' }, role: 'member', state: 'pending' },
+        { organization: { login: 'already' }, role: 'member', state: 'active' },  // not a pending invite
+      ])
+    }
+    if (/^\/user\/repository_invitations\/\d+$/.test(u.pathname)) {
+      if (u.pathname.endsWith('/999')) return json({ message: 'Not Found' }, { status: 404 })
+      assert.ok(method === 'PATCH' || method === 'DELETE', 'only accept/decline reach this path')
+      return new Response(null, { status: 204 })
+    }
+    if (u.pathname === '/user/memberships/orgs/dsh-relay' && method === 'PATCH') {
+      assert.deepEqual(JSON.parse(init.body), { state: 'active' })
+      return json({ state: 'active', role: 'member' })
+    }
+    if (u.pathname === '/user/memberships/orgs/forbidden') {
+      return json({ message: 'Must have admin rights' }, { status: 403 })
+    }
+    return json({ message: 'Not Found' }, { status: 404 })
+  })
+
+  const repoInvites = await client.listRepositoryInvitations()
+  assert.deepEqual(repoInvites, [{ id: 42, repo: 'acme/chat', private: true, inviter: 'alice', permissions: 'write', createdAt: '2026-01-01T00:00:00Z', url: 'https://github.com/acme/chat' }])
+
+  const orgInvites = await client.listOrganizationInvitations()
+  assert.deepEqual(orgInvites, [{ org: 'dsh-relay', role: 'member', state: 'pending', avatarUrl: 'https://a/o.png', url: 'https://github.com/dsh-relay' }])
+
+  assert.deepEqual(await client.acceptRepositoryInvitation(42), { ok: true, id: 42 })
+  assert.deepEqual(await client.declineRepositoryInvitation(42), { ok: true, id: 42 })
+  assert.deepEqual(await client.acceptOrganizationInvitation('@dsh-relay'), { ok: true, org: 'dsh-relay' })
+  // invalid ids never reach the network
+  await assert.rejects(client.acceptRepositoryInvitation('nope'), /invalid repository invitation id/)
+  await assert.rejects(client.declineRepositoryInvitation(0), /invalid repository invitation id/)
+  await assert.rejects(client.acceptOrganizationInvitation('bad org'), /organization login is required/)
+  // upstream failures surface as GitHubError with status
+  await assert.rejects(client.acceptOrganizationInvitation('forbidden'), (e) => e.name === 'GitHubError' && e.status === 403 && /admin rights/.test(e.message))
+  await assert.rejects(client.acceptRepositoryInvitation(999), /GitHub 404/)
+  const methods = calls.map((c) => c.init.method + ' ' + new URL(c.url).pathname)
+  assert.ok(methods.includes('GET /user/repository_invitations'))
+  assert.ok(methods.includes('GET /user/memberships/orgs'))
+  assert.ok(methods.includes('PATCH /user/repository_invitations/42'))
+  assert.ok(methods.includes('DELETE /user/repository_invitations/42'))
+  assert.ok(methods.includes('PATCH /user/memberships/orgs/dsh-relay'))
+})
+
+await t('collaborators: invite by login (201 pending / 204 already), org email invite (201/204), org detection, isCollaborator', async () => {
+  const { client } = makeClient((url, init) => {
+    const u = new URL(url)
+    const m = init.method
+    if (u.pathname === '/repos/acme/chat/collaborators/alice' && m === 'PUT') {
+      assert.deepEqual(JSON.parse(init.body), { permission: 'push' })
+      return json({ id: 1, login: 'alice' }, { status: 201 })
+    }
+    if (u.pathname === '/repos/acme/chat/collaborators/bob' && m === 'PUT') return new Response(null, { status: 204 })
+    if (u.pathname === '/repos/acme/chat/collaborators/ghost' && m === 'PUT') return json({ message: 'Not Found' }, { status: 404 })
+    if (u.pathname === '/orgs/dsh-relay/invitations' && m === 'POST') {
+      assert.deepEqual(JSON.parse(init.body), { email: 'x@y.z', role: 'direct_member' })
+      return json({ id: 1 }, { status: 201 })
+    }
+    if (u.pathname === '/orgs/already/invitations') return new Response(null, { status: 204 })
+    if (u.pathname === '/orgs/forbidden/invitations') return json({ message: 'Must be an admin' }, { status: 403 })
+    if (u.pathname === '/repos/acme/chat') return json({ owner: { type: 'Organization', login: 'dsh-relay' } })
+    if (u.pathname === '/repos/me/mine') return json({ owner: { type: 'User', login: 'me' } })
+    if (u.pathname === '/repos/acme/chat/collaborators/alice/permission') return new Response(null, { status: 204 })
+    if (u.pathname === '/repos/acme/chat/collaborators/ghost/permission') return json({ message: 'Not Found' }, { status: 404 })
+    return json({ message: 'unexpected ' + url }, { status: 500 })
+  })
+  assert.deepEqual(await client.inviteCollaborator('acme/chat', '@alice'), { login: 'alice', invited: true, pending: true })
+  assert.deepEqual(await client.inviteCollaborator('acme/chat', 'bob', 'admin'), { login: 'bob', invited: false, pending: false })
+  await assert.rejects(client.inviteCollaborator('acme/chat', 'ghost'), /GitHub user @ghost not found/)
+  await assert.rejects(client.inviteCollaborator('acme/chat', 'not an email@x'), /collaborator login is required/)
+  assert.deepEqual(await client.inviteOrgMemberByEmail('dsh-relay', 'x@y.z'), { email: 'x@y.z', invited: true, pending: true })
+  assert.deepEqual(await client.inviteOrgMemberByEmail('already', 'x@y.z'), { email: 'x@y.z', invited: false, pending: false })
+  await assert.rejects(client.inviteOrgMemberByEmail('dsh-relay', 'not-an-email'), /a valid email is required/)
+  await assert.rejects(client.inviteOrgMemberByEmail('bad org', 'x@y.z'), /organization login is required/)
+  await assert.rejects(client.inviteOrgMemberByEmail('forbidden', 'x@y.z'), /Must be an admin/)
+  assert.equal(await client.repoOwnerOrg('acme/chat'), 'dsh-relay')
+  assert.equal(await client.repoOwnerOrg('me/mine'), null)
+  assert.equal(await client.isCollaborator('acme/chat', 'alice'), true)
+  assert.equal(await client.isCollaborator('acme/chat', 'ghost'), false)
+})
+
 console.log(`github client: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
