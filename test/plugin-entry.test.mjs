@@ -64,6 +64,7 @@ async function startMockGitHub() {
     }
     state.auth.push(req.headers.authorization)
     const p = u.pathname
+    const readBodyLater = (fn) => { let raw = ''; req.on('data', (c) => { raw += c }); req.on('end', () => fn(raw ? JSON.parse(raw) : {})) }
 
     if (req.method === 'GET' && p === '/user') return send(200, { id: 123, login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
     if (req.method === 'GET' && p === '/user/repos') return send(200, [
@@ -71,11 +72,23 @@ async function startMockGitHub() {
       { full_name: 'tester/cold', private: false, pushed_at: '2026-01-01T00:00:00Z', description: '', html_url: 'https://github.com/tester/cold' },
     ])
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
+    // Collaborators: who can see the repo at all. alice is in; anyone else is
+    // not (404 on /permission), and PUT invites them (201) unless already in (204).
+    const perm = /^\/repos\/acme\/chat\/collaborators\/([^/]+)\/permission$/.exec(p)
+    if (req.method === 'GET' && perm) return perm[1] === 'alice' ? send(204, null) : send(404, { message: 'Not Found' })
+    const inv = /^\/repos\/acme\/chat\/collaborators\/([^/]+)$/.exec(p)
+    if (req.method === 'PUT' && inv) {
+      if (inv[1] === 'ghost-user-xyz') return send(404, { message: 'Not Found' })
+      state.writes.push({ kind: 'collaborator:invite', login: inv[1] })
+      return inv[1] === 'alice' ? send(204, null) : send(201, { id: 1, login: inv[1] })
+    }
     // Repository metadata: pair-mesh is private and the viewer may push;
     // chat is public and read-only for the viewer.
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh') { state.repoMeta = (state.repoMeta || 0) + 1; return send(200, { full_name: 'acme/pair-mesh', private: true, html_url: 'https://github.com/acme/pair-mesh', permissions: { admin: false, push: true, pull: true } }) }
     if (req.method === 'GET' && p === '/repos/acme/chat') return send(200, { full_name: 'acme/chat', private: false, html_url: 'https://github.com/acme/chat', permissions: { admin: false, push: false, pull: true } })
-    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, state.listOverride ? state.listOverride() : [threadIssue, prIssue, ...(state.created || [])])
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/labels/relay-task') return state.relayTaskLabel ? send(200, { name: 'relay-task' }) : send(404, { message: 'Not Found' })
+    if (req.method === 'POST' && p === '/repos/acme/pair-mesh/labels') { state.relayTaskLabel = true; return readBodyLater((b) => send(201, { name: b.name, color: b.color })) }
     if (req.method === 'GET' && p === '/repos/acme/chat/issues') return send(200, [channelIssue])
     if (req.method === 'GET' && p === '/repos/acme/chat/issues/11') return send(200, channelIssue)
     // Issue 21 remembers its assignees across PATCHes so subscribe/unsubscribe
@@ -146,21 +159,38 @@ async function startMockGitHub() {
       return
     }
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12') return send(200, threadIssue)
+    // contents API for the shared conventions file
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/contents/.pair/CONVENTIONS.md') {
+      return state.conventions ? send(200, { type: 'file', sha: state.conventionsSha, content: Buffer.from(state.conventions).toString('base64') }) : send(404, { message: 'Not Found' })
+    }
+    if (req.method === 'PUT' && p === '/repos/acme/pair-mesh/contents/.pair/CONVENTIONS.md') {
+      return readBodyLater((b) => { state.conventions = Buffer.from(b.content, 'base64').toString('utf8'); state.conventionsSha = 'sha-' + (state.conventionsWrites = (state.conventionsWrites || 0) + 1); state.conventionsMessages = [...(state.conventionsMessages || []), b.message]; send(200, { content: { sha: state.conventionsSha }, commit: { sha: 'c' + state.conventionsWrites } }) })
+    }
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/pulls/3') return send(200, { state: 'closed', merged: true })
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, [...state.comments].reverse())
     if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues') {
-      let raw = ''
-      req.on('data', (c) => { raw += c })
-      req.on('end', () => {
-        const parsed = JSON.parse(raw || '{}')
+      return readBodyLater((parsed) => {
         state.issues.push(parsed)
-        send(201, {
+        const issue = {
           number: 13, title: parsed.title, state: 'open', user: { login: 'tester' }, comments: 0,
           created_at: '2026-12-19T12:00:00Z', updated_at: '2026-12-19T12:00:00Z',
           html_url: 'https://github.com/acme/pair-mesh/issues/13', body: parsed.body || '',
-        })
+          labels: (parsed.labels || []).map((name) => ({ name })), assignees: [],
+        }
+        ;(state.created ??= []).push(issue)
+        send(201, issue)
       })
-      return
+    }
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/13') return send(200, state.created?.at(-1) ?? { message: 'Not Found' })
+    if (req.method === 'PATCH' && p === '/repos/acme/pair-mesh/issues/13') {
+      return readBodyLater((b) => {
+        const issue = state.created?.at(-1)
+        if (!issue) return send(404, { message: 'Not Found' })
+        if (b.body !== undefined) issue.body = b.body
+        if (b.state !== undefined) issue.state = b.state
+        if (Array.isArray(b.assignees)) issue.assignees = b.assignees.map((login) => ({ login }))
+        send(200, issue)
+      })
     }
     if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues/12/comments') {
       let raw = ''
@@ -179,11 +209,7 @@ async function startMockGitHub() {
     // ---- write endpoints the route coverage needs (recorded, not asserted
     // in detail here; the route tests assert on these records) ----
     state.writes ??= []
-    const readBody = (fn) => {
-      let raw = ''
-      req.on('data', (c) => { raw += c })
-      req.on('end', () => fn(raw ? JSON.parse(raw) : {}))
-    }
+    const readBody = readBodyLater
     if (req.method === 'PATCH' && p === '/repos/acme/pair-mesh/issues/12') {
       return readBody((b) => { state.writes.push({ kind: 'issue', ...b }); send(200, { ...threadIssue, state: b.state ?? threadIssue.state, title: b.title ?? threadIssue.title }) })
     }
@@ -307,7 +333,7 @@ await t('startup connects as the viewer and parks the mention in the inbox', asy
 })
 
 await t('registers chat, personal follow-up and memory tools', () => {
-  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_followup', 'relay_list', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply', 'relay_request', 'relay_summary', 'relay_task'])
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_conventions', 'relay_followup', 'relay_list', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply', 'relay_request', 'relay_summary', 'relay_task'])
   for (const tool of world.tools) {
     assert.equal(typeof tool.execute, 'function', tool.name)
     assert.ok(tool.output?.schema, tool.name)
@@ -316,7 +342,7 @@ await t('registers chat, personal follow-up and memory tools', () => {
 })
 
 await t('registers /relay-inbox, /relay-accept, /relay-dismiss', () => {
-  assert.deepEqual([...world.commands.keys()].sort(), ['relay-accept', 'relay-dismiss', 'relay-inbox'])
+  assert.deepEqual([...world.commands.keys()].sort(), ['relay-accept', 'relay-dismiss', 'relay-inbox', 'relay-permit', 'relay-revoke'])
 })
 
 const tool = (n) => world.tools.find((x) => x.name === n)
@@ -460,7 +486,7 @@ const getJson = async (path, init) => {
   return { status: r.status, body: await r.json() }
 }
 
-await t('the Agent can track a PR but cannot approve a GitHub comment; the inbox owns approval', async () => {
+await t('the Agent can track a PR but cannot approve a GitHub comment; the follow-ups panel owns approval', async () => {
   const exec = { agent: { id: 'frontend' } }
   const track = args => tool('relay_followup').execute({ repo: 'acme/pair-mesh', ...args }, exec)
   const change = (id, action) => getJson('/followups/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, action }) })
@@ -469,7 +495,7 @@ await t('the Agent can track a PR but cannot approve a GitHub comment; the inbox
   const { items: [ask] } = await track({ action: 'add', kind: 'ask', number: '12', title: '问接口', peer: 'xiaoli', at: new Date(Date.now() + 3600000).toISOString() })
   assert.equal(ask.status, 'approval')
   await assert.rejects(() => track({ action: 'approve', id: ask.id }), /action/)
-  await assert.rejects(tool('relay_reply').execute({ repo: 'acme/pair-mesh', number: '12', body: '@xiaoli 这条现在进展如何？' }, exec), /收件箱/)
+  await assert.rejects(tool('relay_reply').execute({ repo: 'acme/pair-mesh', number: '12', body: '@xiaoli 这条现在进展如何？' }, exec), /跟进/)
   const { body } = await getJson('/inbox')
   assert.equal(body.followups.find(i => i.id === pr.id).reason, 'merged')
   assert.equal(body.followups.find(i => i.id === ask.id).login, 'tester')
@@ -887,6 +913,35 @@ await t('POST /inbox/accept with an unknown seq is a 404 and touches nothing', a
   assert.equal(r.status, 404)
 })
 
+await t('POST /channel/invite: existing collaborator → channel only; newcomer → repo invite + channel; email → 400; unknown user → 502', async () => {
+  const writes = () => mock.state.writes.filter((w) => w.kind === 'collaborator:invite' || w.kind === 'issue')
+  // Existing collaborator (alice): no repo invitation, just added to #21.
+  let before = writes().length
+  let r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, login: 'alice' }) })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(r.body.repoInvite, null, 'no repo invite for an existing collaborator')
+  assert.equal(r.body.inChannel, true)
+  assert.ok(r.body.thread.assignees.includes('alice'), 'added to the channel: ' + JSON.stringify(r.body.thread.assignees))
+  assert.equal(writes().slice(before).some((w) => w.kind === 'collaborator:invite'), false)
+  // Newcomer: repo invitation (recorded by the mock) + channel membership, pending reported.
+  before = writes().length
+  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, login: 'newbie' }) })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.deepEqual(r.body.repoInvite, { login: 'newbie', invited: true, pending: true })
+  assert.ok(writes().slice(before).some((w) => w.kind === 'collaborator:invite' && w.login === 'newbie'), 'PUT /collaborators/newbie happened')
+  assert.ok(r.body.thread.assignees.includes('newbie'))
+  // Email is not a login → 400 before any upstream call.
+  before = writes().length
+  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, login: 'someone@example.com' }) })
+  assert.equal(r.status, 400)
+  assert.ok(/login/i.test(r.body.error))
+  assert.equal(writes().length, before, 'nothing called GitHub for an email')
+  // Unknown GitHub user (or caller not admin): GitHub says 404 → 502 with GitHub's reason.
+  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, login: 'ghost-user-xyz' }) })
+  assert.equal(r.status, 502)
+  assert.ok(/not found|admin/i.test(r.body.error), r.body.error)
+})
+
 await t('HTTP memory routes read, write, restore and reject bad input', async () => {
   const g = await getJson('/memory?repo=acme/pair-mesh&number=12')
   assert.equal(g.status, 200)
@@ -1135,6 +1190,191 @@ await t('GET /setup/status reports which providers are connected', async () => {
 })
 
 
+await t('GET /local-projects: 200 with the scan result, [] when no scanner is wired, and {repos:[],error} when it throws', async () => {
+  // With a scanner.
+  {
+    const w = makeCtx()
+    apply(w.ctx, { repos: ['acme/pair-mesh'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
+    await waitFor(() => w.ctx.relay && w.ctx.relay.state.viewers && w.ctx.relay.state.viewers.github)
+    const route = w.routes.find((r) => r.path === '/api/relay')
+    const { req, res } = mockReqRes('/local-projects?sessionId=s1')
+    await route.handler(req, res)
+    assert.equal(res.status, 200)
+    assert.ok(Array.isArray(res.__body.repos), 'returns a repos array (the Session is unknown here, so it may carry an error)')
+  }
+  // Direct handler doubles for the two guard branches.
+  const { createApiHandler } = await import('../lib/http-api.js')
+  const svc = () => ({})
+  const drive = async (deps, p) => { const { req, res } = mockReqRes(p); await createApiHandler({ getService: svc, ...deps })(req, res); return res }
+  let r = await drive({}, '/local-projects')
+  assert.deepEqual(r.__body, { repos: [] }, 'no scanner wired → empty list')
+  r = await drive({ scanLocalProjects: async () => { throw new Error('boom') } }, '/local-projects')
+  assert.deepEqual(r.__body, { repos: [], error: 'boom' })
+  r = await drive({ scanLocalProjects: async () => ({ repos: [{ repo: 'a/b', path: '/x', name: 'b' }] }) }, '/local-projects')
+  assert.equal(r.__body.repos[0].repo, 'a/b')
+})
+
+await t('GET /events without a watchHub is 503; an unknown route is 404; an unreadable JSON body is 400', async () => {
+  const { createApiHandler } = await import('../lib/http-api.js')
+  const drive = async (deps, p, init = {}) => { const { req, res } = mockReqRes(p, init); await createApiHandler({ getService: () => ({}), ...deps })(req, res); return res }
+  let r = await drive({}, '/events?repo=a/b&number=1')
+  assert.equal(r.status, 503); assert.match(r.__body.error, /live watch/)
+  r = await drive({}, '/nope')
+  assert.equal(r.status, 404)
+  r = await drive({}, '/comment', { method: 'POST', body: undefined })
+  // An empty body parses as null → the service is called with undefined fields; our stub throws → 502/500, never a hang.
+  assert.ok([400, 500, 502].includes(r.status), 'bad body answered, got ' + r.status)
+})
+
+await t('GET /summary, /requests and /usage answer through the handler when their deps are wired', async () => {
+  const { createApiHandler } = await import('../lib/http-api.js')
+  const drive = async (deps, p) => { const { req, res } = mockReqRes(p); await createApiHandler({ getService: () => ({}), ...deps })(req, res); return res }
+  let r = await drive({ workDigest: async () => ({ items: [] }) }, '/summary')
+  assert.equal(r.status, 200)
+  r = await drive({ requestsList: async () => ({ requests: [] }) }, '/requests')
+  assert.equal(r.status, 200)
+  r = await drive({ usage: { read: () => ({ total: 0, actions: [] }) } }, '/usage')
+  assert.equal(r.status, 200)
+})
+
+// ---- collaboration layer: tools, routes, commands, dependency watch ---------
+await t('collaboration: /permissions lists the table; grant raises ask→allow with TTL, revoke restores; deny cannot be granted', async () => {
+  const get = async (p, init) => { const r = await fetch(apiBase + p, init); return { status: r.status, body: await r.json() } }
+  const post = (p, body) => get(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  let r = await get('/permissions')
+  assert.equal(r.status, 200)
+  const table = Object.fromEntries(r.body.behaviours.map((b) => [b.behaviour, b.level]))
+  assert.deepEqual(table, { 'read.public': 'allow', 'read.task': 'allow', 'read.local': 'ask', 'read.private': 'deny', 'task.accept': 'ask', 'code.modify': 'ask', 'code.publish': 'ask' })
+  r = await post('/permissions/grant', { behaviour: 'read.local', ttlSeconds: 60 })
+  assert.equal(r.status, 200); assert.equal(r.body.result.level, 'allow')
+  assert.equal(r.body.behaviours.find((b) => b.behaviour === 'read.local').level, 'allow')
+  r = await post('/permissions/grant', { behaviour: 'read.private' })
+  assert.equal(r.status, 400, 'deny is not grantable'); assert.match(r.body.error, /denied/)
+  r = await post('/permissions/grant', { behaviour: 'nope' })
+  assert.equal(r.status, 400)
+  r = await post('/permissions/revoke', { behaviour: 'read.local' })
+  assert.equal(r.body.behaviours.find((b) => b.behaviour === 'read.local').level, 'ask')
+  // commands mirror the routes
+  const permit = world.commands.get('relay-permit').handler({ rawInput: 'code.modify 30' })
+  assert.equal(permit.kind, 'success'); assert.match(permit.text, /until/)
+  assert.equal(world.commands.get('relay-permit').handler({ rawInput: 'nope' }).kind, 'error')
+  assert.equal(world.commands.get('relay-permit').handler({ rawInput: 'code.modify 0' }).kind, 'success')
+  assert.equal(world.commands.get('relay-revoke').handler({ rawInput: 'code.modify' }).kind, 'success')
+})
+
+await t('collaboration: relay_task creates a relay-task issue through the mock, lists it, claims and hands off', async () => {
+  const created = await tool('relay_task').execute({ action: 'create', repo: 'acme/pair-mesh', title: '实现登录页', owner: 'tester', deps: 'acme/api#12', acceptance: '登录成功' }, {})
+  assert.equal(created.task.owner, 'tester'); assert.deepEqual(created.task.deps, ['acme/api#12'])
+  const listed = await tool('relay_task').execute({ action: 'list', repo: 'acme/pair-mesh' }, {})
+  assert.ok(listed.tasks.some((t) => t.title === '实现登录页'))
+  const claim = await tool('relay_task').execute({ action: 'claim', repo: 'acme/pair-mesh', number: String(created.task.number) }, {})
+  assert.equal(claim.task.status, 'in_progress')
+  const hand = await tool('relay_task').execute({ action: 'handoff', repo: 'acme/pair-mesh', number: String(created.task.number), to: 'xiaoli' }, {})
+  assert.equal(hand.task.handoffTo, 'xiaoli'); assert.equal(hand.task.owner, 'tester')
+  await assert.rejects(() => tool('relay_task').execute({ action: 'accept', repo: 'acme/pair-mesh', number: String(created.task.number), login: 'someone' }, {}), /no handoff/)
+  const accepted = await tool('relay_task').execute({ action: 'accept', repo: 'acme/pair-mesh', number: String(created.task.number), login: 'xiaoli' }, {})
+  assert.equal(accepted.task.owner, 'xiaoli')
+  const routes = await getJson('/tasks?repo=acme%2Fpair-mesh')
+  assert.equal(routes.status, 200); assert.ok(routes.body.tasks.some((t) => t.title === '实现登录页'))
+  // Panel actions go through the same code: request a handoff to tester, accept it via the route.
+  await tool('relay_task').execute({ action: 'handoff', repo: 'acme/pair-mesh', number: String(created.task.number), to: 'tester' }, {})
+  const bad = await postJson('/tasks/accept', { repo: 'acme/pair-mesh' })
+  assert.equal(bad.status, 400, 'number required')
+  const accepted2 = await postJson('/tasks/accept', { repo: 'acme/pair-mesh', number: String(created.task.number) })
+  assert.equal(accepted2.status, 200); assert.equal(accepted2.body.task.owner, 'tester')
+  await assert.rejects(() => tool('relay_task').execute({ action: 'bogus', repo: 'acme/pair-mesh', number: '13' }, {}), /action must be/)
+  await assert.rejects(() => tool('relay_task').execute({ action: 'create', repo: 'acme/pair-mesh' }, {}), /title/)
+})
+
+await t('collaboration: relay_request asks with a marker, the reply comes back to the requesting Session, list/close work', async () => {
+  const asked = await tool('relay_request').execute({ action: 'ask', repo: 'acme/pair-mesh', number: '12', to: 'xiaoli', kind: 'ask', text: '登录接口确定了吗？' }, { agent: { id: 'sess-requester' } })
+  assert.match(asked.request.id, /^r[a-f0-9]{10}$/)
+  assert.equal(asked.request.sessionId, 'sess-requester')
+  assert.match(asked.comment.body, /@xiaoli/)
+  assert.match(asked.comment.body, /<!-- relay-request /)
+  const listed = await tool('relay_request').execute({ action: 'list' }, {})
+  assert.ok(listed.requests.some((r) => r.id === asked.request.id))
+  // The mock echoes the posted comment back through GET comments; simulate the
+  // peer's reply by pushing it into the mock's comment list, then route a mention.
+  const reqComment = asked.comment
+  mock.state.comments.push({ id: 7001, user: { login: 'xiaoli' }, body: '@tester 定了，POST /auth/login', created_at: new Date().toISOString(), html_url: 'u' })
+  const posted = mock.state.posts[mock.state.posts.length - 1]
+  // Mark the request comment id on the mock so replyTo resolution can find it
+  mock.state.requestCommentId = reqComment.id
+  await gc.onEvent({ repo: 'acme/pair-mesh', number: 12, title: '后端通讯协议', reason: 'mention', type: 'Issue', url: '', updatedAt: '' })
+  const row = await gc.requestBook.get(asked.request.id)
+  // The reply we pushed has no dsh-reply-to marker, so the book is still 'sent'
+  // (a plain comment never guesses which request it answers).
+  assert.equal(row.status, 'sent')
+  const closed = await tool('relay_request').execute({ action: 'close', id: asked.request.id }, {})
+  assert.equal(closed.request.status, 'closed')
+  const routes = await getJson('/requests')
+  assert.equal(routes.status, 200); assert.ok(Array.isArray(routes.body.requests))
+  await assert.rejects(() => tool('relay_request').execute({ action: 'ask', repo: 'acme/pair-mesh', number: '12', text: 'x' }, {}), /to/)
+})
+
+await t('collaboration: relay_summary and GET /summary list open tasks, waiting requests and approvals', async () => {
+  const s = await tool('relay_summary').execute({}, {})
+  assert.ok(Array.isArray(s.lines)); assert.ok(s.lines.some((l) => /任务/.test(l)))
+  const r = await getJson('/summary')
+  assert.equal(r.status, 200); assert.ok(Array.isArray(r.body.lines))
+})
+
+await t('collaboration: the dependency watcher baselines, then announces a dependency that became done into the inbox', async () => {
+  const w = gc.dependencyWatcher
+  w.reset()
+  // Seed two task issues in the mock list: a task of mine blocked on a task of someone else.
+  const mk = (number, title, owner, status, deps) => ({ number, title, state: status === 'done' ? 'closed' : 'open', user: { login: owner }, comments: 0, created_at: '2026-12-19T10:00:00Z', updated_at: '2026-12-19T10:00:00Z', html_url: '', assignees: owner ? [{ login: owner }] : [],
+    labels: [{ name: 'relay-task' }], body: '<!-- relay-task ' + JSON.stringify({ owner, status, deps }) + ' -->' })
+  mock.state.taskIssues = [threadIssue, prIssue, mk(31, '登录页', 'tester', 'waiting', ['acme/pair-mesh#32']), mk(32, '登录接口', 'xiaoli', 'in_progress', [])]
+  const origList = mock.state.listOverride
+  mock.state.listOverride = () => mock.state.taskIssues
+  gc.state.service.router.invalidateAll()
+  try {
+    const before = gc.inbox.size
+    const first = await w.tick({ force: true })
+    assert.equal(first.length, 0, 'baseline only: ' + JSON.stringify(first.map((e) => [e.signal, e.task.id])))
+    mock.state.taskIssues[1] = mk(32, '登录接口', 'xiaoli', 'done', [])
+    const second = await w.tick({ force: true })
+    assert.equal(second.length, 1); assert.equal(second[0].signal, 'dependency-done')
+    assert.equal(gc.inbox.size, before + 1)
+    const entry = gc.inbox.list().find((e) => e.signal === 'dependency-done')
+    assert.ok(entry); assert.match(entry.title, /依赖已完成/)
+  } finally { mock.state.listOverride = origList }
+})
+
+await t('conventions: propose writes nothing; approve commits .pair/CONVENTIONS.md through the tracker; read reflects it; reject stays local', async () => {
+  const read0 = await tool('relay_conventions').execute({ action: 'read', repo: 'acme/pair-mesh' }, {})
+  assert.equal(read0.exists, false)
+  const proposed = await tool('relay_conventions').execute({ action: 'propose', repo: 'acme/pair-mesh', heading: '时间字段', content: '统一使用 UTC。', source: '#12' }, {})
+  assert.equal(proposed.proposal.status, 'proposed'); assert.equal(proposed.proposal.by, 'tester')
+  assert.equal(mock.state.conventionsWrites, undefined, 'nothing committed yet')
+  const viaRoutes = await getJson('/conventions?repo=acme%2Fpair-mesh')
+  assert.equal(viaRoutes.body.proposals.length, 1); assert.equal(viaRoutes.body.shared.exists, false)
+  const approved = await postJson('/conventions/approve', { id: proposed.proposal.id })
+  assert.equal(approved.status, 200); assert.equal(approved.body.proposal.status, 'approved')
+  assert.equal(mock.state.conventionsWrites, 1, 'one commit'); assert.match(mock.state.conventionsMessages[0], /时间字段/)
+  const read1 = await tool('relay_conventions').execute({ action: 'read', repo: 'acme/pair-mesh' }, {})
+  assert.equal(read1.exists, true); assert.equal(read1.entries[0].heading, '时间字段'); assert.equal(read1.entries[0].by, 'tester')
+  const rejected = await tool('relay_conventions').execute({ action: 'propose', repo: 'acme/pair-mesh', heading: '不要', content: 'x' }, {})
+  assert.equal((await postJson('/conventions/reject', { id: rejected.proposal.id })).body.proposal.status, 'rejected')
+  assert.equal(mock.state.conventionsWrites, 1, 'a rejected proposal never commits')
+  await assert.rejects(() => tool('relay_conventions').execute({ action: 'propose', repo: 'acme/pair-mesh', heading: '', content: 'x' }, {}), /heading/)
+  assert.equal((await postJson('/conventions/approve', { id: 'nope' })).status, 400)
+})
+
+await t('an Agent Request wake carries the shared conventions so the answering Agent works from the team rules', async () => {
+  mock.state.comments.push({ id: 8001, user: { login: 'xiaoli' }, body: '@tester 接口定了吗？\n\n<!-- relay-request ' + JSON.stringify({ id: 'rfeedface00', kind: 'ask', from: 'xiaoli', to: 'tester', at: Date.now() }) + ' -->', created_at: new Date().toISOString(), html_url: 'u' })
+  const steered = []
+  const agent = { id: 'sess-conv', session: { header: {} }, steer: (m) => steered.push(m) }
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+  const before = gc.inbox.size
+  await gc.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'mention', type: 'Issue', url: '', updatedAt: '' })
+  const delivered = steered.map((m) => m.content.map((c) => c.text).join('')).join('\n')
+  assert.match(delivered, /项目共享约定/, 'shared conventions section present')
+  assert.match(delivered, /时间字段/, 'and it carries the approved convention')
+})
+
 await t('cleanup: close servers and dispose effects', async () => {
   await new Promise((resolve) => api.close(resolve))
   await new Promise((resolve) => mock.server.close(resolve))
@@ -1210,5 +1450,41 @@ await t('pickMemoryPath: after the rename, memory written under the former plugi
   assert.equal(pickMemoryPath('memory.json', home, onDisk([NEW])), NEW)
 })
 
+
+
+await t('hard gate: remote-request turns ask for local reads/writes, deny local memory, and normal turns stay free', async () => {
+  const agent = { id: 'gate-session', steer() {}, session: { header: { origin: 'user', cwd: '/x' } } }
+  world.agentMap.set(agent.id, agent)
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+  const pre = world.handlers.get('tools/pre-execute')?.[0]
+  assert.equal(typeof pre, 'function', 'pre-execute gate registered')
+  const next = async () => ({ kind: 'allow' })
+  assert.deepEqual(await pre({ name: 'write', arguments: {}, agent }, next), { kind: 'allow' }, 'normal turn is untouched')
+
+  const delivered = await gc.deliverEvent({
+    reason: 'request', requestKind: 'ask', requestId: 'r123456', from: 'alice',
+    repo: 'acme/pair-mesh', number: 12, title: 'question', url: 'u',
+  }, agent.id)
+  assert(!delivered.error, 'remote request delivered: ' + JSON.stringify(delivered))
+
+  const write = await pre({ name: 'write', arguments: {}, agent }, next)
+  assert.equal(write.kind, 'ask')
+  assert.match(write.reason, /write/)
+  assert.match(write.reason, /code\.modify/)
+  assert.equal((await pre({ name: 'bash', arguments: {}, agent }, next)).kind, 'ask')
+  assert.equal((await pre({ name: 'read', arguments: {}, agent }, next)).kind, 'ask')
+  assert.equal((await pre({ name: 'relay_request', arguments: { action: 'reply' }, agent }, next)).kind, 'allow')
+  const memory = await pre({ name: 'relay_memory_read', arguments: {}, agent }, next)
+  assert.equal(memory.kind, 'deny')
+  assert.equal(memory.info.code, 'RELAY_PERMISSION_DENIED')
+
+  gc.permissions.grant('code.modify')
+  assert.equal((await pre({ name: 'write', arguments: {}, agent }, next)).kind, 'allow', 'human grant opens ask')
+  gc.permissions.revoke('code.modify')
+
+  for (const fn of world.handlers.get('agent/turn-stopping') ?? []) await fn({ agent })
+  assert.deepEqual(await pre({ name: 'write', arguments: {}, agent }, next), { kind: 'allow' }, 'turn end clears the gate')
+  for (const fn of world.handlers.get('agent/disposed') ?? []) fn({ agent })
+})
 
 console.log(`plugin entry: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

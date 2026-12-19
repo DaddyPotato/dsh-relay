@@ -12,7 +12,7 @@ import {
 import {
   newRequestId, normalizeRequestMeta, buildRequestBody, parseRequestBody, visibleBody, splitRequests, RequestBook, describeRequest,
 } from '../lib/requests.js'
-import { Permissions, DEFAULT_POLICIES, canAutoAnswer, behaviourForRequest } from '../lib/permissions.js'
+import { Permissions, DEFAULT_POLICIES, canAutoAnswer, behaviourForRequest, behaviourForTool } from '../lib/permissions.js'
 import { buildWorkDigest } from '../lib/digest.js'
 import { diffTasks, DependencyWatcher } from '../lib/watch-collab.js'
 
@@ -213,6 +213,28 @@ await t('permissions: defaults — read-only answer is allowed without asking; l
   assert.equal(canAutoAnswer(p, 'delegate'), false, 'accepting work needs a human')
   assert.equal(behaviourForRequest('handoff'), 'task.accept')
   assert.equal(behaviourForRequest('notify'), 'read.task')
+})
+
+await t('permissions: tools are classified conservatively for the remote-turn hard gate', () => {
+  assert.equal(behaviourForTool('write'), 'code.modify')
+  assert.equal(behaviourForTool('edit'), 'code.modify')
+  assert.equal(behaviourForTool('apply_patch'), 'code.modify')
+  assert.equal(behaviourForTool('bash'), 'code.modify')
+  assert.equal(behaviourForTool('mystery_tool'), 'code.modify')
+  assert.equal(behaviourForTool('read'), 'read.local')
+  assert.equal(behaviourForTool('grep'), 'read.local')
+  assert.equal(behaviourForTool('relay_memory_read'), 'read.private')
+  assert.equal(behaviourForTool('relay_memory_search'), 'read.private')
+  assert.equal(behaviourForTool('relay_summary'), 'read.private')
+  assert.equal(behaviourForTool('relay_request', { action: 'reply' }), 'read.public')
+  assert.equal(behaviourForTool('relay_request', { action: 'ask' }), 'code.publish')
+  assert.equal(behaviourForTool('relay_task', { action: 'list' }), 'read.task')
+  assert.equal(behaviourForTool('relay_task', { action: 'create' }), 'code.publish')
+  assert.equal(behaviourForTool('relay_conventions', { action: 'read' }), 'read.public')
+  assert.equal(behaviourForTool('relay_conventions', { action: 'propose' }), 'code.publish')
+  assert.equal(behaviourForTool('web_search'), 'read.public')
+  assert.equal(behaviourForTool('ask_user_question'), 'read.public')
+  assert.equal(behaviourForTool('subagent'), 'code.modify')
 })
 
 await t('permissions: a human grant raises ask→allow (with TTL), a deny can never be granted, revoke restores', () => {
