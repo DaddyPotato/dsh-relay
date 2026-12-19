@@ -13,7 +13,8 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
 - **Near-real-time** — while the panel has a thread open, the Host's shared
   WatchHub polls just that thread (default 4 s) and pushes an SSE `thread` event
   when it changes; the panel refetches immediately. Sending is instant; the
-  thread list and notifications still poll (15 s) as a fallback.
+  thread list polls every 5 s and notifications every 15 s as a fallback;
+  a newly created issue is inserted into the list immediately.
 - **Wakeups** — the Host polls GitHub notifications; mentions, review requests
   and assignments are parked in an inbox (default) and a human admits one into
   a Session with `/gh-accept <n>` (or the panel's "让我的 Agent 看这条").
