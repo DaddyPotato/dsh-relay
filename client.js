@@ -1382,6 +1382,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-inbox-section { display: flex; flex-direction: column; gap: 8px; }
 .rl-inbox-list { display: flex; flex-direction: column; gap: 6px; }
 .rl-inbox-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); }
+/* "放行" is the row's one action: accent pill, pinned right, sized explicitly
+   so it does not inherit .rl-btn-primary's large padding. */
+.rl-inbox-accept { flex: 0 0 auto; min-height: 26px; padding: 3px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.rl-inbox-accept:disabled { opacity: 0.6; cursor: default; }
 .rl-inbox-kind { flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); }
 .rl-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; appearance: none; border: 0; background: transparent; padding: 0; text-align: left; color: inherit; font: inherit; border-radius: 6px; }
 .rl-inbox-main-button { cursor: pointer; }
@@ -2905,9 +2909,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           h('span', { className: 'rl-provider-name' }, label),
           on
             ? h('span', { className: 'rl-provider-state' }, '已连接 ', h('b', null, providerName(id)))
-            : (status && !anyConnected)
-              ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => { setTab(id); setEditingToken(true) } }, '连接')
-              : h('span', { className: 'rl-provider-state rl-muted' }, '未连接'),
+            : h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => { setTab(id); setEditingToken(true) } }, '连接'),
           on && editingToken && tab === id
             ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => setEditingToken(false) }, '收起')
             : null,
@@ -2930,7 +2932,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             : 'GitHub → Settings → Developer settings → Personal access tokens；本机已 gh auth login 的话无需填。'),
       )
 
-      const showTokenForm = !anyConnected || (editingToken && (tab === 'github' ? !connectedGithub : !connectedGitee))
+      const showTokenForm = !anyConnected || (editingToken && !(tab === 'github' ? connectedGithub : connectedGitee))
       const showPicker = anyConnected || (status && status.connected)
 
       const RepoRow = (r) => h('button', {
@@ -3130,12 +3132,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const go = (v) => { if (v !== view) track('view.' + v); setMoreOpen(false); setView(v) }
       const inMore = RELAY_MORE_VIEWS.includes(view)
       return h('div', { className: 'rl-shell' },
-        h('nav', { className: 'rl-shell-nav', role: 'tablist', 'aria-label': '接力视图' },
-          RELAY_VIEW_ORDER.map((key) => h('button', {
-            key, type: 'button', role: 'tab', 'aria-selected': view === key ? 'true' : 'false',
-            className: 'rl-shell-tab' + (view === key ? ' is-active' : ''),
-            onClick: () => go(key),
-          }, RELAY_VIEWS[key].label, key === 'inbox' ? h(InboxBadge) : null)),
+        h('nav', { className: 'rl-shell-nav', role: 'toolbar', 'aria-label': '接力导航' },
+          view !== 'chat' ? h('button', {
+            type: 'button', className: 'rl-shell-tab rl-shell-back', onClick: () => go('chat'),
+          }, '← 聊天') : null,
           h('span', { className: 'rl-grow' }),
           h('div', { className: 'rl-menu-wrap rl-shell-more', ref: moreRef },
             h('button', {
