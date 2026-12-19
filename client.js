@@ -291,6 +291,29 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo, selected])
 
+      // Near-real-time: while a thread is open, subscribe to the Host's SSE
+      // stream. WatchHub polls that thread (default 4s) and emits `thread`
+      // when it changes; refetch at once. The 7s effect above stays as fallback.
+      useEffect(() => {
+        if (!repo || selected == null || typeof EventSource === 'undefined') return undefined
+        let es
+        try {
+          es = new EventSource('/api/github-chat/events?repo=' + encodeURIComponent(repo) + '&number=' + selected)
+        } catch {
+          return undefined
+        }
+        const onThread = () => {
+          api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected)
+            .then((d) => setDetail(d))
+            .catch(() => {})
+          api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
+            .then((d) => setThreads(d.threads || []))
+            .catch(() => {})
+        }
+        es.addEventListener('thread', onThread)
+        return () => { try { es.close() } catch { /* ignore */ } }
+      }, [repo, selected])
+
       const selectThread = useCallback((num) => {
         setSelected(num)
         setDraft('')
