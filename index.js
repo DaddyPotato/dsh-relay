@@ -28,6 +28,7 @@ import { SessionRegistry } from './lib/sessions.js'
 import { Inbox, formatEntry } from './lib/inbox.js'
 import { createApiHandler } from './lib/http-api.js'
 import { detectGitHubRepo } from './lib/project.js'
+import { WatchHub } from './lib/watch-hub.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -39,6 +40,8 @@ export const Config = Schema.object({
   repos: Schema.array(Schema.string()).default([]),
   /** How often the Host polls GitHub notifications, in seconds. */
   pollSeconds: Schema.number().default(15),
+  /** How often the Host polls the thread the panel is looking at (SSE push), in seconds. */
+  watchSeconds: Schema.number().default(4),
   /**
    * What happens to a new mention/review request/assignment. `inbox` (default)
    * parks it until a human runs /gh-accept; `steer` delivers straight into the
@@ -352,6 +355,16 @@ export function apply(ctx, config) {
     return { sessionId, cwd, repo: await detectGitHubRepo(cwd) }
   }
 
+  const watchHub = new WatchHub({
+    getService: () => {
+      if (!state.service) throw new Error(state.error ?? 'GitHub chat is still starting')
+      return state.service
+    },
+    logger: ctx.logger,
+    intervalMs: Number(config.watchSeconds) * 1000,
+  })
+  ctx.effect(() => () => watchHub.dispose())
+
   if (config.httpApi !== false) {
     const handler = createApiHandler({
       getService: () => {
@@ -362,6 +375,7 @@ export function apply(ctx, config) {
       inbox,
       deliverEvent,
       getProject: resolveProject,
+      watchHub,
     })
     ctx.inject(['webServer'], (scope) => {
       scope.effect(() => scope.webServer.register({

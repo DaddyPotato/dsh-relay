@@ -58,6 +58,7 @@
   config:
     repos: []              # 默认/常用仓库（owner/name）；打开会话时会优先跟随该会话项目的 git remote
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
+    watchSeconds: 4        # 当前打开的线程的轮询间隔（SSE 推送）；0 用默认值
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
     apiBase: https://api.github.com
     token: ''              # 留空：使用 gh auth token 的登录
@@ -76,11 +77,17 @@
 - `POST /api/github-chat/issue` `{repo, title, body}` → 新建 issue，返回 `{repo, issue}`
 - `GET /api/github-chat/inbox`
 - `POST /api/github-chat/wake` `{repo, number}`
+- `GET /api/github-chat/events?repo=…&number=12` → `text/event-stream`：当前线程变了就推一条 `event: thread`
 
 ## 边界与已知限制
 
-- **不加急**：发送是即时的；接收靠轮询（面板线程 7 秒、列表 15 秒；通知
-  默认 15 秒），实际延迟大约 10–30 秒。要做实时得接 webhook，v1 不做。
+- **实时性**：发送是即时的。接收分两层：
+  - 面板当前打开的线程：Host 的 `WatchHub` 每 `watchSeconds`（默认 4 秒）轮询一次，
+    变了就通过 SSE 推 `event: thread`，面板立刻重拉——实际延迟 ≈ GitHub 接口耗时 + ≤4 秒。
+    同一线程多个订阅者共享一个轮询器。
+  - 线程列表 15 秒、通知轮询 15 秒（`pollSeconds`）作为兜底。
+  - 注意这是「准实时」：轮询仍会消耗 GitHub API 配额（每次看线程约 2 个请求 / 4 秒）。
+    真正的秒级推送要接 GitHub webhook（需要公网 HTTPS 入口 + 验签），尚未实现。
 - 只做议题和 PR 的**对话评论**；PR 的 diff / 正式评审 / 检查结果不在这里
   （DSH 自带的「变更请求与工作树」插件覆盖那部分）。
 - 评论是纯文本展示（`white-space: pre-wrap`），不渲染 Markdown。

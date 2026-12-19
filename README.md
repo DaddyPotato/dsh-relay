@@ -10,6 +10,10 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
 - **Project association** — opening the tab in a Session asks the Host for that
   Session's working directory, resolves its GitHub git remote (origin first), and
   preselects that repo. `repos` is just the default list, not an allow-list.
+- **Near-real-time** — while the panel has a thread open, the Host's shared
+  WatchHub polls just that thread (default 4 s) and pushes an SSE `thread` event
+  when it changes; the panel refetches immediately. Sending is instant; the
+  thread list and notifications still poll (15 s) as a fallback.
 - **Wakeups** — the Host polls GitHub notifications; mentions, review requests
   and assignments are parked in an inbox (default) and a human admits one into
   a Session with `/gh-accept <n>` (or the panel's "让我的 Agent 看这条").
@@ -36,6 +40,7 @@ lib/watcher.js      notification polling + dedupe -> events
 lib/chat-service.js single business implementation (panel + tools)
 lib/http-api.js     JSON API handler registered on ctx.webServer
 lib/project.js      Session cwd -> git remote -> GitHub owner/name
+lib/watch-hub.js    shared per-thread poller feeding the SSE stream
 lib/inbox.js        parked notifications awaiting human approval
 lib/sessions.js     which DSH Sessions are addressable + delivery
 test/               Node test suite with a mock GitHub API server

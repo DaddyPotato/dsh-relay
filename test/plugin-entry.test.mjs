@@ -35,7 +35,7 @@ const commentsFor12 = [{
 }]
 
 async function startMockGitHub() {
-  const state = { posts: [], issues: [], notifications: [{
+  const state = { posts: [], issues: [], comments: [...commentsFor12], notifications: [{
     id: 'n-1', reason: 'mention', updated_at: '2026-12-19T10:00:00Z',
     subject: { title: '后端通讯协议', url: 'https://api.github.com/repos/acme/pair-mesh/issues/12', type: 'Issue' },
     repository: { full_name: 'acme/pair-mesh' },
@@ -51,7 +51,7 @@ async function startMockGitHub() {
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12') return send(200, threadIssue)
-    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, commentsFor12)
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, state.comments)
     if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues') {
       let raw = ''
       req.on('data', (c) => { raw += c })
@@ -131,12 +131,13 @@ await t('module metadata + Config defaults', () => {
   assert.equal(c.apiBase, 'https://api.github.com')
   assert.equal(c.token, '')
   assert.equal(c.httpApi, true)
+  assert.equal(c.watchSeconds, 4)
 })
 
 const mock = await startMockGitHub()
 const world = makeCtx()
 apply(world.ctx, {
-  repos: ['acme/pair-mesh'], pollSeconds: 3600, inbound: 'inbox',
+  repos: ['acme/pair-mesh'], pollSeconds: 3600, watchSeconds: 0.05, inbound: 'inbox',
   apiBase: mock.url, token: 'test-token', httpApi: true,
 })
 const gc = world.ctx.githubChat
@@ -322,6 +323,45 @@ await t('second poll emits nothing (dedupe by notification id + updated_at)', as
   const r = await gc.state.watcher.pollOnce()
   assert.equal(r.emitted, 0)
   assert.equal(gc.inbox.size, 0)
+})
+
+await t('GET /events (SSE) pushes a thread event when the open thread changes', async () => {
+  const controller = new AbortController()
+  const res = await fetch(apiBase + '/events?repo=acme%2Fpair-mesh&number=12', { signal: controller.signal })
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/)
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  // Aborting the fetch rejects a pending read; mark it handled so the test
+  // process does not treat the deliberate abort as an unhandled rejection.
+  const nextRead = () => { const p = reader.read(); p.catch(() => {}); return p }
+  let pending = nextRead()
+  const nextChunk = async (ms) => {
+    const r = await Promise.race([pending, sleep(ms).then(() => 'timeout')])
+    if (r === 'timeout' || r.done) return false
+    buf += decoder.decode(r.value, { stream: true })
+    pending = nextRead()
+    return true
+  }
+  assert.equal(await nextChunk(2000), true)   // ': connected'
+  await sleep(250)                             // let WatchHub record the baseline snapshot
+
+  mock.state.comments.push({
+    id: 502, user: { login: 'tester' }, body: 'realtime!',
+    created_at: '2026-12-19T12:01:00Z', html_url: 'https://github.com/acme/pair-mesh/issues/12#issuecomment-502',
+  })
+  const deadline = Date.now() + 3000
+  while (!buf.includes('event: thread') && Date.now() < deadline) {
+    if (!(await nextChunk(1000))) break
+  }
+  assert.match(buf, /event: thread/)
+  assert.match(buf, /acme\/pair-mesh/)
+
+  try { await reader.cancel() } catch { /* already closed */ }
+  controller.abort()
+  await sleep(20)
 })
 
 await t('cleanup: close servers and dispose effects', async () => {
