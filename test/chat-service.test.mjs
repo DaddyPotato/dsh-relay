@@ -20,6 +20,11 @@ function makeStub() {
     async listComments(repo, n) { calls.push(['listComments', repo, n]); return [{ id: 1, author: 'a', body: 'hi', createdAt: 'c', url: 'u' }] },
     async postComment(repo, n, body) { calls.push(['postComment', repo, n, body]); return { id: 9, author: 'me', body, createdAt: 'c', url: 'u' } },
     async createIssue(repo, title, body) { calls.push(['createIssue', repo, title, body]); return { ...thread, number: 13, title, body, url: 'u13' } },
+    async repoBranches(repo) { calls.push(['repoBranches', repo]); return { defaultBranch: 'main', branches: [
+      { name: 'main', sha: 'a', message: 'm', author: 'x', date: 'd', url: 'u1', isDefault: true },
+      { name: 'feat', sha: 'b', message: 'm2', author: 'y', date: 'd2', url: 'u2', isDefault: false },
+    ] } },
+    async listOpenPulls(repo) { calls.push(['listOpenPulls', repo]); return [{ number: 5, title: 'feat PR', head: 'feat', url: 'pu5' }] },
   }
   return { github, calls }
 }
@@ -90,6 +95,19 @@ await t('createIssue validates the title and returns a thread summary', async ()
   assert.equal(r.issue.number, 13)
   assert.equal(r.issue.title, '新 issue')
   assert.deepEqual(calls[calls.length - 1], ['createIssue', 'acme/pair-mesh', '  新 issue  '.trim(), '正文'])
+})
+
+await t('listBranches merges open PRs by head branch and marks the default', async () => {
+  const { github } = makeStub()
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  const r = await svc.listBranches({})
+  assert.equal(r.repo, 'acme/pair-mesh')
+  assert.equal(r.defaultBranch, 'main')
+  assert.equal(r.branches.length, 2)
+  assert.equal(r.branches[0].isDefault, true)
+  assert.equal(r.branches[0].pr, null)
+  assert.equal(r.branches[1].pr.number, 5)
+  assert.equal(r.branches[1].pr.url, 'pu5')
 })
 
 await t('viewer passes through', async () => {

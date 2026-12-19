@@ -7,6 +7,9 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
   stream, composer. It sits BESIDE the conversation so the DSH chat composer stays
   visible. Sending posts a real GitHub comment as the user signed in to `gh`;
   the "＋ 新建 Issue" button files a new issue from the panel.
+- **Branches tab** — a read-only `GitHub 分支` tab: branches newest-commit first
+  with last commit message/author/time, default flag, short SHA, and the open PR
+  for that head branch (GraphQL). No checkout, no ahead/behind yet.
 - **Project association** — opening the tab in a Session asks the Host for that
   Session's working directory, resolves its GitHub git remote (origin first), and
   preselects that repo. `repos` is just the default list, not an allow-list.

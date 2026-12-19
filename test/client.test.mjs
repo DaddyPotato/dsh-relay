@@ -121,10 +121,32 @@ await t('ChatPanel initial render produces a loading element (hooks discipline)'
   assert.match(text, /正在连接 GitHub/)
 })
 
+await t('registers the read-only branches tab type, guide entry and body', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  const def = c.defs.find((d) => d.id === '@local/dsh-github-chat/branches')
+  assert.ok(def)
+  assert.equal(def.kind, 'github-branches')
+  assert.equal(def.title(), 'GitHub 分支')
+  assert.ok(Array.isArray(def.guide) && def.guide.length === 1)
+  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat/branches')
+  assert.ok(body)
+  assert.equal(typeof body.component, 'function')
+})
+
+await t('the chat tab body is injected with an openBranches action', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  const chatBody = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat')
+  assert.equal(typeof chatBody.opts.inject, 'function')
+  chatBody.opts.inject().openBranches()
+  assert.deepEqual(c.opened, ['github-branches'])
+})
+
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.equal(c.effects.length, 3)
+  assert.equal(c.effects.length, 5)
   for (const d of c.effects) if (typeof d === 'function') d()
 })
 

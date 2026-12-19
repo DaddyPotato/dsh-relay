@@ -382,6 +382,7 @@ window.__ModuleLoader__.load({
           h(ChatIcon, { size: 20 }),
           h('h2', { style: S.title }, 'GitHub 聊天'),
           h('span', { style: S.spacer }),
+          h('button', { type: 'button', style: S.btn, title: '查看仓库分支（只读）', onClick: () => { if (props && typeof props.openBranches === 'function') props.openBranches() } }, '分支'),
           connected && status.viewer ? h('span', { style: S.subtle }, '以 @' + status.viewer.login + ' 身份发言') : null,
         ),
         !connected ? h('div', { style: S.notice },
@@ -415,8 +416,88 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Read-only branch list for the current project's repository. */
+    function BranchesPanel(props) {
+      const [repo, setRepo] = useState('')
+      const [ready, setReady] = useState(false)
+      const [error, setError] = useState('')
+      const [data, setData] = useState(null)
+
+      useEffect(() => {
+        let cancelled = false
+        ;(async () => {
+          try {
+            const me = await api('/me')
+            if (!me.connected) throw new Error(me.error || '未连接 GitHub')
+            let r = (me.repos && me.repos[0]) || ''
+            const sid = props && props.sessionId
+            if (sid) {
+              try {
+                const p = await api('/project?sessionId=' + encodeURIComponent(sid))
+                if (p && p.repo) r = p.repo
+              } catch { /* keep the configured default */ }
+            }
+            if (cancelled) return
+            if (!r) { setError('没有可用的仓库：先用 GitHub 聊天面板选一个仓库'); setReady(true); return }
+            setRepo(r); setReady(true)
+          } catch (e) {
+            if (!cancelled) { setError(String((e && e.message) || e)); setReady(true) }
+          }
+        })()
+        return () => { cancelled = true }
+      }, [props && props.sessionId])
+
+      useEffect(() => {
+        if (!repo) return undefined
+        let cancelled = false
+        const load = async () => {
+          try {
+            const d = await api('/branches?repo=' + encodeURIComponent(repo))
+            if (!cancelled) { setData(d); setError('') }
+          } catch (e) {
+            if (!cancelled) setError(String((e && e.message) || e))
+          }
+        }
+        load()
+        const timer = setInterval(load, 30000)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [repo])
+
+      if (!ready) return h('div', { style: { ...S.root, padding: 16 } }, '加载分支…')
+      if (error && !data) return h('div', { style: { ...S.root, padding: 16, color: C.error } }, '无法读取分支：' + error)
+
+      return h('div', { style: S.root },
+        h('div', { style: S.header },
+          h(ChatIcon, { size: 18 }),
+          h('h2', { style: S.title }, 'GitHub 分支'),
+          h('span', { style: S.spacer }),
+          h('span', { style: S.subtle }, repo),
+        ),
+        error ? h('div', { style: S.notice }, error) : null,
+        !data
+          ? h('div', { style: S.empty }, '正在加载分支…')
+          : h('div', { style: { flex: 1, overflowY: 'auto', minHeight: 0, padding: '4px 0' } },
+              data.branches.length === 0
+                ? h('div', { style: S.empty }, '这个仓库没有分支。')
+                : data.branches.map((b) => h('div', { key: b.name, style: { padding: '8px 16px', borderBottom: '1px solid ' + C.border } },
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                      h('span', { style: { fontWeight: 600 } }, b.name),
+                      b.isDefault ? h('span', { style: { ...S.subtle, border: '1px solid ' + C.border2, borderRadius: 4, padding: '0 4px' } }, '默认') : null,
+                      b.pr ? h('span', { style: { ...S.subtle } }, 'PR #' + b.pr.number + ' · ' + b.pr.title) : null,
+                      h('span', { style: S.spacer }),
+                      h('a', { href: b.url, target: '_blank', rel: 'noreferrer', style: { ...S.subtle, color: C.brand } }, '在 GitHub 打开'),
+                    ),
+                    h('div', { style: { marginTop: 2 } }, b.message || '（无提交信息）'),
+                    h('div', { style: S.subtle }, (b.author ? '@' + b.author + ' · ' : '') + (b.date ? when(b.date) : '') + (b.sha ? ' · ' + b.sha.slice(0, 7) : '')),
+                  ))
+            ),
+      )
+    }
+
     const TAB_ID = '@local/dsh-github-chat'
     const TAB_KIND = 'github-chat'
+    const BRANCH_ID = '@local/dsh-github-chat/branches'
+    const BRANCH_KIND = 'github-branches'
 
     /** Compact button shown in the Session title row; opens the right-sidebar tab. */
     function HeaderOpenButton(props) {
@@ -454,7 +535,23 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
           key: TAB_ID,
+          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND) }),
         }, ChatPanel)))
+        ctx.effect(() => ctx.sidebarRightTabs.register({
+          id: BRANCH_ID,
+          kind: BRANCH_KIND,
+          title: () => 'GitHub 分支',
+          guide: [{
+            id: BRANCH_KIND,
+            order: 51,
+            title: () => 'GitHub 分支',
+            description: () => '只读查看仓库分支、最近提交和对应的 PR',
+          }],
+        }))
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: BRANCH_ID,
+        }, BranchesPanel)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'github-chat-open',

@@ -140,6 +140,47 @@ await t('createIssue POSTs title and body to the issues endpoint', async () => {
   assert.deepEqual(JSON.parse(calls[0].init.body), { title: 'New issue', body: 'hello body' })
 })
 
+await t('repoBranches parses GraphQL branch heads, last commits and the default flag', async () => {
+  const { client, calls } = makeClient(() => json({
+    data: { repository: {
+      defaultBranchRef: { name: 'main' },
+      refs: { nodes: [
+        { name: 'main', target: { oid: 'aaa', messageHeadline: 'init', committedDate: '2026-12-18T00:00:00Z', author: { name: 'X', user: { login: 'xiaoli' } } } },
+        { name: 'feat/x', target: { oid: 'bbb', messageHeadline: 'feat', committedDate: '2026-12-19T00:00:00Z', author: { name: 'Y', user: null } } },
+      ] },
+    } },
+  }))
+  const r = await client.repoBranches('acme/pair-mesh')
+  assert.equal(r.defaultBranch, 'main')
+  assert.equal(r.branches.length, 2)
+  // sorted newest commit first, regardless of the connection's node order
+  assert.equal(r.branches[0].name, 'feat/x')
+  assert.equal(r.branches[0].author, 'Y')
+  assert.equal(r.branches[0].isDefault, false)
+  assert.equal(r.branches[0].url, 'https://github.com/acme/pair-mesh/tree/feat%2Fx')
+  const main = r.branches.find((b) => b.name === 'main')
+  assert.equal(main.isDefault, true)
+  assert.equal(main.sha, 'aaa')
+  assert.equal(main.author, 'xiaoli')
+  assert.equal(calls[0].url, 'https://api.example/graphql')
+  assert.equal(calls[0].init.method, 'POST')
+  assert.ok(JSON.parse(calls[0].init.body).query.includes('refs'))
+})
+
+await t('repoBranches surfaces GraphQL errors', async () => {
+  const { client } = makeClient(() => json({ errors: [{ message: 'Could not resolve to a Repository' }] }))
+  await assert.rejects(() => client.repoBranches('acme/missing'), /GraphQL: Could not resolve/)
+})
+
+await t('listOpenPulls returns number, title, head branch and url', async () => {
+  const { client, calls } = makeClient(() => json([
+    { number: 5, title: 'feature PR', html_url: 'https://github.com/acme/pair-mesh/pull/5', head: { ref: 'feat/x' } },
+  ]))
+  const list = await client.listOpenPulls('acme/pair-mesh')
+  assert.deepEqual(list, [{ number: 5, title: 'feature PR', head: 'feat/x', url: 'https://github.com/acme/pair-mesh/pull/5' }])
+  assert.match(calls[0].url, /\/repos\/acme\/pair-mesh\/pulls\?state=open&per_page=50/)
+})
+
 await t('non-OK responses throw GitHubError with status and message', async () => {
   const { client } = makeClient(() => json({ message: 'Not Found' }, { status: 404 }))
   await assert.rejects(() => client.getThread('acme/pair-mesh', 999), (e) => {
