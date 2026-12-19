@@ -153,4 +153,32 @@ await t('non-OK responses throw with status and Gitee message', async () => {
   await assert.rejects(() => client.getThread('o/r', 'I9ABCD'), /Gitee 404: Not Found/)
 })
 
+await t('ensureLabel checks then creates the Gitee label via form-urlencoded POST', async () => {
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    const u = new URL(url)
+    calls.push({ method: init.method, path: u.pathname.replace(/^\/api\/v5/, ''), body: init.body })
+    if (init.method === 'GET') return json({ message: 'Not Found' }, 404)
+    return json({ name: 'channel', color: '#1d76db' })
+  }
+  const c = new GiteeClient({ token: 't', apiBase: 'https://gitee.example/api/v5', fetchImpl })
+  await c.ensureLabel('o/r', 'channel')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].method, 'GET')
+  assert.equal(calls[0].path, '/repos/o/r/labels/channel')
+  assert.equal(calls[1].method, 'POST')
+  assert.equal(calls[1].path, '/repos/o/r/labels')
+  const f = new URLSearchParams(calls[1].body)
+  assert.equal(f.get('name'), 'channel')
+  assert.ok(f.get('color'))
+})
+
+await t('ensureLabel returns early when the Gitee label exists', async () => {
+  let n = 0
+  const fetchImpl = async () => { n++; return json({ name: 'channel' }) }
+  const c = new GiteeClient({ token: 't', apiBase: 'https://gitee.example/api/v5', fetchImpl })
+  await c.ensureLabel('o/r', 'channel')
+  assert.equal(n, 1)
+})
+
 console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

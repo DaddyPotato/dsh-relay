@@ -237,4 +237,25 @@ await t('non-OK responses throw GitHubError with status and message', async () =
   })
 })
 
+await t('ensureLabel GETs the label and POSTs it when missing', async () => {
+  const { client, calls } = makeClient((url, init) => {
+    if (init.method === 'GET') return json({ message: 'Not Found' }, { status: 404 })
+    return json({ name: 'channel', color: '1d76db' })
+  })
+  await client.ensureLabel('acme/chat', 'channel')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].init.method, 'GET')
+  assert.match(calls[0].url, /\/repos\/acme\/chat\/labels\/channel$/)
+  assert.equal(calls[1].init.method, 'POST')
+  assert.match(calls[1].url, /\/repos\/acme\/chat\/labels$/)
+  assert.deepEqual(JSON.parse(calls[1].init.body), { name: 'channel', color: '1d76db' })
+})
+
+await t('ensureLabel returns early when the label already exists', async () => {
+  const { client, calls } = makeClient(() => json({ name: 'channel' }))
+  await client.ensureLabel('acme/chat', 'channel')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].init.method, 'GET')
+})
+
 console.log(`github client: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

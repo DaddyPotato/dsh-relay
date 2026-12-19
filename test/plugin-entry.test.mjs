@@ -73,6 +73,7 @@ async function startMockGitHub() {
       { id: 701, user: { login: 'xiaoli' }, body: 'hi', created_at: '2026-12-19T10:00:00Z', html_url: 'u1' },
     ])
     if (req.method === 'GET' && p === '/search/issues') return send(200, { total_count: 1, items: [channelIssue] })
+    if (req.method === 'GET' && p === '/repos/acme/chat/labels/channel') return send(200, { name: 'channel', color: '1d76db' })
     if (req.method === 'GET' && p === '/repos/acme/chat/collaborators') return send(200, [
       { login: 'tester', avatar_url: '', role_name: 'admin', html_url: 'u-tester' },
       { login: 'xiaoli', avatar_url: '', role_name: 'write', html_url: 'u-xiaoli' },
