@@ -10,18 +10,21 @@ globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
 globalThis.document = { createElement: () => ({ setAttribute() {}, remove() {}, style: {} }), head: { appendChild() {} }, addEventListener() {}, removeEventListener() {} }
 new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
 
-let idx = 0
-// ThreadView's 1st useState is `reactions` (its 7th is collapsedThreads); in
-// the browser it is filled by a
-// fetch in useEffect, which this harness stubs out. Seed it so the pill
-// branch renders: one heart on comment 1.
+// In the browser `reactions` is filled by a fetch in useEffect, which this
+// harness stubs out. Seed the FIRST useState whose initial value is `{}` —
+// `reactions` is declared before `collapsedThreads`, so that is always it,
+// regardless of how many other hooks get added above it.
 const REACTIONS_SEED = { 1: [{ content: 'heart', count: 1 }] }
+let seededEmptyObject = false
 const React = {
   createElement: (type, props, ...children) => (typeof type === 'function' ? type({ ...(props || {}), children }) : { type, props: props || {}, children }),
   useState: (init) => {
     const v = typeof init === 'function' ? init() : init
-    idx++
-    return [idx === 1 && v && typeof v === 'object' ? REACTIONS_SEED : v, () => {}]
+    if (!seededEmptyObject && v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0) {
+      seededEmptyObject = true
+      return [REACTIONS_SEED, () => {}]
+    }
+    return [v, () => {}]
   },
   useEffect: () => {},
   useCallback: (fn) => fn,
@@ -70,7 +73,16 @@ const json = JSON.stringify(tree)
 assert.ok(json.includes('"className":"ghc-msg-time"'), 'author row carries a <time>')
 assert.ok(json.includes('刚刚') || json.includes('分钟前'), 'relative time is rendered')
 assert.ok(json.includes('"role":"toolbar"'), 'action bar is a toolbar')
-assert.ok(json.includes('ghc-msg-actions-sep'), 'emoji and text actions are separated')
+// Hover bar is ONE level: add-reaction icon, reply, separator, "more". No
+// inline emoji list, no long tail of text actions in the bar itself.
+assert.ok(json.includes('ghc-msg-act-icon'), 'bar has icon-only actions')
+assert.ok(json.includes('ghc-msg-act-reply'), 'reply is the one text action kept on the bar')
+assert.ok(json.includes('ghc-msg-actions-sep'), 'reply is separated from "more"')
+assert.ok(!json.includes('ghc-react-btn'), 'no inline quick-emoji buttons remain in the bar')
+const bar = (json.match(/className":"ghc-msg-actions"[\s\S]*?className":"ghc-reactions/) || [''])[0]
+assert.ok(!bar.includes('引用') && !bar.includes('复制链接') && !bar.includes('编辑') && !bar.includes('删除'), 'long-tail actions are not in the bar')
+assert.ok(json.includes('"aria-haspopup":"menu"'), '"more" announces its menu')
+assert.ok(!json.includes('ghc-msg-menu'), 'more-menu stays closed until clicked')
 assert.ok(!json.includes('HEART'), 'reaction label is not the content name')
 assert.ok(json.includes('ghc-reaction-emoji') && json.includes('ghc-reaction-count'), 'pill = emoji + count')
 assert.ok(json.includes('ghc-sr'), 'pill has a screen-reader label')
@@ -107,9 +119,9 @@ assert.deepEqual(flat2.map((m) => m.body), ['root', 'followup'], 'reply is neste
 assert.equal(flat2[1].cls, 'ghc-msg is-grouped', 'interleaved reply does not break grouping against the previous root')
 
 // ---- the four Slack-borrowed additions --------------------------------------
-// Day pills: one before the first root of each calendar day (all-today → one).
-assert.equal((json.match(/className":"ghc-day"/g) || []).length, 1, 'one day pill for a same-day fixture')
-assert.ok(json.includes('"role":"separator"') && json.includes('ghc-day-pill'), 'day pill is a labelled separator')
+// Day pills: no pill before the very first root (single-day fixture → none).
+assert.equal((json.match(/className":"ghc-day"/g) || []).length, 0, 'no day pill for a single-day fixture')
+assert.ok(!json.includes('ghc-day-pill'), 'no day pill on the first day / single-day fixture')
 // Thread link: svg icon, count label, last replier's avatar + relative time, caret.
 assert.ok(json.includes('ghc-thread-icon') && json.includes('ghc-thread-label') && json.includes('ghc-thread-avatar') && json.includes('ghc-thread-when'), 'thread link carries icon, label, last-replier avatar and time')
 assert.ok(!/[▸▾] "\s*,\s*"children"\s*:\s*"\d+ 条回复/.test(json), 'reply count is no longer a text-arrow string')
