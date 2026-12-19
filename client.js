@@ -151,6 +151,18 @@ window.__ModuleLoader__.load({
       error: 'var(--dsw-alias-state-error-primary)',
     }
 
+    // Deterministic pastel avatar per author (name -> colour pair).
+    const AVATAR_TONES = [
+      ['#e0edff', '#1d4ed8'], ['#ede9fe', '#6d28d9'], ['#fce7f3', '#be185d'],
+      ['#d1fae5', '#047857'], ['#fef3c7', '#b45309'], ['#ffe4e6', '#be123c'],
+      ['#e0f2fe', '#0369a1'], ['#ecfccb', '#4d7c0f'],
+    ]
+    function avatarTone(name) {
+      let h = 0
+      for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+      return AVATAR_TONES[h % AVATAR_TONES.length]
+    }
+
     function ChatIcon({ size }) {
       const s = size || 18
       return h('svg', {
@@ -190,6 +202,10 @@ window.__ModuleLoader__.load({
   --ghc-hover: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
   --ghc-active: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
   --ghc-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  /* Soft Wave aliases */
+  --ghc-bg: var(--ghc-paper);
+  --ghc-surface: var(--ghc-panel);
+  --ghc-surface-2: var(--ghc-wash);
   container-type: inline-size; container-name: ghc;
   display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; box-sizing: border-box;
   background: var(--ghc-paper); color: var(--ghc-ink);
@@ -356,6 +372,113 @@ window.__ModuleLoader__.load({
 .ghc-back:hover { text-decoration: underline; }
 .ghc-back:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
 
+/* =====================================================================
+   Soft Wave — replaces the Dispatch Ledger look
+   ===================================================================== */
+.ghc-root {
+  /* The host brand token is monochrome here; Soft Wave brings its own vivid accent. */
+  --ghc-accent: #3f66f0;
+  --ghc-accent-hover: #2f50d8;
+  --ghc-tint: color-mix(in srgb, var(--ghc-accent) 13%, var(--ghc-bg));
+  --ghc-tint-strong: color-mix(in srgb, var(--ghc-accent) 22%, var(--ghc-bg));
+  font-size: 13.5px; line-height: 1.5;
+}
+.ghc-meta { font-family: inherit; font-size: 11.5px; }
+.ghc-header { padding: 12px 16px; border-bottom: 0; gap: 8px; }
+.ghc-header > svg { width: 26px; height: 26px; padding: 4px; border-radius: 9px; background: var(--ghc-tint); color: var(--ghc-accent); box-sizing: border-box; flex: 0 0 auto; }
+.ghc-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.ghc-workspace-select { width: auto; flex: 0 1 auto; min-width: 0; max-width: 220px; padding: 6px 22px 6px 12px; border-radius: 999px; border-color: transparent; background-color: var(--ghc-tint); font-family: inherit; font-size: 12px; font-weight: 600; }
+.ghc-workspace-manual .ghc-input { border-radius: 999px; }
+.ghc-menu-btn { border-radius: 999px; min-height: 30px; padding: 0 9px; font-size: 18px; color: var(--ghc-muted); }
+.ghc-menu-btn:hover { color: var(--ghc-ink); }
+.ghc-menu { border-radius: 14px; padding: 6px; border: 1px solid var(--ghc-rule); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12); }
+.ghc-menu-item { border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+.ghc-menu-note { font-family: inherit; font-size: 11px; }
+
+/* sidebar */
+.ghc-sidebar { width: 252px; flex: 0 0 252px; background: var(--ghc-panel); border-right: 1px solid var(--ghc-rule); }
+.ghc-sidebar-head { padding: 12px 12px 10px; gap: 10px; border-bottom: 1px solid var(--ghc-rule); }
+.ghc-repo-strip { border: 0; border-radius: 12px; background: var(--ghc-tint); padding: 9px 10px; }
+.ghc-repo-strip.is-deviated { border-left: 0; background: var(--ghc-surface-2); }
+.ghc-repo-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
+.ghc-repo-tag { font-family: inherit; }
+.ghc-repo-back { border-radius: 999px; }
+.ghc-repo-strip--inline { background: transparent; padding: 2px 8px; }
+.ghc-input, .ghc-select, .ghc-textarea { border-radius: 10px; border: 1px solid transparent; background: var(--ghc-surface-2); color: var(--ghc-ink); font-size: 12.5px; }
+.ghc-input, .ghc-select { padding: 8px 11px; }
+.ghc-input::placeholder, .ghc-textarea::placeholder { color: var(--ghc-muted); opacity: 0.9; }
+.ghc-select:focus-visible, .ghc-input:focus-visible, .ghc-textarea:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; background: var(--ghc-bg); }
+
+/* sections & channel rows */
+.ghc-sidebar-scroll { padding: 8px 8px 14px; }
+.ghc-section { padding: 0; }
+.ghc-section + .ghc-section { border-top: 0; margin-top: 14px; padding-top: 0; }
+.ghc-section-head { padding: 6px 10px 6px; }
+.ghc-section-title { font-family: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: 0.01em; text-transform: none; color: var(--ghc-muted); }
+.ghc-btn-mini { border: 0; border-radius: 999px; min-height: 26px; padding: 3px 10px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11px; font-weight: 600; }
+.ghc-btn-mini:hover:not(:disabled) { background: var(--ghc-tint-strong); }
+.ghc-section .ghc-list { padding: 0 2px; gap: 2px; display: flex; flex-direction: column; }
+.ghc-item { border: 0; border-left: 0; border-radius: 10px; padding: 9px 10px; margin-bottom: 2px; gap: 2px; background: transparent; transition: background-color 140ms ease-out; }
+.ghc-item:hover { background: var(--ghc-hover); }
+.ghc-item.is-active { background: var(--ghc-tint); border-left: 0; }
+.ghc-item.is-active .ghc-item-title { color: var(--ghc-accent); }
+.ghc-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: -2px; border-radius: 10px; }
+.ghc-item-title { font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; }
+.ghc-item-topic { font-size: 11.5px; line-height: 1.45; }
+.ghc-item .ghc-meta { font-size: 11px; }
+.ghc-num { font-family: inherit; font-size: 11px; font-weight: 600; color: var(--ghc-accent); }
+.ghc-badge { border: 0; border-radius: 999px; padding: 2px 7px; background: var(--ghc-surface-2); color: var(--ghc-muted); font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0.02em; }
+.ghc-item.is-active .ghc-badge { background: var(--ghc-bg); }
+.ghc-dot { background: var(--ghc-accent); }
+
+/* conversation */
+.ghc-main-slot { background: var(--ghc-bg); }
+.ghc-thread-head { padding: 16px 20px 10px; border-bottom: 0; gap: 6px; background: var(--ghc-bg); }
+.ghc-thread-title { font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
+.ghc-thread-actions { gap: 6px; margin-top: 4px; }
+.ghc-btn { border-radius: 10px; border: 1px solid var(--ghc-rule); background: var(--ghc-surface); min-height: 30px; padding: 5px 12px; font-weight: 600; }
+.ghc-btn:hover:not(:disabled) { background: var(--ghc-hover); border-color: var(--ghc-rule-strong); }
+.ghc-btn-ghost { border-color: transparent; background: transparent; }
+.ghc-btn-primary { border: 0; border-radius: 999px; background: var(--ghc-accent); color: #fff; font-weight: 700; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.32); }
+.ghc-btn-primary:hover:not(:disabled) { background: var(--ghc-accent-hover); border-color: transparent; }
+.ghc-scroll { padding: 0 20px 16px; }
+.ghc-topic { margin-top: 14px; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--ghc-tint); }
+.ghc-topic .ghc-meta { color: var(--ghc-accent); font-weight: 600; }
+.ghc-divider { justify-content: center; margin: 16px 0 4px; border: 0; font-family: inherit; font-size: 10.5px; letter-spacing: 0.02em; text-transform: none; color: var(--ghc-muted); }
+.ghc-divider::before, .ghc-divider::after { display: none; }
+.ghc-msg { display: flex; gap: 10px; padding: 10px 6px; margin: 0 -6px; border-bottom: 0; border-radius: 12px; }
+.ghc-msg:hover { background: var(--ghc-surface); }
+.ghc-msg::before { display: none; }
+.ghc-msg-avatar { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.ghc-msg-body { flex: 1; min-width: 0; }
+.ghc-msg-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ghc-author { font-family: inherit; font-size: 12.5px; font-weight: 700; }
+.ghc-msg-head .ghc-meta { margin-left: auto; font-size: 10.5px; flex-shrink: 0; }
+.ghc-msg .ghc-body-text { margin-top: 2px; font-size: 13px; line-height: 1.55; }
+.ghc-composer { padding: 12px 20px 16px; gap: 6px; border-top: 1px solid var(--ghc-rule); background: var(--ghc-bg); }
+.ghc-composer-head { padding: 0 2px; }
+.ghc-label { font-family: inherit; text-transform: none; letter-spacing: 0.01em; font-size: 11.5px; font-weight: 600; }
+.ghc-composer-hint { font-family: inherit; font-size: 10.5px; }
+.ghc-textarea { border-radius: 14px; border-color: var(--ghc-rule); background: var(--ghc-surface); padding: 10px 12px; font-size: 13px; min-height: 70px; }
+.ghc-composer-row { gap: 8px; }
+.ghc-form { padding: 16px 20px; gap: 14px; }
+.ghc-notice { margin: 8px 12px 0; padding: 9px 12px; border: 0; border-radius: 12px; background: var(--ghc-tint); }
+.ghc-empty { padding: 28px 18px; font-size: 12.5px; }
+.ghc-back { color: var(--ghc-accent); font-size: 12.5px; }
+
+/* members & branches */
+.ghc-members { padding: 16px 20px; gap: 20px; }
+.ghc-member { border-bottom: 0; border-radius: 10px; padding: 6px; margin: 0 -6px; }
+.ghc-member:hover { background: var(--ghc-surface); }
+.ghc-member-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
+.ghc-avatar { width: 26px; height: 26px; flex-basis: 26px; }
+.ghc-branch-list { padding: 8px 8px; }
+.ghc-branch { border-bottom: 0; border-radius: 10px; padding: 12px 12px; }
+.ghc-branch:hover { background: var(--ghc-surface); }
+.ghc-branch-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
+.ghc-branch-msg { font-size: 12px; }
+.ghc-header-action { border-radius: 999px; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -472,13 +595,22 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ghc-body-text', style: { marginTop: 4 } }, t.body),
           ) : null,
           h('div', { className: 'ghc-divider' }, detail.comments.length + ' 条评论'),
-          detail.comments.map((c) => h('div', { key: c.id, className: 'ghc-msg' },
-            h('div', { className: 'ghc-msg-head' },
-              h('span', { className: 'ghc-author' }, '@' + c.author),
-              h('span', { className: 'ghc-meta' }, when(c.createdAt)),
-            ),
-            h('div', { className: 'ghc-body-text' }, c.body),
-          )),
+          detail.comments.map((c) => {
+            const tone = avatarTone(c.author)
+            return h('div', { key: c.id, className: 'ghc-msg' },
+              h('span', {
+                className: 'ghc-msg-avatar', 'aria-hidden': 'true',
+                style: { background: tone[0], color: tone[1] },
+              }, String(c.author || '?').slice(0, 1).toUpperCase()),
+              h('div', { className: 'ghc-msg-body' },
+                h('div', { className: 'ghc-msg-head' },
+                  h('span', { className: 'ghc-author' }, '@' + c.author),
+                  h('span', { className: 'ghc-meta' }, when(c.createdAt)),
+                ),
+                h('div', { className: 'ghc-body-text' }, c.body),
+              ),
+            )
+          }),
         ),
         h('div', { className: 'ghc-composer' },
           h('div', { className: 'ghc-composer-head' },
