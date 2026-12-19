@@ -195,6 +195,29 @@ await t('listThreads passes a labels filter; createIssue can send labels', async
   assert.deepEqual(JSON.parse(calls[1].init.body).labels, ['channel'])
 })
 
+await t('listCollaborators maps login/avatar/role', async () => {
+  const { client, calls } = makeClient(() => json([
+    { login: 'alice', avatar_url: 'http://a', role_name: 'admin', html_url: 'u-a' },
+    { login: 'bob', avatar_url: 'http://b', permissions: { push: true } },
+  ]))
+  const ms = await client.listCollaborators('acme/chat')
+  assert.equal(ms.length, 2)
+  assert.equal(ms[0].role, 'admin')
+  assert.equal(ms[0].avatarUrl, 'http://a')
+  assert.equal(ms[1].role, 'write')
+  assert.match(calls[0].url, /\/repos\/acme\/chat\/collaborators\?per_page=100/)
+})
+
+await t('updateIssue PATCHes title/body/state and returns the normalized thread', async () => {
+  const { client, calls } = makeClient(() => json(issue({ title: 'renamed', state: 'closed' })))
+  const th = await client.updateIssue('acme/chat', 11, { title: 'renamed', body: 'topic', state: 'closed' })
+  assert.equal(th.title, 'renamed')
+  assert.equal(th.state, 'closed')
+  assert.equal(calls[0].init.method, 'PATCH')
+  assert.equal(calls[0].url, 'https://api.example/repos/acme/chat/issues/11')
+  assert.deepEqual(JSON.parse(calls[0].init.body), { title: 'renamed', body: 'topic', state: 'closed' })
+})
+
 await t('non-OK responses throw GitHubError with status and message', async () => {
   const { client } = makeClient(() => json({ message: 'Not Found' }, { status: 404 }))
   await assert.rejects(() => client.getThread('acme/pair-mesh', 999), (e) => {

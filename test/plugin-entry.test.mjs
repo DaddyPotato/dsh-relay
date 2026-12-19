@@ -35,6 +35,12 @@ const commentsFor12 = [{
   created_at: '2026-12-19T09:59:00Z', html_url: 'https://github.com/acme/pair-mesh/issues/12#issuecomment-501',
 }]
 
+const channelIssue = {
+  number: 11, title: '#后端', state: 'open', user: { login: 'xiaoli' }, comments: 2,
+  created_at: '2026-12-18T10:00:00Z', updated_at: '2026-12-19T10:00:00Z',
+  html_url: 'https://github.com/acme/chat/issues/11', body: '后端话题', labels: [{ name: 'channel' }],
+}
+
 async function startMockGitHub() {
   const state = { posts: [], issues: [], createdChannels: [], comments: [...commentsFor12], notifications: [{
     id: 'n-1', reason: 'mention', updated_at: '2026-12-19T10:00:00Z',
@@ -60,11 +66,25 @@ async function startMockGitHub() {
     if (req.method === 'GET' && p === '/user') return send(200, { login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
-    if (req.method === 'GET' && p === '/repos/acme/chat/issues') return send(200, [{
-      number: 11, title: '#后端', state: 'open', user: { login: 'xiaoli' }, comments: 2,
-      created_at: '2026-12-18T10:00:00Z', updated_at: '2026-12-19T10:00:00Z',
-      html_url: 'https://github.com/acme/chat/issues/11', body: '后端话题', labels: [{ name: 'channel' }],
-    }])
+    if (req.method === 'GET' && p === '/repos/acme/chat/issues') return send(200, [channelIssue])
+    if (req.method === 'GET' && p === '/repos/acme/chat/issues/11') return send(200, channelIssue)
+    if (req.method === 'GET' && p === '/repos/acme/chat/issues/11/comments') return send(200, [
+      { id: 702, user: { login: 'tester' }, body: 'yo', created_at: '2026-12-19T10:30:00Z', html_url: 'u2' },
+      { id: 701, user: { login: 'xiaoli' }, body: 'hi', created_at: '2026-12-19T10:00:00Z', html_url: 'u1' },
+    ])
+    if (req.method === 'GET' && p === '/repos/acme/chat/collaborators') return send(200, [
+      { login: 'tester', avatar_url: '', role_name: 'admin', html_url: 'u-tester' },
+      { login: 'xiaoli', avatar_url: '', role_name: 'write', html_url: 'u-xiaoli' },
+    ])
+    if (req.method === 'PATCH' && p === '/repos/acme/chat/issues/11') {
+      let raw = ''
+      req.on('data', (c) => { raw += c })
+      req.on('end', () => {
+        const parsed = JSON.parse(raw || '{}')
+        send(200, { ...channelIssue, ...parsed, html_url: channelIssue.html_url })
+      })
+      return
+    }
     if (req.method === 'POST' && p === '/repos/acme/chat/issues') {
       let raw = ''
       req.on('data', (c) => { raw += c })
@@ -411,6 +431,28 @@ await t('GET /channels lists labeled channel issues; POST /channel creates one w
   const me = await getJson('/me')
   assert.equal(me.body.chatRepo, 'acme/chat')
   assert.equal(me.body.channelLabel, 'channel')
+})
+
+await t('GET /members returns collaborators and channel participants; POST /channel/update edits a channel', async () => {
+  const m = await getJson('/members?repo=acme%2Fchat')
+  assert.equal(m.status, 200)
+  assert.equal(m.body.repo, 'acme/chat')
+  assert.equal(m.body.members.length, 2)
+  assert.equal(m.body.members[0].login, 'tester')
+  assert.equal(m.body.members[0].role, 'admin')
+  assert.equal(m.body.participants, null)
+
+  const mp = await getJson('/members?repo=acme%2Fchat&number=11')
+  const logins = mp.body.participants.map((p) => p.login).sort()
+  assert.deepEqual(logins, ['tester', 'xiaoli'])
+
+  const u = await getJson('/channel/update', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: 11, title: '#后端改名', topic: 'new topic', state: 'closed' }),
+  })
+  assert.equal(u.status, 200)
+  assert.equal(u.body.issue.title, '#后端改名')
+  assert.equal(u.body.issue.state, 'closed')
 })
 
 await t('GET /events (SSE) pushes a thread event when the open thread changes', async () => {

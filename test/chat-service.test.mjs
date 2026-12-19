@@ -25,6 +25,8 @@ function makeStub() {
       { name: 'feat', sha: 'b', message: 'm2', author: 'y', date: 'd2', url: 'u2', isDefault: false },
     ] } },
     async listOpenPulls(repo) { calls.push(['listOpenPulls', repo]); return [{ number: 5, title: 'feat PR', head: 'feat', url: 'pu5' }] },
+    async listCollaborators(repo) { calls.push(['listCollaborators', repo]); return [{ login: 'alice', avatarUrl: '', role: 'admin', url: '' }, { login: 'bob', avatarUrl: '', role: 'write', url: '' }] },
+    async updateIssue(repo, n, patch) { calls.push(['updateIssue', repo, n, patch]); return { ...thread, number: n, ...('title' in patch ? { title: patch.title } : {}), ...('body' in patch ? { body: patch.body } : {}), ...('state' in patch ? { state: patch.state } : {}) } },
   }
   return { github, calls }
 }
@@ -163,6 +165,34 @@ await t('pollThread reports changed only when an ETag changes; unchanged polls r
   assert.equal(state.commentsEtag, '"c2"')
   r = await svc.pollThread({ number: 12, state })
   assert.equal(r.changed, false)
+})
+
+await t('listMembers returns collaborators and channel participants (issue author + comment authors)', async () => {
+  const { github } = makeStub()
+  const svc = new ChatService({ github, config: { repos: [], chatRepo: 'acme/chat', channelLabel: 'channel' } })
+  const r = await svc.listMembers({})
+  assert.equal(r.repo, 'acme/chat')
+  assert.equal(r.members.length, 2)
+  assert.equal(r.members[0].login, 'alice')
+  assert.equal(r.participants, null)
+  const r2 = await svc.listMembers({ number: 12 })
+  const logins = r2.participants.map((p) => p.login).sort()
+  assert.deepEqual(logins, ['a', 'xiaoli'])
+  assert.ok(r2.participants.every((p) => p.messages >= 1))
+})
+
+await t('updateChannel patches title/topic/state and validates', async () => {
+  const { github, calls } = makeStub()
+  const svc = new ChatService({ github, config: { chatRepo: 'acme/chat' } })
+  const r = await svc.updateChannel({ number: 11, title: ' #新频道 ', topic: '新 topic', state: 'closed' })
+  assert.equal(r.issue.title, '#新频道')
+  assert.equal(r.issue.state, 'closed')
+  const call = calls.find((c) => c[0] === 'updateIssue')
+  assert.deepEqual(call, ['updateIssue', 'acme/chat', 11, { title: '#新频道', body: '新 topic', state: 'closed' }])
+  await assert.rejects(() => svc.updateChannel({ number: 11, state: 'weird' }), /state must be open or closed/)
+  await assert.rejects(() => svc.updateChannel({ number: 11, title: '   ' }), /channel name must/)
+  const noChat = new ChatService({ github, config: {} })
+  await assert.rejects(() => noChat.updateChannel({ number: 1, title: 'x' }), /chatRepo is not configured/)
 })
 
 await t('viewer passes through', async () => {

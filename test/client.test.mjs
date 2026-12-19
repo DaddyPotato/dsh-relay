@@ -27,7 +27,7 @@ const makeReact = () => {
   let idx = 0
   const initials = [
     { phase: 'loading' }, '', '', [], false, '', null, null, false, '', '', false, '', false, // 15 useState
-    'threads', '', [], false, '', false, // mode, threadRepo, channels, channelsLoading, channelsError, newChannelOpen
+    'threads', '', [], false, '', false, false, // mode, threadRepo, channels, channelsLoading, channelsError, newChannelOpen, editingChannel
   ]
   return {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
@@ -165,10 +165,25 @@ await t('apply injects the scoped stylesheet when a document is available', () =
   }
 })
 
+await t('registers the members tab type, guide entry and body; chat body gets openMembers', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  const def = c.defs.find((d) => d.id === '@local/dsh-github-chat/members')
+  assert.ok(def)
+  assert.equal(def.kind, 'github-members')
+  assert.equal(def.title(), 'GitHub 成员')
+  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat/members')
+  assert.ok(body)
+  assert.equal(typeof body.component, 'function')
+  const chatBody = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat')
+  chatBody.opts.inject().openMembers()
+  assert.deepEqual(c.opened, ['github-members'])
+})
+
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.equal(c.effects.length, 6)
+  assert.equal(c.effects.length, 8)
   for (const d of c.effects) if (typeof d === 'function') d()
 })
 

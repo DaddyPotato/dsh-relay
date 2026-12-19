@@ -148,6 +148,12 @@ window.__ModuleLoader__.load({
 .ghc-header-action { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: var(--dsw-radius-sm, 6px); border: 1px solid var(--dsw-alias-border-l1); background: transparent; color: inherit; cursor: pointer; font-size: 12px; line-height: 1.4; transition: background-color 120ms ease-out; }
 .ghc-header-action:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); }
 .ghc-header-action:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.ghc-members { flex: 1; overflow-y: auto; min-height: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 16px; }
+.ghc-section-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.ghc-member-list { display: flex; flex-direction: column; gap: 2px; }
+.ghc-member { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: var(--dsw-radius-sm, 6px); min-width: 0; }
+.ghc-avatar { width: 22px; height: 22px; border-radius: 50%; flex: 0 0 22px; background: var(--dsw-alias-bg-layer-2); object-fit: cover; }
+.ghc-member-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-sidebar { width: auto; flex: 0 0 auto; max-height: 42%; border-right: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -221,7 +227,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, extraActions }) {
       const scrollRef = useRef(null)
       const messageCount = detail ? detail.comments.length : 0
       useEffect(() => {
@@ -246,6 +252,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ghc-thread-actions' },
             h('button', { type: 'button', className: 'ghc-btn', onClick: onWake, disabled: !onWake }, '让我的 Agent 看这条'),
             wakeNote ? h('span', { className: 'ghc-meta' }, wakeNote) : null,
+            ...(extraActions || []),
           ),
         ),
         h('div', { className: 'ghc-scroll', ref: scrollRef },
@@ -384,6 +391,159 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function ChannelEditForm({ detail, onDone, onCancel }) {
+      const [title, setTitle] = useState(detail.thread.title)
+      const [topic, setTopic] = useState(detail.thread.body)
+      const [busy, setBusy] = useState(false)
+      const [err, setErr] = useState('')
+
+      const submit = async () => {
+        if (busy) return
+        if (!title.trim()) { setErr('频道名不能为空'); return }
+        setBusy(true); setErr('')
+        try {
+          const r = await api('/channel/update', { method: 'POST', body: { number: detail.number, title, topic } })
+          if (onDone) onDone(r.issue)
+        } catch (e) {
+          setErr(String((e && e.message) || e))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h('div', { className: 'ghc-main' },
+        h('div', { className: 'ghc-thread-head' },
+          h('div', { className: 'ghc-thread-title' }, '编辑频道'),
+          h('div', { className: 'ghc-meta' }, '#' + detail.number),
+        ),
+        h('div', { className: 'ghc-form' },
+          h('label', { className: 'ghc-field' },
+            h('span', { className: 'ghc-label' }, '频道名'),
+            h('input', { className: 'ghc-input', value: title, onChange: (e) => setTitle(e.target.value) }),
+          ),
+          h('label', { className: 'ghc-field' },
+            h('span', { className: 'ghc-label' }, 'Topic'),
+            h('textarea', { className: 'ghc-textarea', style: { minHeight: 90 }, value: topic, onChange: (e) => setTopic(e.target.value) }),
+          ),
+          err ? h('div', { className: 'ghc-form-error' }, '保存失败：' + err) : null,
+          h('div', { className: 'ghc-form-actions' },
+            h('button', { type: 'button', className: 'ghc-btn', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存'),
+          ),
+        ),
+      )
+    }
+
+    /** Members tab: repo collaborators + per-channel participants (who spoke). */
+    function MembersPanel(props) {
+      const [me, setMe] = useState(null)
+      const [phase, setPhase] = useState('loading')
+      const [error, setError] = useState('')
+      const [repo, setRepo] = useState('')
+      const [data, setData] = useState(null)
+      const [channels, setChannels] = useState([])
+      const [channelNumber, setChannelNumber] = useState('')
+
+      useEffect(() => {
+        let cancelled = false
+        ;(async () => {
+          try {
+            const d = await api('/me')
+            if (cancelled) return
+            setMe(d)
+            if (!d.connected) throw new Error(d.error || '未连接 GitHub')
+            let r = d.chatRepo || (d.repos && d.repos[0]) || ''
+            const sid = props && props.sessionId
+            if (!d.chatRepo && sid) {
+              try {
+                const p = await api('/project?sessionId=' + encodeURIComponent(sid))
+                if (p && p.repo) r = p.repo
+              } catch { /* keep default */ }
+            }
+            if (cancelled) return
+            setRepo(r); setPhase('ready')
+          } catch (e) {
+            if (!cancelled) { setError(String((e && e.message) || e)); setPhase('error') }
+          }
+        })()
+        return () => { cancelled = true }
+      }, [props && props.sessionId])
+
+      useEffect(() => {
+        if (!me || !me.chatRepo) return undefined
+        let cancelled = false
+        api('/channels').then((d) => { if (!cancelled) setChannels(d.channels || []) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [me])
+
+      useEffect(() => {
+        if (!repo) return undefined
+        let cancelled = false
+        api('/members?repo=' + encodeURIComponent(repo) + (channelNumber ? '&number=' + encodeURIComponent(channelNumber) : ''))
+          .then((d) => { if (!cancelled) { setData(d); setError('') } })
+          .catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) })
+        return () => { cancelled = true }
+      }, [repo, channelNumber])
+
+      if (phase === 'loading') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '正在读取成员…'))
+      if (phase === 'error') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty ghc-error' }, '无法读取成员：' + error))
+
+      const repos = []
+      if (me && me.chatRepo) repos.push(me.chatRepo)
+      for (const r of (me && me.repos) || []) if (!repos.includes(r)) repos.push(r)
+
+      return h('div', { className: 'ghc-root' },
+        h('div', { className: 'ghc-header' },
+          h(ChatIcon, { size: 18 }),
+          h('h2', { className: 'ghc-title' }, 'GitHub 成员'),
+          h('span', { className: 'ghc-grow' }),
+          h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo),
+        ),
+        error ? h('div', { className: 'ghc-notice' }, error) : null,
+        h('div', { className: 'ghc-members' },
+          repos.length > 1 ? h('label', { className: 'ghc-field' },
+            h('span', { className: 'ghc-label' }, '仓库'),
+            h('select', { className: 'ghc-select', value: repo, onChange: (e) => { setRepo(e.target.value); setChannelNumber('') } },
+              repos.map((r) => h('option', { key: r, value: r }, r))),
+          ) : null,
+          h('section', { className: 'ghc-col' },
+            h('h3', { className: 'ghc-section-title' }, '仓库成员' + (data ? ' · ' + data.members.length : '')),
+            !data
+              ? h(SkeletonList)
+              : data.members.length === 0
+                ? h('div', { className: 'ghc-empty' }, '这个仓库还没有协作者。')
+                : h('div', { className: 'ghc-member-list' },
+                    data.members.map((m) => h('div', { key: m.login, className: 'ghc-member' },
+                      m.avatarUrl ? h('img', { className: 'ghc-avatar', src: m.avatarUrl, alt: '' }) : h('span', { className: 'ghc-avatar' }),
+                      h('span', { className: 'ghc-member-name' }, '@' + m.login),
+                      h('span', { className: 'ghc-grow' }),
+                      h('span', { className: 'ghc-badge' }, m.role),
+                    )),
+                  ),
+          ),
+          channels.length ? h('section', { className: 'ghc-col' },
+            h('h3', { className: 'ghc-section-title' }, '频道参与者'),
+            h('select', { className: 'ghc-select', value: channelNumber, 'aria-label': '频道', onChange: (e) => setChannelNumber(e.target.value) },
+              h('option', { value: '' }, '选一个频道，看谁在这里说过话…'),
+              channels.map((c) => h('option', { key: c.number, value: String(c.number) }, c.title)),
+            ),
+            channelNumber && data && data.participants
+              ? h('div', { className: 'ghc-col' },
+                  h('div', { className: 'ghc-meta' }, '按 issue 作者和评论作者统计的“参与过的人”，不是成员表'),
+                  h('div', { className: 'ghc-member-list' },
+                    data.participants.map((p) => h('div', { key: p.login, className: 'ghc-member' },
+                      h('span', { className: 'ghc-member-name' }, '@' + p.login),
+                      h('span', { className: 'ghc-grow' }),
+                      h('span', { className: 'ghc-meta' }, p.messages + ' 条'),
+                    )),
+                  ),
+                )
+              : null,
+          ) : null,
+        ),
+      )
+    }
+
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
       const [repo, setRepo] = useState('')
@@ -413,6 +573,7 @@ window.__ModuleLoader__.load({
       const [channelsLoading, setChannelsLoading] = useState(false)
       const [channelsError, setChannelsError] = useState('')
       const [newChannelOpen, setNewChannelOpen] = useState(false)
+      const [editingChannel, setEditingChannel] = useState(false)
       modeRef.current = mode
 
       // Initial handshake: who am I, which repos.
@@ -540,6 +701,7 @@ window.__ModuleLoader__.load({
         setSendError('')
         setWakeNote('')
         setDetail(null)
+        setEditingChannel(false)
       }, [])
 
       const send = useCallback(async () => {
@@ -623,12 +785,32 @@ window.__ModuleLoader__.load({
         setMode(m)
         setSelected(null); setDetail(null); setDraft('')
         setSendError(''); setWakeNote('')
-        setNewOpen(false); setNewChannelOpen(false)
+        setNewOpen(false); setNewChannelOpen(false); setEditingChannel(false)
         if (m === 'channels') {
           setRepo(status.chatRepo || '')
         } else {
           setRepo(threadRepo || ((status.repos && status.repos[0]) || ''))
         }
+      }
+
+      const onChannelEdited = useCallback((issue) => {
+        setEditingChannel(false)
+        if (!issue) return
+        setSelected(issue.number)
+        api('/thread?repo=' + encodeURIComponent(status.chatRepo || repo) + '&number=' + issue.number)
+          .then((d) => setDetail(d))
+          .catch(() => {})
+        api('/channels').then((d) => setChannels(d.channels || [])).catch(() => {})
+      }, [repo, status.chatRepo])
+
+      const changeChannelState = (state) => {
+        if (!detail) return
+        api('/channel/update', { method: 'POST', body: { number: detail.number, state } })
+          .then(() => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + detail.number))
+          .then((d) => setDetail(d))
+          .then(() => api('/channels'))
+          .then((d) => setChannels(d.channels || []))
+          .catch((e) => setSendError(String((e && e.message) || e)))
       }
 
       if (status.phase === 'loading') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '正在连接 GitHub…'))
@@ -646,6 +828,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ghc-seg-btn' + (mode === 'threads' ? ' is-active' : ''), 'aria-pressed': mode === 'threads', onClick: () => switchMode('threads') }, '项目线程'),
           ) : null,
           h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', title: '查看仓库分支（只读）', onClick: () => { if (props && typeof props.openBranches === 'function') props.openBranches() } }, '分支'),
+          h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', title: '查看仓库成员与频道参与者', onClick: () => { if (props && typeof props.openMembers === 'function') props.openMembers() } }, '成员'),
           connected && status.viewer ? h('span', { className: 'ghc-meta ghc-viewer', title: '以这个 GitHub 账号发言' }, '以 @' + status.viewer.login + ' 身份') : null,
         ),
         !connected ? h('div', { className: 'ghc-notice' },
@@ -682,9 +865,17 @@ window.__ModuleLoader__.load({
             sendError ? h('div', { className: 'ghc-notice' }, '发送失败：' + sendError) : null,
             mode === 'channels' && newChannelOpen
               ? h(NewChannelForm, { onDone: onChannelCreated, onCancel: () => setNewChannelOpen(false) })
-              : mode !== 'channels' && newOpen
-                ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
-                : h(ThreadView, { detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote }),
+              : mode === 'channels' && editingChannel && detail
+                ? h(ChannelEditForm, { detail, onDone: onChannelEdited, onCancel: () => setEditingChannel(false) })
+                : mode !== 'channels' && newOpen
+                  ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
+                  : h(ThreadView, {
+                      detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote,
+                      extraActions: mode === 'channels' && detail ? [
+                        h('button', { key: 'edit', type: 'button', className: 'ghc-btn', onClick: () => setEditingChannel(true) }, '编辑频道'),
+                        h('button', { key: 'archive', type: 'button', className: 'ghc-btn', onClick: () => changeChannelState(detail.thread.state === 'open' ? 'closed' : 'open') }, detail.thread.state === 'open' ? '归档' : '重新打开'),
+                      ] : null,
+                    }),
           ),
         ),
       )
@@ -772,6 +963,8 @@ window.__ModuleLoader__.load({
     const TAB_KIND = 'github-chat'
     const BRANCH_ID = '@local/dsh-github-chat/branches'
     const BRANCH_KIND = 'github-branches'
+    const MEMBERS_ID = '@local/dsh-github-chat/members'
+    const MEMBERS_KIND = 'github-members'
 
     /** Compact button shown in the Session title row; opens the right-sidebar tab. */
     function HeaderOpenButton(props) {
@@ -813,7 +1006,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
           key: TAB_ID,
-          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND) }),
+          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND), openMembers: () => ctx.sidebarRight.openTab(MEMBERS_KIND) }),
         }, ChatPanel)))
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: BRANCH_ID,
@@ -830,6 +1023,21 @@ window.__ModuleLoader__.load({
           name: 'sidebar.right.pane.tab',
           key: BRANCH_ID,
         }, BranchesPanel)))
+        ctx.effect(() => ctx.sidebarRightTabs.register({
+          id: MEMBERS_ID,
+          kind: MEMBERS_KIND,
+          title: () => 'GitHub 成员',
+          guide: [{
+            id: MEMBERS_KIND,
+            order: 52,
+            title: () => 'GitHub 成员',
+            description: () => '查看仓库成员（collaborators）和频道的参与者',
+          }],
+        }))
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: MEMBERS_ID,
+        }, MembersPanel)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'github-chat-open',
