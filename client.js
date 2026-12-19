@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
      * decision so the precedence is testable without React.
      *
      * Precedence: a manual pick always wins (it sticks until the user changes
-     * it again). Otherwise the Session's own git remote decides the repo (and
+     * it again, for the current Session). Otherwise the Session's own git remote decides the repo (and
      * its channels); chatRepo is the fallback when a Session has no remote.
      * A non-git project resolves to nothing rather than a shared default, so two
      * unrelated projects never look identical; only a panel without any Session
@@ -702,6 +702,18 @@ window.__ModuleLoader__.load({
         })
         return () => { cancelled = true }
       }, [])
+
+      // Manual repo picks are per Session: switching projects returns to that
+      // project's own repo (and therefore its own channels).
+      const sessionRef = useRef(props && props.sessionId)
+      useEffect(() => {
+        const sid = props && props.sessionId
+        if (sid === sessionRef.current) return
+        sessionRef.current = sid
+        setRepo('')
+        setRepoSource('')
+        setThreadRepo('')
+      }, [props && props.sessionId])
 
       // Project association: ask the Host to resolve this Session's working
       // directory -> git remote -> GitHub repo. Only records the answer.

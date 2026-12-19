@@ -130,7 +130,7 @@ chatRepo: octocat/team-chat   # 没有项目 remote 时的兜底默认仓库
 
 面板仓库下拉框会同时列出两边；当前仓库属于哪个 provider，就用该 provider 的登录身份（`/me` 返回 `viewers` 映射）。
 项目关联会同时探测 github.com 与 gitee.com 的 git remote，并按默认 provider 决定是否加前缀。
-不同项目的频道按各自仓库隔离：GitHub 项目显示 GitHub 仓库的频道，Gitee 项目显示 Gitee 仓库的频道；只有没有 git remote 的会话用 `chatRepo` 兜底。切换会话/项目时清空当前选中的 issue，避免把旧仓库的编号带到新仓库（曾导致 Gitee 404: Issue）。
+不同项目的频道按各自仓库隔离：GitHub 项目显示 GitHub 仓库的频道，Gitee 项目显示 Gitee 仓库的频道；没有 git remote 的会话用 `chatRepo` 兜底。手动选择仓库只对当前会话有效，切换会话/项目会回到该项目自己的仓库；切换仓库时清空当前选中的 issue，避免把旧仓库的编号带到新仓库（曾导致 Gitee 404: Issue）。
 
 ### Gitee 适配
 
