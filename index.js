@@ -27,6 +27,7 @@ import { ChatService, MAX_COMMENT_CHARS } from './lib/chat-service.js'
 import { SessionRegistry } from './lib/sessions.js'
 import { Inbox, formatEntry } from './lib/inbox.js'
 import { createApiHandler } from './lib/http-api.js'
+import { detectGitHubRepo } from './lib/project.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -338,6 +339,19 @@ export function apply(ctx, config) {
 
   // ---- panel JSON API on the DSH web server --------------------------------
 
+  /**
+   * Project association: a Session's working directory is usually a git
+   * checkout; resolve its GitHub remote so the panel can follow the project.
+   */
+  const resolveProject = async (sessionId) => {
+    if (typeof sessionId !== 'string' || !sessionId) throw new Error('sessionId is required')
+    const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sessionId) : undefined
+    if (!agent) throw new Error('unknown or inactive Session')
+    const cwd = agent.session?.header?.cwd ?? null
+    if (!cwd) return { sessionId, cwd: null, repo: null }
+    return { sessionId, cwd, repo: await detectGitHubRepo(cwd) }
+  }
+
   if (config.httpApi !== false) {
     const handler = createApiHandler({
       getService: () => {
@@ -347,6 +361,7 @@ export function apply(ctx, config) {
       getRepos: () => [...(config.repos ?? [])],
       inbox,
       deliverEvent,
+      getProject: resolveProject,
     })
     ctx.inject(['webServer'], (scope) => {
       scope.effect(() => scope.webServer.register({

@@ -14,6 +14,7 @@ for f in \
   test/github-client.test.mjs \
   test/watcher.test.mjs \
   test/chat-service.test.mjs \
+  test/project.test.mjs \
   test/inbox-sessions.test.mjs \
   test/plugin-entry.test.mjs \
   test/client.test.mjs

@@ -162,7 +162,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ChatPanel() {
+    function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
       const [repo, setRepo] = useState('')
       const [repoDraft, setRepoDraft] = useState('')
@@ -188,12 +188,26 @@ window.__ModuleLoader__.load({
           if (cancelled) return
           setStatus({ phase: 'ready', ...d })
           const first = (d.repos && d.repos[0]) || ''
-          if (first) setRepo(first)
+          // Do not overwrite a project repo that resolved first.
+          if (first) setRepo((prev) => prev || first)
         }).catch((e) => {
           if (!cancelled) setStatus({ phase: 'ready', connected: false, error: String((e && e.message) || e), repos: [] })
         })
         return () => { cancelled = true }
       }, [])
+
+      // Project association: ask the Host to resolve this Session's working
+      // directory -> git remote -> GitHub repo, then preselect it in the picker.
+      // Runs before the initial /me pick can win because /me uses a guarded update.
+      useEffect(() => {
+        const sid = props && props.sessionId
+        if (!sid) return undefined
+        let cancelled = false
+        api('/project?sessionId=' + encodeURIComponent(sid)).then((d) => {
+          if (!cancelled && d && d.repo) setRepo(d.repo)
+        }).catch(() => { /* not a git checkout, or no GitHub remote: keep defaults */ })
+        return () => { cancelled = true }
+      }, [props && props.sessionId])
 
       // Thread list for the chosen repository; refresh every 15s while mounted.
       useEffect(() => {
