@@ -882,7 +882,7 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 .rl-shell-sep { width: 1px; align-self: stretch; margin: 4px 6px 6px; background: var(--rl-rule); }
 .rl-shell-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .rl-shell { position: relative; }
-.rl-settings-fab { position: absolute; left: 10px; bottom: 10px; z-index: 7; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-panel); color: var(--rl-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); transition: color 120ms ease-out, border-color 120ms ease-out; }
+.rl-settings-fab { position: absolute; left: 10px; bottom: 10px; z-index: 7; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-panel); color: var(--rl-muted); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); transition: color 120ms ease-out, border-color 120ms ease-out; }
 .rl-settings-fab:hover, .rl-settings-fab.is-active { color: var(--rl-accent); border-color: var(--rl-accent); }
 .rl-settings-fab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 .rl-settings-fab svg { display: block; }
@@ -1151,7 +1151,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-composer-actions { display: inline-flex; align-items: center; gap: 8px; }
 .rl-draft-btn { width: 32px; height: 32px; border-radius: 999px; color: var(--rl-accent); }
 .rl-draft-btn:hover:not(:disabled) { background: var(--rl-tint); }
-.rl-agent-wake { appearance: none; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 1px solid var(--rl-accent); border-radius: 999px; background: transparent; color: var(--rl-accent); font-family: inherit; font-size: 11.5px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out; }
+.rl-agent-wake { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--rl-accent); border-radius: 999px; background: transparent; color: var(--rl-accent); cursor: pointer; transition: background-color 120ms ease-out; }
 .rl-agent-wake:hover { background: var(--rl-tint); }
 .rl-agent-wake:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 .rl-agent-wake svg { display: block; }
@@ -2116,7 +2116,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   title: '让 Agent 处理：立即唤醒当前 Session 的 Agent，跳过收件箱审核',
                   'aria-label': '让 Agent 处理',
                   onClick: onWake,
-                }, h(SparkIcon, { size: 14 }), '让 Agent 处理') : null,
+                }, h(SparkIcon, { size: 15 })) : null,
                 h('button', { type: 'button', className: 'rl-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
             ),
@@ -3134,7 +3134,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openInbox: () => { track('view.inbox'); setView('inbox') } })
             : view === 'branches' ? h(BranchesPanel, {})
               : view === 'members' ? h(MembersPanel, {})
-                : view === 'inbox' ? h(InboxPanel, { openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
+                : view === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
                   : view === 'memory' ? h(MemoryPanel, {})
                     : view === 'settings' ? h(SettingsPanel, {})
                       : h(AgentActivityPanel, {}),
@@ -3143,7 +3143,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           type: 'button', className: 'rl-settings-fab' + (view === 'settings' ? ' is-active' : ''),
           title: '设置', 'aria-label': '设置', 'aria-current': view === 'settings' ? 'page' : undefined,
           onClick: () => go('settings'),
-        }, h(GearIcon, { size: 14 }), h('span', null, '设置')),
+        }, h(GearIcon, { size: 15 })),
       )
     }
 
