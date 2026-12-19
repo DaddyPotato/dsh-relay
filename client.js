@@ -1,25 +1,25 @@
 /**
- * Browser half of dsh-github-chat.
+ * Browser half of dsh-relay.
  *
- * Contributes a right-sidebar tab (sidebarRightTabs kind `github-chat`, body
- * keyed `@local/dsh-github-chat` in `sidebar.right.pane.tab`) opened from a
+ * Contributes a right-sidebar tab (sidebarRightTabs kind `relay`, body
+ * keyed `@local/dsh-relay` in `sidebar.right.pane.tab`) opened from a
  * Session-header action button or the right-bar guide. It sits BESIDE the
  * conversation, so the DSH chat input stays visible. The tab is a plain GitHub
  * chat client: repository picker, issue/PR thread list, the conversation, and
  * a composer that posts a comment directly as the signed-in user. Data comes
- * from the Host's /api/github-chat routes; the token never reaches the browser.
+ * from the Host's /api/relay routes; the token never reaches the browser.
  *
  * Plain browser JS (no build step): window.__ModuleLoader__.load with a lazy
  * factory whose id equals the package name; React comes from the module table.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-github-chat',
+  id: '@local/dsh-relay',
   factory(require) {
     const React = require('react')
     const h = React.createElement
     const { useState, useEffect, useCallback, useRef } = React
 
-    const API = '/api/github-chat'
+    const API = '/api/relay'
 
     /**
      * Which repository a Session-bound chat panel should show, as a pure
@@ -128,7 +128,7 @@ window.__ModuleLoader__.load({
 
     /** Read/write the pinned list in localStorage; silently a no-op without a window. */
     function pinnedStore() {
-      const KEY = 'dsh-github-chat/pinned'
+      const KEY = 'dsh-relay/pinned'
       const read = () => {
         try { return normalizePinned(JSON.parse(localStorage.getItem(KEY) || '[]')) } catch { return [] }
       }
@@ -145,7 +145,7 @@ window.__ModuleLoader__.load({
 
     /** Read/write the archived list in localStorage; its own key, separate from pinned. */
     function archivedStore() {
-      const KEY = 'dsh-github-chat/archived'
+      const KEY = 'dsh-relay/archived'
       const read = () => {
         try { return normalizePinned(JSON.parse(localStorage.getItem(KEY) || '[]')) } catch { return [] }
       }
@@ -1252,6 +1252,11 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
 .ghc-inbox-title { font-size: 12.5px; font-weight: 600; color: var(--ghc-ink); overflow-wrap: anywhere; }
 .ghc-inbox-meta { font-size: 11px; color: var(--ghc-muted); }
 .ghc-inbox-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #3f66f0); color: var(--dsw-alias-label-primary-foreground, #fff); font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.ghc-inbox-entry { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 6px; padding: 7px 10px; appearance: none; border: 0; border-radius: 10px; background: transparent; color: var(--ghc-ink); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.ghc-inbox-entry:hover { background: var(--ghc-hover); }
+.ghc-inbox-entry:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.ghc-inbox-entry-label { flex: 1; min-width: 0; }
 
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
@@ -2733,7 +2738,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       useEffect(() => {
         if (typeof localStorage === 'undefined') return
         try {
-          const r = JSON.parse(localStorage.getItem('dsh-github-chat/read') || '{}'); setReadMap(r && typeof r === 'object' ? r : {})
+          const r = JSON.parse(localStorage.getItem('dsh-relay/read') || '{}'); setReadMap(r && typeof r === 'object' ? r : {})
         } catch { /* ignore corrupt storage */ }
       }, [])
 
@@ -2746,7 +2751,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           const last = prev[key]
           if (last && Date.now() - last < 1500) return prev
           const next = { ...prev, [key]: Date.now() }
-          try { localStorage.setItem('dsh-github-chat/read', JSON.stringify(next)) } catch { /* ignore */ }
+          try { localStorage.setItem('dsh-relay/read', JSON.stringify(next)) } catch { /* ignore */ }
           return next
         })
       }, [mode, selected, repo, detail ? detail.comments.length : 0])
@@ -2803,7 +2808,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         if (!repo || selected == null || typeof EventSource === 'undefined') return undefined
         let es
         try {
-          es = new EventSource('/api/github-chat/events?repo=' + encodeURIComponent(repo) + '&number=' + selected)
+          es = new EventSource('/api/relay/events?repo=' + encodeURIComponent(repo) + '&number=' + selected)
         } catch {
           return undefined
         }
@@ -2824,6 +2829,10 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       }, [repo, selected])
 
       const selectThread = useCallback((num) => {
+        // Re-clicking the row that is already open does nothing: no blank
+        // flash, no refetch, no draft reset. Nothing here "deselects" — the
+        // only way back to the list is the back button (narrow) or another row.
+        if (num === selected) return
         setSelected(num)
         setDraft('')
         setSendError('')
@@ -2832,10 +2841,10 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         setEditingChannel(false)
         try {
           if (num != null && repo && typeof localStorage !== 'undefined') {
-            localStorage.setItem('dsh-github-chat:last:' + repo, JSON.stringify({ mode: modeRef.current, number: num }))
+            localStorage.setItem('dsh-relay:last:' + repo, JSON.stringify({ mode: modeRef.current, number: num }))
           }
         } catch { /* storage unavailable */ }
-      }, [repo])
+      }, [repo, selected])
 
       const selectChannel = useCallback((num) => {
         modeRef.current = 'channels'
@@ -2853,7 +2862,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
 
       // Remember the last channel/issue per workspace and reopen it on entry.
       // Only once per repo, after both lists for that repo have loaded.
-      const restoreKey = 'dsh-github-chat:last:' + (repo || '')
+      const restoreKey = 'dsh-relay:last:' + (repo || '')
       useEffect(() => {
         if (!repo || restoredRepoRef.current === repo) return
         if (selected != null || newOpen || newChannelOpen || editingChannel) return
@@ -3157,7 +3166,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
           h(ChatIcon, { size: 20 }),
-          h('h2', { className: 'ghc-title' }, '仓库聊天'),
+          h('h2', { className: 'ghc-title' }, '接力'),
           h('span', { className: 'ghc-grow' }),
           // Navigation lives in the host's right-sidebar tab strip (聊天 / 分支 /
           // 成员 / 动态 / 记忆 are each a registered tab), so the header carries
@@ -3188,6 +3197,10 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
               }),
             ),
             h('div', { className: 'ghc-sidebar-scroll' },
+                  h('button', {
+                    type: 'button', className: 'ghc-inbox-entry',
+                    onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
+                  }, h(InboxIcon, { size: 16 }), h('span', { className: 'ghc-inbox-entry-label' }, '收件箱'), h(InboxBadge)),
                   h('section', { className: 'ghc-section' },
                     h('div', { className: 'ghc-section-head' },
                       h('h3', { className: 'ghc-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
@@ -3340,7 +3353,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       )
     }
 
-    const INBOX_PANEL_ID = 'github-chat-inbox'
+    const INBOX_PANEL_ID = 'relay-inbox'
     const INBOX_REASONS = { mention: '提及', team_mention: '提及团队', review_requested: '请求 review', assigned: '指派' }
 
     function InboxIcon({ size = 18 }) {
@@ -3441,15 +3454,17 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       )
     }
 
-    const TAB_ID = '@local/dsh-github-chat'
-    const TAB_KIND = 'github-chat'
-    const BRANCH_ID = '@local/dsh-github-chat/branches'
-    const BRANCH_KIND = 'github-branches'
-    const MEMBERS_ID = '@local/dsh-github-chat/members'
-    const MEMBERS_KIND = 'github-members'
-    const ACTIVITY_ID = '@local/dsh-github-chat/activity'
+    const TAB_ID = '@local/dsh-relay'
+    const TAB_KIND = 'relay'
+    const BRANCH_ID = '@local/dsh-relay/branches'
+    const BRANCH_KIND = 'relay-branches'
+    const MEMBERS_ID = '@local/dsh-relay/members'
+    const MEMBERS_KIND = 'relay-members'
+    const ACTIVITY_ID = '@local/dsh-relay/activity'
     const ACTIVITY_KIND = 'github-agent-activity'
-    const MEMORY_ID = '@local/dsh-github-chat/memory'
+    const INBOX_ID = '@local/dsh-relay/inbox'
+    const INBOX_KIND = 'github-inbox'
+    const MEMORY_ID = '@local/dsh-relay/memory'
     const MEMORY_KIND = 'github-memory'
 
     /** Compact button shown in the Session title row; opens the right-sidebar tab. */
@@ -3457,9 +3472,9 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       return h('button', {
         type: 'button',
         className: 'ghc-header-action',
-        title: '在右侧栏打开仓库聊天（对话与输入框保持可见）',
+        title: '在右侧栏打开接力（对话与输入框保持可见）',
         onClick: () => { if (props && typeof props.open === 'function') props.open() },
-      }, h(ChatIcon, { size: 15 }), h('span', null, '仓库聊天'))
+      }, h(ChatIcon, { size: 15 }), h('span', null, '接力'))
     }
 
     return {
@@ -3493,13 +3508,13 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the
       // DSH composer stays visible while you read GitHub threads.
-      inject: ['slots', 'sidebarRightTabs', 'sidebarRight', 'layout'],
+      inject: ['slots', 'sidebarRightTabs', 'sidebarRight'],
       apply(ctx) {
         // Scoped stylesheet for this plugin's UI (tokens from the host theme).
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}
           const el = document.createElement('style')
-          el.setAttribute('data-dsh-github-chat', '')
+          el.setAttribute('data-dsh-relay', '')
           el.textContent = CSS
           document.head.appendChild(el)
           return () => { el.remove() }
@@ -3507,18 +3522,18 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: TAB_ID,
           kind: TAB_KIND,
-          title: () => '仓库聊天',
+          title: () => '接力',
           guide: [{
             id: TAB_KIND,
             order: 50,
-            title: () => '仓库聊天',
+            title: () => '接力',
             description: () => '把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看',
           }],
         }))
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
           key: TAB_ID,
-          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND), openMembers: () => ctx.sidebarRight.openTab(MEMBERS_KIND), openActivity: () => ctx.sidebarRight.openTab(ACTIVITY_KIND), openMemory: () => ctx.sidebarRight.openTab(MEMORY_KIND) }),
+          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND), openMembers: () => ctx.sidebarRight.openTab(MEMBERS_KIND), openActivity: () => ctx.sidebarRight.openTab(ACTIVITY_KIND), openMemory: () => ctx.sidebarRight.openTab(MEMORY_KIND), openInbox: () => ctx.sidebarRight.openTab(INBOX_KIND) }),
         }, ChatPanel)))
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: BRANCH_ID,
@@ -3582,27 +3597,32 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         }, MemoryPanel)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
-          id: 'github-chat-open',
+          id: 'relay-open',
           order: 50,
-          label: '仓库聊天',
+          label: '接力',
           inject: () => ({ open: () => ctx.sidebarRight.openTab(TAB_KIND) }),
         }, HeaderOpenButton)))
         const openInboxThread = (target) => {
           if (!target || !target.repo) return
           inboxJumpStore.set({ repo: target.repo, number: target.number })
-          try { ctx.layout.selectPanel('conversation') } catch { /* layout may be unavailable */ }
           try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ }
         }
-        ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main', key: INBOX_PANEL_ID,
+        ctx.effect(() => ctx.sidebarRightTabs.register({
+          id: INBOX_ID,
+          kind: INBOX_KIND,
+          title: () => '收件箱',
+          guide: [{
+            id: INBOX_KIND,
+            order: 46,
+            title: () => '收件箱',
+            description: () => '待处理的 GitHub 通知与最近的 Agent 动态（不占用主对话）',
+          }],
+        }))
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: INBOX_ID,
           inject: () => ({ openThread: openInboxThread }),
         }, InboxPanel)))
-        ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist', id: INBOX_PANEL_ID, order: 1, label: () => '收件箱',
-        }, InboxIcon)))
-        ctx.effect(() => ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
-          name: 'sidebar.panellist.trailing', id: INBOX_PANEL_ID, order: 0,
-        }, InboxBadge)))
       },
     }
   },
