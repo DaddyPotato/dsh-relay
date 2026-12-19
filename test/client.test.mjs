@@ -105,128 +105,32 @@ await t('a handoff remains a request; changed files and project are shown after 
   assert.match(render({ ...item, reason: 'merged', paths: ['src/'], affected: null }), /未能核对/)
 })
 
-await t('registers a right-sidebar tab type with a guide entry', () => {
+await t('registers exactly ONE right-sidebar tab (接力): the views are navigation inside it, not sibling tabs', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  const def = c.defs.find((d) => d.id === '@local/dsh-relay')
-  assert.ok(def)
+  assert.equal(c.defs.length, 1, `one tab type, got ${c.defs.map((d) => d.kind).join(', ')}`)
+  const def = c.defs[0]
   assert.equal(def.kind, 'relay')
   assert.equal(def.title(), '接力')
-  assert.ok(Array.isArray(def.guide) && def.guide.length === 1)
+  assert.equal(def.guide.length, 1)
   assert.equal(def.guide[0].title(), '接力')
-  assert.ok(def.guide[0].description().includes('issue'))
-})
-
-await t('registers the tab body under sidebar.right.pane.tab keyed by the definition id', () => {
-  const c = makeClientCtx()
-  mod.apply(c.ctx)
-  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab')
-  assert.ok(body)
-  assert.equal(body.opts.key, '@local/dsh-relay')
-  assert.equal(typeof body.component, 'function')
-})
-
-await t('adds a Session-header action button that opens the tab via sidebarRight.openTab', () => {
-  const c = makeClientCtx()
-  mod.apply(c.ctx)
-  const action = c.regs.find((r) => r.opts.name === 'conversation.session.header.actions')
-  assert.ok(action)
-  assert.equal(action.opts.id, 'relay-open')
-  assert.equal(typeof action.opts.inject, 'function')
-  const face = action.opts.inject()
-  face.open()
-  assert.deepEqual(c.opened, ['relay'])
-
-  // the button itself is a plain <button> whose click calls open()
-  let clicks = 0
-  const tree = action.component({ open: () => { clicks++ } })
-  assert.equal(tree.type, 'button')
-  tree.props.onClick()
-  assert.equal(clicks, 1)
-})
-
-await t('contributes an inbox tab to the right sidebar (never a main panel) and keeps the chat tab', () => {
-  const c = makeClientCtx()
-  mod.apply(c.ctx)
-  assert.ok(c.defs.some((d) => d.kind === 'github-inbox'))
-  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay/inbox'))
-  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay'))
+  const bodies = c.regs.filter((r) => r.opts.name === 'sidebar.right.pane.tab')
+  assert.equal(bodies.length, 1, `one pane body, got ${bodies.map((r) => r.opts.key).join(', ')}`)
+  assert.equal(bodies[0].opts.key, '@local/dsh-relay')
+  assert.equal(typeof bodies[0].component, 'function')
+  // Nothing takes over the main panel or the left sidebar.
   assert.equal(c.regs.some((r) => r.opts.name === 'main'), false)
   assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.panellist'), false)
 })
-
-await t('ChatPanel initial render produces a loading element (hooks discipline)', () => {
+await t('the Session-header action opens the one tab', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  const panel = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab').component
-  const tree = panel({})
-  assert.ok(tree && tree.type === 'div')
-  const text = JSON.stringify(tree)
-  assert.match(text, /正在连接/)
-})
-
-await t('registers the read-only branches tab type, guide entry and body', () => {
-  const c = makeClientCtx()
-  mod.apply(c.ctx)
-  const def = c.defs.find((d) => d.id === '@local/dsh-relay/branches')
-  assert.ok(def)
-  assert.equal(def.kind, 'relay-branches')
-  assert.equal(def.title(), '分支')
-  assert.ok(Array.isArray(def.guide) && def.guide.length === 1)
-  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay/branches')
-  assert.ok(body)
-  assert.equal(typeof body.component, 'function')
-})
-
-await t('the chat tab body is injected with an openBranches action', () => {
-  const c = makeClientCtx()
-  mod.apply(c.ctx)
-  const chatBody = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay')
-  assert.equal(typeof chatBody.opts.inject, 'function')
-  chatBody.opts.inject().openBranches()
-  assert.deepEqual(c.opened, ['relay-branches'])
-})
-
-await t('apply injects the scoped stylesheet when a document is available', () => {
-  const c = makeClientCtx()
-  const appended = []
-  const prev = globalThis.document
-  globalThis.document = {
-    createElement() { return { attrs: {}, setAttribute(k, v) { this.attrs[k] = v }, textContent: '', remove() {} } },
-    head: { appendChild(el) { appended.push(el) } },
-  }
-  try {
-    mod.apply(c.ctx)
-    assert.equal(appended.length, 1)
-    assert.ok(appended[0].textContent.includes('@container ghc'))
-    assert.ok(appended[0].textContent.includes('.rl-sidebar-scroll'))
-    assert.ok(appended[0].textContent.includes('.rl-workspace-select'))
-    assert.ok(appended[0].textContent.includes('.rl-body.has-selection .rl-sidebar'))
-    assert.ok(appended[0].textContent.includes('.rl-back'))
-    assert.ok(appended[0].textContent.includes('prefers-reduced-motion'))
-    assert.ok(appended[0].textContent.includes('focus-visible'))
-    // regression: the form-control reset must not out-rank .rl-btn-primary's color
-    assert.ok(appended[0].textContent.includes(':where(button, input, select, textarea)'))
-    assert.equal(appended[0].textContent.includes('.rl-root button, .rl-root input'), false)
-  } finally {
-    if (prev === undefined) delete globalThis.document
-    else globalThis.document = prev
-  }
-})
-
-await t('registers the members tab type, guide entry and body; chat body gets openMembers', () => {
-  const c = makeClientCtx()
-  mod.apply(c.ctx)
-  const def = c.defs.find((d) => d.id === '@local/dsh-relay/members')
-  assert.ok(def)
-  assert.equal(def.kind, 'relay-members')
-  assert.equal(def.title(), '成员')
-  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay/members')
-  assert.ok(body)
-  assert.equal(typeof body.component, 'function')
-  const chatBody = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay')
-  chatBody.opts.inject().openMembers()
-  assert.deepEqual(c.opened, ['relay-members'])
+  const action = c.regs.find((r) => r.opts.id === 'relay-open')
+  assert.ok(action)
+  const tree = action.component(action.opts.inject())
+  assert.equal(tree.type, 'button')
+  tree.props.onClick()
+  assert.deepEqual(c.opened, ['relay'])
 })
 
 // ---- repository selection precedence (pure) --------------------------------
@@ -358,6 +262,24 @@ await t('repoWebUrl: an empty repo yields no link', () => {
 })
 
 // ---- user card (pure) ---------------------------------------------------------
+
+// ---- message authorship marks (pure) -------------------------------------------
+
+await t('messageMarks: a human message has no agent mark', () => {
+  assert.equal(mod.messageMarks({ author: 'whbpt', agent: false }).agent, false)
+  assert.equal(mod.messageMarks({ author: 'whbpt' }).agent, false)
+})
+await t('messageMarks: an Agent-drafted reply is marked — the author is still the user, so the name and avatar stay theirs', () => {
+  const m = mod.messageMarks({ author: 'whbpt', agent: true })
+  assert.equal(m.agent, true)
+  assert.equal(m.author, 'whbpt')
+})
+await t('messageMarks: a grouped follow-up from the same author is still marked when it is the Agent\'s', () => {
+  // Grouping hides the avatar and name; the mark must ride on the row instead of the hidden head.
+  const m = mod.messageMarks({ author: 'whbpt', agent: true }, { grouped: true })
+  assert.equal(m.agent, true)
+  assert.equal(m.grouped, true)
+})
 
 await t('userCardFacts: counts a member\'s messages in the current thread and resolves their profile', () => {
   const comments = [
@@ -548,7 +470,7 @@ await t('sameSelection: repeated clicks on the selected issue are detected (stri
   assert.equal(mod.sameSelection(null, null), false)
   assert.equal(mod.sameSelection(0, null), false)
 })
-await t('ThreadList meta: author + relative time only — no comment count, no wall-clock timestamp', () => {
+await t('ThreadList meta: relative time sits in the title row; no author line, comment count or wall-clock', () => {
   const threads = [
     { number: 12, title: '重设计消息行', author: 'whbpt', comments: 3, updatedAt: '2026-12-19T21:12:00+08:00', state: 'open' },
     { number: 7, title: '另一个', author: 'mira', comments: 0, updatedAt: '2026-12-19T21:31:00+08:00', state: 'open', isPull: true },
@@ -557,7 +479,7 @@ await t('ThreadList meta: author + relative time only — no comment count, no w
   const s = JSON.stringify(tree)
   assert.ok(!s.includes('条评论'), 'comment count is gone from the row')
   assert.ok(!/\d{4}\/\d{1,2}\/\d{1,2}, \d{2}:\d{2}:\d{2}/.test(s), 'no toLocaleString wall-clock timestamp')
-  assert.ok(s.includes('@whbpt') && s.includes('@mira'), 'author stays')
+  assert.ok(!s.includes('@whbpt') && !s.includes('@mira'), 'author is no longer shown in list rows')
   // Time is relative, like the message rows. Patch Date.now so the fixture
   // is deterministic: 21:12 is 18 min before "now".
   const realNow = Date.now

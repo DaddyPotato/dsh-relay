@@ -1350,6 +1350,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
 .rl-item-title { display: flex; align-items: center; gap: 4px; }
 .rl-item-title > .rl-grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-item-title-text { flex: 1 1 auto; min-width: 0; }
+.rl-item-time { flex: 0 0 auto; color: var(--rl-muted); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rl-row-act { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--rl-muted); cursor: pointer; opacity: 0; transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out; }
 .rl-item:hover .rl-row-act, .rl-item:focus-within .rl-row-act { opacity: 1; }
 .rl-row-act:hover { background: var(--rl-bg); color: var(--rl-accent); }
@@ -1662,12 +1664,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             h('span', { className: 'rl-badge' }, t.isPull ? 'PR' : 'Issue'),
             t.state && t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
           ),
-          h('div', { className: 'rl-item-title' }, t.title),
-          // Author + relative time, nothing else: the comment count is only
-          // interesting once you are inside, and a wall-clock timestamp is the
-          // noisiest way to say "recent". Full time stays on hover.
-          h('div', { className: 'rl-meta', title: t.updatedAt ? when(t.updatedAt) : undefined },
-            '@' + t.author + (t.updatedAt ? ' · ' + relativeWhen(t.updatedAt) : '')),
+          h('div', { className: 'rl-item-title' },
+            h('span', { className: 'rl-grow rl-item-title-text' }, t.title),
+            t.updatedAt ? h('span', { className: 'rl-item-time', title: when(t.updatedAt) }, relativeWhen(t.updatedAt)) : null,
+          ),
         )),
       )
     }
