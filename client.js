@@ -379,6 +379,8 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      "在 GitHub 管理组织邀请": "Manage organization invitations on GitHub",
+      "组织": "Organization",
       "打开 GitHub 组织邀请": "Open GitHub organization invitations",
       "组织邀请需要到 GitHub 接受：": "Organization invitations must be accepted on GitHub:",
       "忽略": "Decline",
@@ -2715,7 +2717,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       )
     }
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, repoInfo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, repoInfo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase, onProposeTask }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const menuRef = useRef(null)
@@ -3010,6 +3012,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 }, h(MoreIcon)),
                 menuId === c.id ? h('div', { className: 'rl-menu rl-msg-menu', role: 'menu', 'aria-label': '更多操作' },
                   h('button', { type: 'button', className: 'rl-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); copyLink(c) } }, h(LinkIcon), '复制链接'),
+                  onProposeTask ? h('button', { type: 'button', className: 'rl-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); onProposeTask({ id: c.id, author: c.author, body: c.body }) } }, '转为任务') : null,
                   isMine ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                   isMine ? h('button', { type: 'button', className: 'rl-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); startEdit(c) } }, h(EditIcon), '编辑') : null,
                   isMine ? h('button', { type: 'button', className: 'rl-menu-item rl-menu-item-danger', role: 'menuitem', disabled: busyId === 'del:' + c.id, onClick: () => { setMenuId(null); removeComment(c) } }, h(TrashIcon), '删除') : null,
@@ -4547,6 +4550,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [wakeNote, setWakeNote] = useState('')
       const [draftNote, setDraftNote] = useState('')
       const [newOpen, setNewOpen] = useState(false)
+      // 转为任务: a message chosen as the seed of a task proposal (human confirms before anything is created).
+      const [taskSeed, setTaskSeed] = useState(null)
+      const proposeTask = useCallback((src) => { setNewOpen(false); setNewChannelOpen(false); setEditingChannel(false); setTaskSeed(src) }, [])
 
       // Slack-like channel mode: one dedicated chat repo, issues carrying the
       // channel label are channels; their comment streams are the timelines.
@@ -5466,6 +5472,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               ? h(NewChannelForm, { repo, onDone: onChannelCreated, onCancel: () => setNewChannelOpen(false) })
               : mode === 'channels' && editingChannel && detail
                 ? h(ChannelEditForm, { repo, detail, onDone: onChannelEdited, onCancel: () => setEditingChannel(false) })
+                : taskSeed
+                  ? h(TaskProposeForm, { repo, number: detail ? detail.number : '', source: taskSeed, login: currentViewer && currentViewer.login, onDone: () => { setTaskSeed(null); setDraftNote('已保存为待确认任务，到「任务」里确认后才会创建 Issue') }, onCancel: () => setTaskSeed(null) })
                 : mode !== 'channels' && newOpen
                   ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
                   : selected == null && !detail && !detailLoading && !detailError && !newOpen && !newChannelOpen
@@ -5474,6 +5482,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                         onNewIssue: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) },
                       })
                     : h(ThreadView, {
+                      onProposeTask: proposeTask,
                       detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote,
                       draftNote,
                       repo, repoInfo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
@@ -5752,6 +5761,52 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       )
     }
 
+    // ---- 转为任务: a message becomes a task proposal the human confirms -------------
+    // Selecting "转为任务" on a comment opens this form pre-filled with the
+    // comment. It does NOT create anything: the proposal is saved locally
+    // (same shape as a follow-up) and shown in 任务 → 待确认, where the human
+    // confirms owner / deps / acceptance before the issue is created.
+    function TaskProposeForm({ repo, number, source, onDone, onCancel, login }) {
+      const [title, setTitle] = useState(() => (source.body || source.title || '').replace(/\s+/g, ' ').trim().slice(0, 80))
+      const [owner, setOwner] = useState(login || '')
+      const [deps, setDeps] = useState('')
+      const [acceptance, setAcceptance] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [err, setErr] = useState('')
+      const submit = async () => {
+        if (!title.trim()) { setErr('标题不能为空'); return }
+        setBusy(true); setErr('')
+        try {
+          await api('/tasks/propose', { method: 'POST', body: { repo, number, title: title.trim(), owner: owner.trim(), deps: deps.trim(), acceptance: acceptance.trim(), source: { id: source.id, author: source.author, body: String(source.body || '').slice(0, 500) } } })
+          onDone && onDone()
+        } catch (e) { setErr(String((e && e.message) || e)) } finally { setBusy(false) }
+      }
+      return h('div', { className: 'rl-main rl-task-propose' },
+        h('div', { className: 'rl-thread-head' },
+          h('div', { className: 'rl-thread-title' }, '转为任务'),
+          h('span', { className: 'rl-grow' }),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: onCancel, disabled: busy }, '取消'),
+        ),
+        h('div', { className: 'rl-form' },
+          h('p', { className: 'rl-meta' }, '先确认标题、负责人、依赖和验收条件，再创建 Issue（标签 relay-task）。现在什么都不会发出去。'),
+          h('label', { className: 'rl-field' }, h('span', { className: 'rl-label' }, '标题'),
+            h('input', { className: 'rl-input', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true })),
+          h('label', { className: 'rl-field' }, h('span', { className: 'rl-label' }, '负责人（GitHub 登录名，可空）'),
+            h('input', { className: 'rl-input', value: owner, placeholder: '例如 chen', onChange: (e) => setOwner(e.target.value) })),
+          h('label', { className: 'rl-field' }, h('span', { className: 'rl-label' }, '依赖（owner/repo#number，逗号分隔，可空）'),
+            h('input', { className: 'rl-input', value: deps, placeholder: 'acme/api#12', onChange: (e) => setDeps(e.target.value) })),
+          h('label', { className: 'rl-field' }, h('span', { className: 'rl-label' }, '验收条件（可空）'),
+            h('input', { className: 'rl-input', value: acceptance, onChange: (e) => setAcceptance(e.target.value) })),
+          source.body ? h('div', { className: 'rl-meta' }, '来源：@' + source.author + '：' + String(source.body).replace(/\s+/g, ' ').slice(0, 120)) : null,
+          err ? h('div', { className: 'rl-form-error' }, err) : null,
+          h('div', { className: 'rl-form-actions' },
+            h('button', { type: 'button', className: 'rl-btn', onClick: onCancel, disabled: busy }, '取消'),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存为待确认'),
+          ),
+        ),
+      )
+    }
+
     /** Non-interactive unread count shown in the sidebar row (sidebar.panellist.trailing). */
     function InboxBadge() {
       const [count, setCount] = useState(0)
@@ -5762,7 +5817,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           api('/invitations').catch(() => ({ repository: [] })),
         ]).then(([d, inv]) => {
           if (cancelled) return
-          const invitations = (inv && Array.isArray(inv.repository)) ? inv.repository.length : 0
+          const invitations = ((inv && Array.isArray(inv.repository)) ? inv.repository.length : 0)
+            + ((inv && Array.isArray(inv.organization)) ? inv.organization.length : 0)
           setCount((d.entries || []).length + (d.followups || []).filter(r => r.attention).length + invitations)
         }).catch(() => {})
         load()
@@ -5786,11 +5842,16 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
     function TasksView({ openThread }) {
       const [tasks, setTasks] = useState(null)
+      const [proposals, setProposals] = useState([])
       const [error, setError] = useState('')
       const [busy, setBusy] = useState('')
       const [note, setNote] = useState('')
-      const load = () => api('/tasks').then((d) => { setTasks(d.tasks || []); setError('') }).catch((e) => setError(String((e && e.message) || e)))
-      useEffect(() => { let cancelled = false; api('/tasks').then((d) => { if (!cancelled) { setTasks(d.tasks || []); setError('') } }).catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) }); return () => { cancelled = true } }, [])
+      const load = () => api('/tasks').then((d) => { setTasks(d.tasks || []); setProposals(d.proposals || []); setError('') }).catch((e) => setError(String((e && e.message) || e)))
+      useEffect(() => { let cancelled = false; api('/tasks').then((d) => { if (!cancelled) { setTasks(d.tasks || []); setProposals(d.proposals || []); setError('') } }).catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) }); return () => { cancelled = true } }, [])
+      const decide = async (path, id, okNote) => {
+        setBusy(id + path); setNote('')
+        try { await api(path, { method: 'POST', body: { id } }); setNote(okNote); await load() } catch (e) { setNote('失败：' + String((e && e.message) || e)) } finally { setBusy('') }
+      }
       const act = async (path, body, okNote) => {
         setBusy(path); setNote('')
         try { await api(path, { method: 'POST', body }); setNote(okNote); await load() } catch (e) { setNote('失败：' + String((e && e.message) || e)) } finally { setBusy('') }
@@ -5807,7 +5868,23 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               : (!t.owner ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/claim', { repo: t.repo, number: t.number }, '已认领 ' + t.repo + '#' + t.number) }, '认领') : null),
           )))
         : h('div', { className: 'rl-empty' }, error ? '' : (tasks === null ? '正在读取…' : '还没有共享任务。在聊天里让自己的 Agent 用 relay_task 建一条。'))
+      const proposed = proposals.length
+        ? h('div', { className: 'rl-inbox-list' }, proposals.map((p) => h('div', { key: p.id, className: 'rl-inbox-row' + (p.status !== 'proposed' ? ' is-done' : '') },
+            h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '待确认'),
+            h('div', { className: 'rl-inbox-main' },
+              h('span', { className: 'rl-inbox-title' }, p.title),
+              h('span', { className: 'rl-inbox-meta' }, p.repo + (p.number ? ' #' + p.number : '') + (p.owner ? ' · 负责人 @' + p.owner : '') + (p.deps && p.deps.length ? ' · 等 ' + p.deps.join('、') : '') + (p.acceptance ? ' · 验收：' + p.acceptance : '') + (p.source ? ' · 来自 @' + p.source.author + ' 的消息' : (p.by ? ' · @' + p.by + ' 提议' : ''))),
+            ),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: busy !== '', onClick: () => decide('/tasks/proposals/confirm', p.id, '已创建 ' + p.title) }, '创建'),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busy !== '', onClick: () => decide('/tasks/proposals/reject', p.id, '已丢弃') }, '丢弃'),
+          )))
+        : null
       return h('div', { className: 'rl-inbox-page' },
+        proposed ? h('section', { className: 'rl-inbox-section' },
+          h('h3', { className: 'rl-section-title' }, '待确认 · ' + proposals.length),
+          h('div', { className: 'rl-meta' }, '这些还没有变成 Issue。确认负责人、依赖和验收条件后再创建。'),
+          proposed,
+        ) : null,
         h('section', { className: 'rl-inbox-section' },
           h('h3', { className: 'rl-section-title' }, '我的任务' + (tasks && tasks.length ? ' · ' + tasks.length : '')),
           error ? h('div', { className: 'rl-notice rl-error' }, error) : null,
@@ -5895,7 +5972,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [tick, setTick] = useState(0)
       const [accepting, setAccepting] = useState(0)
       const [invites, setInvites] = useState([])
-      const [inviteOrg, setInviteOrg] = useState({ supported: false, url: 'https://github.com/settings/organizations' })
+      const [orgInvites, setOrgInvites] = useState([])
+      const [inviteOrg, setInviteOrg] = useState({ url: 'https://github.com/settings/organizations' })
       const [inviteBusy, setInviteBusy] = useState(0)
       const [inviteError, setInviteError] = useState('')
       const save = async data => {
@@ -5947,7 +6025,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             setFollowups(ib.followups || [])
             setActivity((act && act.entries) || [])
             setInvites((inv && Array.isArray(inv.repository)) ? inv.repository : [])
-            if (inv && inv.organization) setInviteOrg(inv.organization)
+            setOrgInvites((inv && Array.isArray(inv.organization)) ? inv.organization : [])
             setInviteError((inv && inv.error) || '')
             setError(ib.followupError || ''); setLoading(false)
           })
@@ -5959,20 +6037,23 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         track('inbox.open_thread')
         if (typeof openThread === 'function') openThread({ repo: e.repo, number: e.number, title: e.title || '' })
       }
-      const inviteAct = async (id, accept) => {
+      const inviteAct = async (kind, target, accept) => {
         if (inviteBusy) return
-        setInviteBusy(id); setInviteError('')
+        const key = kind + ':' + target
+        setInviteBusy(key); setInviteError('')
         try {
-          await api(accept ? '/invitation/accept' : '/invitation/decline', { method: 'POST', body: { id } })
-          setInvites((prev) => prev.filter((x) => x.id !== id))
+          await api(accept ? '/invitation/accept' : '/invitation/decline', { method: 'POST', body: kind === 'org' ? { org: target } : { id: target } })
+          if (kind === 'org') setOrgInvites((prev) => prev.filter((x) => x.org !== target))
+          else setInvites((prev) => prev.filter((x) => x.id !== target))
           setTick((v) => v + 1)
         } catch (e) { setInviteError(String((e && e.message) || e)) } finally { setInviteBusy(0) }
       }
       const ago = (iso) => relativeWhen(iso)
       const memLabel = (e) => (MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot || ''
 
-      const count = inbox.length + followups.filter(r => r.attention).length + invites.length
+      const count = inbox.length + followups.filter(r => r.attention).length + invites.length + orgInvites.length
       const orgInviteUrl = (inviteOrg && inviteOrg.url) || 'https://github.com/settings/organizations'
+      const inviteCount = invites.length + orgInvites.length
       return h('div', { className: 'rl-root rl-inbox-page' },
         h('div', { className: 'rl-header' },
           h(InboxIcon, { size: 20 }),
@@ -5987,20 +6068,30 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         h('div', { className: 'rl-inbox-body' },
           section === 'alerts' ? h(AlertSettings) : null,
           h('section', { className: 'rl-inbox-section' },
-            h('h3', { className: 'rl-section-title' }, '待接受邀请' + (invites.length ? ' · ' + invites.length : '')),
+            h('h3', { className: 'rl-section-title' }, '待接受邀请' + (inviteCount ? ' · ' + inviteCount : '')),
             inviteError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, inviteError) : null,
-            invites.length
-              ? h('div', { className: 'rl-inbox-list' }, invites.map((inv) => h('div', { key: inv.id, className: 'rl-inbox-row' },
-                  h('span', { className: 'rl-inbox-kind' }, '邀请'),
-                  h('div', { className: 'rl-inbox-main' },
-                    h('span', { className: 'rl-inbox-title' }, inv.repo),
-                    h('span', { className: 'rl-inbox-meta' }, (inv.inviter ? '@' + inv.inviter + ' · ' : '') + (inv.permissions || '') + (inv.createdAt ? ' · ' + ago(inv.createdAt) : '')),
-                  ),
-                  h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: inviteBusy !== 0, onClick: () => inviteAct(inv.id, true) }, inviteBusy === inv.id ? '…' : '接受'),
-                  h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: inviteBusy !== 0, onClick: () => inviteAct(inv.id, false) }, '忽略'),
-                )))
+            inviteCount
+              ? h('div', { className: 'rl-inbox-list' }, [
+                  ...invites.map((inv) => h('div', { key: 'repo:' + inv.id, className: 'rl-inbox-row' },
+                    h('span', { className: 'rl-inbox-kind' }, '仓库'),
+                    h('div', { className: 'rl-inbox-main' },
+                      h('span', { className: 'rl-inbox-title' }, inv.repo),
+                      h('span', { className: 'rl-inbox-meta' }, (inv.inviter ? '@' + inv.inviter + ' · ' : '') + (inv.permissions || '') + (inv.createdAt ? ' · ' + ago(inv.createdAt) : '')),
+                    ),
+                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, true) }, inviteBusy === 'repo:' + inv.id ? '…' : '接受'),
+                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, false) }, '忽略'),
+                  )),
+                  ...orgInvites.map((inv) => h('div', { key: 'org:' + inv.org, className: 'rl-inbox-row' },
+                    h('span', { className: 'rl-inbox-kind' }, '组织'),
+                    h('div', { className: 'rl-inbox-main' },
+                      h('span', { className: 'rl-inbox-title' }, inv.org),
+                      h('span', { className: 'rl-inbox-meta' }, inv.role || 'member'),
+                    ),
+                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: inviteBusy !== 0, onClick: () => inviteAct('org', inv.org, true) }, inviteBusy === 'org:' + inv.org ? '…' : '接受'),
+                  )),
+                ])
               : h('div', { className: 'rl-empty' }, '没有待接受的仓库邀请。'),
-            h('div', { className: 'rl-invite-org' }, '组织邀请需要到 GitHub 接受：', h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '打开 GitHub 组织邀请')),
+            h('div', { className: 'rl-invite-org' }, h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '在 GitHub 管理组织邀请')),
           ),
           h('section', { className: 'rl-inbox-section' },
             h('div', { className: 'rl-follow-actions' },
@@ -6131,7 +6222,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       NewChannelForm,
       ChannelEditForm,
       UserCard,
-      TasksView, RequestsView, PermissionsView,
+      TasksView, RequestsView, PermissionsView, TaskProposeForm,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the
