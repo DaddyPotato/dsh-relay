@@ -294,7 +294,10 @@ export function apply(ctx, config) {
   // spent. Enforced per call by a monotonic guard; Agents outside a window
   // are untouched.
   const requestWindows = new RequestWindows({ maxSteps: Number(config.readOnlyMaxSteps ?? 12) })
+  // The guard is hardening: on a runtime without `tools.guard` the plugin must
+  // still load (the wake text and the permission table remain in force).
   ctx.inject(['tools'], (scope) => {
+    if (typeof scope.tools?.guard !== 'function') { warn('relay: tools.guard unavailable; read-only sandbox not enforced on this runtime'); return }
     scope.effect(() => scope.tools.guard(requestWindows.guard()))
   })
   // Human input closes the window; each admitted step spends one unit of budget.
