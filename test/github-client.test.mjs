@@ -258,4 +258,30 @@ await t('ensureLabel returns early when the label already exists', async () => {
   assert.equal(calls[0].init.method, 'GET')
 })
 
+await t('updateComment / deleteComment / reactions use per-comment endpoints', async () => {
+  const calls = []
+  const { client } = makeClient((url, init) => {
+    calls.push({ url, method: init.method, body: init.body })
+    if (init.method === 'DELETE') return new Response(null, { status: 204 })
+    if (url.includes('/reactions')) {
+      if (init.method === 'POST') return json({ id: 9, content: 'heart', user: { login: 'me' } })
+      return json([{ id: 7, content: '+1', user: { login: 'me' } }, { id: 8, content: '+1', user: { login: 'x' } }])
+    }
+    if (init.method === 'PATCH') return json({ id: 5, body: 'edited', user: { login: 'me' }, created_at: 't', updated_at: 't2', html_url: 'u' })
+    return json({})
+  })
+  const updated = await client.updateComment('acme/chat', 5, 'edited')
+  assert.equal(updated.body, 'edited')
+  await client.deleteComment('acme/chat', 5)
+  const rs = await client.listCommentReactions('acme/chat', 5)
+  assert.deepEqual(rs, [{ id: 7, content: '+1', author: 'me' }, { id: 8, content: '+1', author: 'x' }])
+  const added = await client.createCommentReaction('acme/chat', 5, 'heart')
+  assert.equal(added.id, 9)
+  await client.deleteCommentReaction('acme/chat', 5, 7)
+  assert.ok(calls.some((c) => c.method === 'PATCH' && c.url.endsWith('/repos/acme/chat/issues/comments/5')))
+  assert.ok(calls.some((c) => c.method === 'DELETE' && c.url.includes('/repos/acme/chat/issues/comments/5')))
+  assert.ok(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/repos/acme/chat/issues/comments/5/reactions/7')))
+  assert.deepEqual(JSON.parse(calls.find((c) => c.url.includes('/reactions') && c.method === 'POST').body), { content: 'heart' })
+})
+
 console.log(`github client: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

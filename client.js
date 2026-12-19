@@ -163,6 +163,100 @@ window.__ModuleLoader__.load({
       return AVATAR_TONES[h % AVATAR_TONES.length]
     }
 
+    const SAFE_URL = /^https?:\/\//i
+    const REACTION_EMOJI = { '+1': '👍', '-1': '👎', laugh: '😄', hooray: '🎉', confused: '😕', heart: '❤️', rocket: '🚀', eyes: '👀' }
+    const QUICK_REACTIONS = ['+1', 'heart', 'hooray', 'rocket', 'eyes']
+
+    /** Parse inline Markdown to React nodes (safe: no innerHTML). */
+    function renderInline(text, keyPrefix) {
+      const s = String(text ?? '')
+      const out = []
+      const re = /(`[^`]+`)|(\[([^\]]+)\]\(([^)\s]+)\))|(\*\*[^*]+\*\*)|(__[^_]+__)|(~~[^~]+~~)|(\*[^*\n]+\*)|(_[^_\n]+_)|(@[A-Za-z0-9][A-Za-z0-9_.-]*)|(https?:\/\/[^\s<>()]+)/g
+      let last = 0
+      let m
+      let i = 0
+      while ((m = re.exec(s)) !== null) {
+        if (m.index > last) out.push(s.slice(last, m.index))
+        const tok = m[0]
+        if (m[1]) out.push(h('code', { key: keyPrefix + '-c' + i, className: 'ghc-inline-code' }, tok.slice(1, -1)))
+        else if (m[2]) {
+          const href = SAFE_URL.test(m[4]) ? m[4] : null
+          out.push(href
+            ? h('a', { key: keyPrefix + '-l' + i, className: 'ghc-md-link', href, target: '_blank', rel: 'noreferrer' }, m[3])
+            : m[3])
+        } else if (m[5] || m[6]) out.push(h('strong', { key: keyPrefix + '-b' + i }, tok.slice(2, -2)))
+        else if (m[7]) out.push(h('del', { key: keyPrefix + '-s' + i }, tok.slice(2, -2)))
+        else if (m[8] || m[9]) out.push(h('em', { key: keyPrefix + '-i' + i }, tok.slice(1, -1)))
+        else if (m[10]) out.push(h('span', { key: keyPrefix + '-m' + i, className: 'ghc-mention' }, tok))
+        else if (m[11]) {
+          out.push(h('a', { key: keyPrefix + '-u' + i, className: 'ghc-md-link', href: tok, target: '_blank', rel: 'noreferrer' }, tok))
+        }
+        last = m.index + tok.length
+        i++
+      }
+      if (last < s.length) out.push(s.slice(last))
+      return out
+    }
+
+    /** Block-level Markdown: fenced code, quotes, lists, headings, paragraphs. */
+    function renderMarkdown(text, prefix = 'md') {
+      const src = String(text ?? '').replace(/\r\n?/g, '\n')
+      const lines = src.split('\n')
+      const out = []
+      let i = 0
+      let bk = 0
+      while (i < lines.length) {
+        const line = lines[i]
+        if (/^\s*```/.test(line)) {
+          const code = []
+          i++
+          while (i < lines.length && !/^\s*```/.test(lines[i])) { code.push(lines[i]); i++ }
+          if (i < lines.length) i++
+          out.push(h('pre', { key: prefix + 'code' + bk++, className: 'ghc-codeblock' }, h('code', null, code.join('\n'))))
+          continue
+        }
+        if (/^\s*>\s?/.test(line)) {
+          const quote = []
+          while (i < lines.length && /^\s*>\s?/.test(lines[i])) { quote.push(lines[i].replace(/^\s*>\s?/, '')); i++ }
+          out.push(h('blockquote', { key: prefix + 'quote' + bk++, className: 'ghc-md-quote' },
+            quote.map((l, idx) => h('div', { key: idx }, renderInline(l, prefix + 'q' + bk + '-' + idx)))))
+          continue
+        }
+        if (/^\s*[-*+]\s+/.test(line)) {
+          const items = []
+          while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*[-*+]\s+/, '')); i++ }
+          out.push(h('ul', { key: prefix + 'ul' + bk++, className: 'ghc-md-list' },
+            items.map((it, idx) => h('li', { key: idx }, renderInline(it, prefix + 'u' + bk + '-' + idx)))))
+          continue
+        }
+        if (/^\s*\d+\.\s+/.test(line)) {
+          const items = []
+          while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*\d+\.\s+/, '')); i++ }
+          out.push(h('ol', { key: prefix + 'ol' + bk++, className: 'ghc-md-list' },
+            items.map((it, idx) => h('li', { key: idx }, renderInline(it, prefix + 'o' + bk + '-' + idx)))))
+          continue
+        }
+        if (/^\s*#{1,4}\s+/.test(line)) {
+          const txt = line.replace(/^\s*#{1,4}\s+/, '')
+          out.push(h('div', { key: prefix + 'h' + bk++, className: 'ghc-md-heading' }, renderInline(txt, prefix + 'h' + bk)))
+          i++
+          continue
+        }
+        if (!line.trim()) { i++; continue }
+        const para = []
+        while (i < lines.length && lines[i].trim()
+          && !/^\s*(```|>|[-*+]\s+|\d+\.\s+|#{1,4}\s+)/.test(lines[i])) { para.push(lines[i]); i++ }
+        if (para.length === 0) { out.push(lines[i]); i++; continue }
+        const children = []
+        para.forEach((l, idx) => {
+          if (idx > 0) children.push(h('br', { key: 'br' + idx }))
+          children.push(...renderInline(l, prefix + 'p' + bk + '-' + idx))
+        })
+        out.push(h('p', { key: prefix + 'p' + bk++, className: 'ghc-md-p' }, children))
+      }
+      return out.length ? out : ['']
+    }
+
     function SendIcon({ size }) {
       return h('svg', {
         width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
@@ -511,6 +605,43 @@ window.__ModuleLoader__.load({
 .ghc-send:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
 .ghc-composer-foot { padding: 0 4px; color: var(--ghc-muted); font-size: 10.5px; }
 
+/* ---- Slack-like message extras ---- */
+.ghc-md { white-space: normal; }
+.ghc-md p { margin: 0 0 5px; }
+.ghc-md p:last-child { margin-bottom: 0; }
+.ghc-md .ghc-inline-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; background: var(--ghc-surface-2); border-radius: 5px; padding: 1px 5px; }
+.ghc-md-link { color: var(--ghc-accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.ghc-md-link:hover { color: var(--ghc-accent-hover); }
+.ghc-md .ghc-mention { color: var(--ghc-accent); background: var(--ghc-tint); border-radius: 5px; padding: 0 4px; font-weight: 600; }
+.ghc-codeblock { margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: #1f2330; color: #e7eaf5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; }
+.ghc-md-quote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--ghc-accent); background: var(--ghc-surface-2); border-radius: 0 8px 8px 0; color: var(--ghc-muted); }
+.ghc-md-list { margin: 4px 0; padding-left: 20px; }
+.ghc-md-list li { margin: 2px 0; }
+.ghc-md-heading { margin: 6px 0 2px; font-weight: 700; font-size: 14px; }
+.ghc-msg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 4px; opacity: 0; transition: opacity 120ms ease-out; }
+.ghc-msg:hover .ghc-msg-actions, .ghc-msg:focus-within .ghc-msg-actions { opacity: 1; }
+.ghc-msg-act { appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font-size: 11px; font-weight: 600; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+.ghc-msg-act:hover { background: var(--ghc-hover); color: var(--ghc-ink); }
+.ghc-msg-act-danger:hover { color: var(--ghc-danger); }
+.ghc-msg-act:focus-visible, .ghc-react-btn:focus-visible, .ghc-reaction:focus-visible, .ghc-mention-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.ghc-react-btn { appearance: none; border: 0; background: transparent; font-size: 13px; line-height: 1; padding: 3px 5px; border-radius: 6px; cursor: pointer; opacity: 0.8; }
+.ghc-react-btn:hover { background: var(--ghc-hover); opacity: 1; }
+.ghc-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.ghc-reaction { appearance: none; border: 1px solid var(--ghc-rule); background: var(--ghc-surface); color: var(--ghc-ink); border-radius: 999px; padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
+.ghc-reaction:hover { border-color: var(--ghc-accent); background: var(--ghc-tint); }
+.ghc-msg-avatar-empty { visibility: hidden; }
+.ghc-bot-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: var(--ghc-tint); color: var(--ghc-accent); padding: 1px 5px; border-radius: 999px; }
+.ghc-msg.is-grouped { padding-top: 4px; }
+.ghc-msg-edit { margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.ghc-edit-textarea { min-height: 64px; border: 1px solid var(--ghc-rule-strong); background: var(--ghc-bg); border-radius: 10px; padding: 8px 10px; resize: vertical; }
+.ghc-msg-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.ghc-send-text { width: auto; height: 26px; padding: 0 12px; border-radius: 999px; font-size: 11px; font-weight: 600; box-shadow: none; }
+.ghc-mentions { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 2px 4px; }
+.ghc-mention-item { appearance: none; border: 0; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11px; font-weight: 600; padding: 3px 8px; cursor: pointer; }
+.ghc-mention-item:hover { background: var(--ghc-tint-strong); }
+.ghc-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--ghc-accent); background: var(--ghc-tint); border-radius: 999px; padding: 3px 10px; }
+@media (hover: none) { .ghc-msg-actions { opacity: 1; } }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -591,9 +722,14 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, extraActions, onBack }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, extraActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
+      const [reactions, setReactions] = useState({})
+      const [editingId, setEditingId] = useState(null)
+      const [editDraft, setEditDraft] = useState('')
+      const [busyId, setBusyId] = useState(null)
+      const [flash, setFlash] = useState('')
       const messageCount = detail ? detail.comments.length : 0
       useEffect(() => {
         const el = scrollRef.current
@@ -608,6 +744,65 @@ window.__ModuleLoader__.load({
         el.style.height = 'auto'
         el.style.height = Math.min(200, Math.max(44, el.scrollHeight || 44)) + 'px'
       }, [draft])
+
+      const say = (msg) => {
+        setFlash(msg)
+        if (typeof setTimeout === 'function') setTimeout(() => setFlash(''), 2600)
+      }
+
+      // Reactions are GitHub-only (Gitee has no reactions API).
+      useEffect(() => {
+        if (!detail || !reactionsEnabled || !repo) { setReactions({}); return undefined }
+        let cancelled = false
+        api('/reactions?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(detail.number))
+          .then((d) => { if (!cancelled) setReactions((d && d.reactions) || {}) })
+          .catch(() => { if (!cancelled) setReactions({}) })
+        return () => { cancelled = true }
+      }, [repo, reactionsEnabled, detail ? detail.number : null, detail ? detail.comments.map((c) => c.id + ':' + c.body).join('|') : ''])
+
+      const doReact = (commentId, content) => {
+        if (!repo || !detail || busyId) return
+        setBusyId('react:' + commentId)
+        api('/reaction', { method: 'POST', body: { repo, commentId, content } })
+          .then(() => api('/reactions?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(detail.number)))
+          .then((d) => setReactions((d && d.reactions) || {}))
+          .catch((e) => say(String((e && e.message) || e)))
+          .then(() => setBusyId(null))
+      }
+      const quoteComment = (c) => {
+        const body = String(c.body || '').trim()
+        const clipped = body.length > 240 ? body.slice(0, 240) + '…' : body
+        const quoted = '> ' + clipped.split('\n').join('\n> ') + '\n\n'
+        setDraft(quoted + (draft || ''))
+        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+      }
+      const copyLink = (c) => {
+        const url = c.url || (detail && detail.thread ? detail.thread.url : '')
+        if (!url) { say('没有可复制的链接'); return }
+        const clip = typeof navigator !== 'undefined' && navigator.clipboard ? navigator.clipboard : null
+        if (!clip || typeof clip.writeText !== 'function') { say('当前环境不支持复制'); return }
+        clip.writeText(url).then(() => say('链接已复制')).catch(() => say('复制失败'))
+      }
+      const startEdit = (c) => { setEditingId(c.id); setEditDraft(c.body || '') }
+      const saveEdit = (c) => {
+        if (!repo || busyId || !editDraft.trim()) return
+        setBusyId('edit:' + c.id)
+        api('/comment/update', { method: 'POST', body: { repo, id: c.id, body: editDraft } })
+          .then(() => { setEditingId(null); setEditDraft(''); if (typeof onRefresh === 'function') return onRefresh() })
+          .catch((e) => say(String((e && e.message) || e)))
+          .then(() => setBusyId(null))
+      }
+      const removeComment = (c) => {
+        if (!repo || busyId) return
+        const ok = typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm('删除这条评论？') : true
+        if (!ok) return
+        setBusyId('del:' + c.id)
+        api('/comment/delete', { method: 'POST', body: { repo, id: c.id } })
+          .then(() => { if (typeof onRefresh === 'function') return onRefresh() })
+          .catch((e) => say(String((e && e.message) || e)))
+          .then(() => setBusyId(null))
+      }
+
       const wrapSelection = (marker) => {
         const el = draftRef.current
         const value = draft || ''
@@ -621,8 +816,66 @@ window.__ModuleLoader__.load({
       const backButton = onBack ? h('button', { type: 'button', className: 'ghc-back', onClick: onBack }, '← 返回') : null
       if (loading && !detail) return h('div', { className: 'ghc-main' }, backButton, h(SkeletonList))
       if (error) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty ghc-error' }, error))
-      if (!detail) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty' }, '从左边选一条，开始聊天。'))
+      if (!detail) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty' }, '选择一个频道'))
       const t = detail.thread
+      const mentionMatch = /(?:^|\s)@([A-Za-z0-9_.-]*)$/.exec(draft || '')
+      const people = Array.from(new Set([viewerLogin, t.author, ...detail.comments.map((c) => c.author)])).filter(Boolean)
+      const mentionCandidates = mentionMatch
+        ? people.filter((a) => a.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 8)
+        : []
+      const addMention = (login) => {
+        setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + login + ' '))
+        if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
+      }
+
+      const renderMessage = (c, idx) => {
+        const prev = idx > 0 ? detail.comments[idx - 1] : null
+        const t1 = prev ? Date.parse(prev.createdAt) : NaN
+        const t2 = Date.parse(c.createdAt)
+        const grouped = Boolean(prev && prev.author === c.author && Number.isFinite(t1) && Number.isFinite(t2) && (t2 - t1) < 5 * 60 * 1000)
+        const tone = avatarTone(c.author)
+        const isMine = Boolean(viewerLogin && c.author === viewerLogin)
+        const editing = editingId === c.id
+        const items = reactions[c.id] || []
+        return h('div', { key: c.id, className: 'ghc-msg' + (grouped ? ' is-grouped' : '') },
+          grouped
+            ? h('span', { className: 'ghc-msg-avatar ghc-msg-avatar-empty', 'aria-hidden': 'true' })
+            : h('span', { className: 'ghc-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
+          h('div', { className: 'ghc-msg-body' },
+            grouped ? null : h('div', { className: 'ghc-msg-head' },
+              h('span', { className: 'ghc-author' }, '@' + c.author),
+              /\[bot\]$/.test(c.author) ? h('span', { className: 'ghc-bot-badge' }, 'BOT') : null,
+              h('span', { className: 'ghc-meta' }, when(c.createdAt)),
+            ),
+            editing
+              ? h('div', { className: 'ghc-msg-edit' },
+                  h('textarea', { className: 'ghc-textarea ghc-edit-textarea', value: editDraft, onChange: (e) => setEditDraft(e.target.value), 'aria-label': '编辑评论' }),
+                  h('div', { className: 'ghc-msg-edit-actions' },
+                    h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini', onClick: () => { setEditingId(null); setEditDraft('') } }, '取消'),
+                    h('button', { type: 'button', className: 'ghc-send ghc-send-text', disabled: busyId === 'edit:' + c.id || !editDraft.trim(), onClick: () => saveEdit(c) }, busyId === 'edit:' + c.id ? '保存中…' : '保存'),
+                  ),
+                )
+              : h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(c.body, 'm' + c.id + '-')),
+            h('div', { className: 'ghc-msg-actions' },
+              reactionsEnabled ? QUICK_REACTIONS.map((content) => h('button', {
+                key: content, type: 'button', className: 'ghc-react-btn', title: '表情回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
+                disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, content),
+              }, REACTION_EMOJI[content])) : null,
+              h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => quoteComment(c) }, '引用'),
+              h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => copyLink(c) }, '复制链接'),
+              isMine ? h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => startEdit(c) }, '编辑') : null,
+              isMine ? h('button', { type: 'button', className: 'ghc-msg-act ghc-msg-act-danger', disabled: busyId === 'del:' + c.id, onClick: () => removeComment(c) }, '删除') : null,
+            ),
+            items.length ? h('div', { className: 'ghc-reactions' },
+              items.map((r) => h('button', {
+                key: r.content, type: 'button', className: 'ghc-reaction', title: '切换 ' + (REACTION_EMOJI[r.content] || r.content),
+                disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, r.content),
+              }, (REACTION_EMOJI[r.content] || r.content) + ' ' + r.count)),
+            ) : null,
+          ),
+        )
+      }
+
       return h('div', { className: 'ghc-main' },
         h('div', { className: 'ghc-thread-head' },
           backButton,
@@ -631,7 +884,7 @@ window.__ModuleLoader__.load({
             t.state !== 'open' ? h('span', { className: 'ghc-badge', style: { marginLeft: 8 } }, t.state) : null,
           ),
           h('div', { className: 'ghc-meta' },
-            (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt) + ' 创建',
+            (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt),
           ),
           h('div', { className: 'ghc-thread-actions' },
             h('button', { type: 'button', className: 'ghc-btn', onClick: onWake, disabled: !onWake }, '让我的 Agent 看这条'),
@@ -641,28 +894,12 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'ghc-scroll', ref: scrollRef },
           t.body ? h('div', { className: 'ghc-topic' },
-            h('div', { className: 'ghc-meta' }, '@' + t.author + ' · ' + when(t.createdAt) + ' · 描述'),
-            h('div', { className: 'ghc-body-text', style: { marginTop: 4 } }, t.body),
+            h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(t.body, 'topic-')),
           ) : null,
-          h('div', { className: 'ghc-divider' }, detail.comments.length + ' 条评论'),
-          detail.comments.map((c) => {
-            const tone = avatarTone(c.author)
-            return h('div', { key: c.id, className: 'ghc-msg' },
-              h('span', {
-                className: 'ghc-msg-avatar', 'aria-hidden': 'true',
-                style: { background: tone[0], color: tone[1] },
-              }, String(c.author || '?').slice(0, 1).toUpperCase()),
-              h('div', { className: 'ghc-msg-body' },
-                h('div', { className: 'ghc-msg-head' },
-                  h('span', { className: 'ghc-author' }, '@' + c.author),
-                  h('span', { className: 'ghc-meta' }, when(c.createdAt)),
-                ),
-                h('div', { className: 'ghc-body-text' }, c.body),
-              ),
-            )
-          }),
+          detail.comments.map((c, idx) => renderMessage(c, idx)),
         ),
         h('div', { className: 'ghc-composer' },
+          flash ? h('div', { className: 'ghc-composer-flash' }, flash) : null,
           h('div', { className: 'ghc-composer-box' },
             h('textarea', {
               ref: draftRef, rows: 1,
@@ -672,8 +909,14 @@ window.__ModuleLoader__.load({
                 if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onSend() }
               },
             }),
+            mentionCandidates.length ? h('div', { className: 'ghc-mentions' },
+              mentionCandidates.map((login) => h('button', {
+                key: login, type: 'button', className: 'ghc-mention-item', onClick: () => addMention(login),
+              }, '@' + login)),
+            ) : null,
             h('div', { className: 'ghc-composer-toolbar' },
               h('div', { className: 'ghc-composer-tools' },
+                h('button', { type: 'button', className: 'ghc-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => setDraft((draft || '') + '@') }, '@'),
                 h('button', { type: 'button', className: 'ghc-tool', title: '加粗', 'aria-label': '加粗', onClick: () => wrapSelection('**') }, h('span', { className: 'ghc-tool-b' }, 'B')),
                 h('button', { type: 'button', className: 'ghc-tool', title: '斜体', 'aria-label': '斜体', onClick: () => wrapSelection('*') }, h('span', { className: 'ghc-tool-i' }, 'I')),
                 h('button', { type: 'button', className: 'ghc-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h('span', { className: 'ghc-tool-code' }, '</>')),
@@ -737,7 +980,7 @@ window.__ModuleLoader__.load({
     function ChannelList({ channels, selected, onSelect, loading, error }) {
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'ghc-empty ghc-error' }, error)
-      if (!channels.length) return h('div', { className: 'ghc-empty' }, '还没有频道。点上面的「＋ 新建频道」开一个。')
+      if (!channels.length) return h('div', { className: 'ghc-empty' }, '还没有频道')
       return h('div', { className: 'ghc-list' },
         channels.map((c) => h('button', {
           key: c.number, type: 'button',
@@ -784,11 +1027,11 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ghc-form' },
           h('label', { className: 'ghc-field' },
             h('span', { className: 'ghc-label' }, '频道名'),
-            h('input', { className: 'ghc-input', placeholder: '如：#后端', value: title, onChange: (e) => setTitle(e.target.value) }),
+            h('input', { className: 'ghc-input', placeholder: '#后端', value: title, onChange: (e) => setTitle(e.target.value) }),
           ),
           h('label', { className: 'ghc-field' },
-            h('span', { className: 'ghc-label' }, 'Topic（可选）'),
-            h('textarea', { className: 'ghc-textarea', style: { minHeight: 90 }, placeholder: '一句话说明这个频道聊什么', value: topic, onChange: (e) => setTopic(e.target.value) }),
+            h('span', { className: 'ghc-label' }, 'Topic'),
+            h('textarea', { className: 'ghc-textarea', style: { minHeight: 90 }, placeholder: '可选', value: topic, onChange: (e) => setTopic(e.target.value) }),
           ),
           err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
           h('div', { className: 'ghc-form-actions' },
@@ -1486,14 +1729,14 @@ window.__ModuleLoader__.load({
                   h('section', { className: 'ghc-section' },
                     h('div', { className: 'ghc-section-head' },
                       h('h3', { className: 'ghc-section-title' }, '频道' + (channels.length ? ' · ' + channels.length : '')),
-                      h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '＋ 新建频道'),
+                      h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
                     ),
                     h(ChannelList, { channels: channelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError }),
                   ),
                   h('section', { className: 'ghc-section' },
                     h('div', { className: 'ghc-section-head' },
                       h('h3', { className: 'ghc-section-title' }, 'Issue / PR' + (issueThreads.length ? ' · ' + issueThreads.length : '')),
-                      h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '＋ 新建 Issue'),
+                      h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '+'),
                     ),
                     h(ThreadList, { threads: issueThreads, selected: mode === 'threads' ? selected : null, onSelect: selectIssue, loading: threadsLoading, error: threadsError }),
                   ),
@@ -1509,6 +1752,8 @@ window.__ModuleLoader__.load({
                   ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
                   : h(ThreadView, {
                       detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote,
+                      repo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
+                      onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
                       onBack: () => { setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
                       extraActions: mode === 'channels' && detail ? [
                         h('button', { key: 'edit', type: 'button', className: 'ghc-btn', onClick: () => setEditingChannel(true) }, '编辑频道'),

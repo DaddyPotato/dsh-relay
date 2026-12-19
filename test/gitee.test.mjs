@@ -181,4 +181,16 @@ await t('ensureLabel returns early when the Gitee label exists', async () => {
   assert.equal(n, 1)
 })
 
+await t('updateComment / deleteComment use the Gitee issue-comment endpoints', async () => {
+  const { client, calls } = makeGitee((u, init) => init.method === 'DELETE' ? new Response(null, { status: 204 }) : json({ ...comment, body: 'edited' }))
+  const updated = await client.updateComment('o/r', 501, 'edited')
+  assert.equal(updated.body, 'edited')
+  await client.deleteComment('o/r', 501)
+  assert.equal(calls[0].init.method, 'PATCH')
+  assert.equal(calls[0].path, '/repos/o/r/issues/comments/501')
+  assert.equal(new URLSearchParams(calls[0].init.body).get('body'), 'edited')
+  assert.equal(calls[1].init.method, 'DELETE')
+  assert.equal(calls[1].path, '/repos/o/r/issues/comments/501')
+})
+
 console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
