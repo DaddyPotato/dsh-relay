@@ -4,12 +4,12 @@
 
 ## 我的跟进
 
-打开右侧栏 **接力 → 收件箱 → 新建跟进**。第一次打开还没连仓库时，点「直接打开收件箱」。定时提醒和「记忆」里的个人偏好可以离线用。离线偏好单独保存，登录后不会自动并入某个账号。
+打开右侧栏 **接力 → 跟进 → 新建跟进**。第一次打开还没连仓库时，点「直接打开跟进」。定时提醒和「记忆」里的个人偏好可以离线用。离线偏好单独保存，登录后不会自动并入某个账号。
 
-- 「我30分钟后发登录页预览。」接力在本机登记，到点收件箱亮起角标。原会话可以关闭。点「1 小时后」推迟，点「完成」清掉它。
+- 「我30分钟后发登录页预览。」接力在本机登记，到点「跟进」亮起角标。原会话可以关闭。点「1 小时后」推迟，点「完成」清掉它。
 - 在有 GitHub 远端的项目里说「登录页先放放，等小陈合了 #42 再联调。」接力跟踪当前仓库的 PR #42。手动登记也可以填关注路径，例如 `src/auth/,docs/login.md`。合并后显示改过的文件，含改名前的路径。只核对路径，不推断调用关系。
-- 更复杂的说法由当前 Agent 判断，用 `relay_followup` 登记或追问。插件只看当前输入，不翻会话历史。收件箱里没有相应条目，就还没有登记。
-- **通知设置**里的桌面通知默认关闭。允许后，窗口运行期间只弹出待处理数量。免打扰按当前设备的本地时间计算，可以跨午夜。收件箱照常更新，免打扰结束后还没处理的再通知。Host 关闭期间不检查，重启会补查。
+- 更复杂的说法由当前 Agent 判断，用 `relay_followup` 登记或追问。插件只看当前输入，不翻会话历史。「跟进」里没有相应条目，就还没有登记。
+- **通知设置**里的桌面通知默认关闭。允许后，窗口运行期间只弹出待处理数量。免打扰按当前设备的本地时间计算，可以跨午夜。「跟进」照常更新，免打扰结束后还没处理的再通知。Host 关闭期间不检查，重启会补查。
 
 ### 请同事跟进
 
@@ -29,7 +29,7 @@ followupProjects:
     repos: [github:acme/ui, github:acme/api]
 ```
 
-在任一仓库查询跟进都能看到两边的事项。编号仍归具体仓库：在 `ui` 里说 `#42` 指 `ui` 的 PR，跟进后端要明确写 `acme/api`。每个仓库只参加一个分组。收件箱始终展示本机所有项目。
+在任一仓库查询跟进都能看到两边的事项。编号仍归具体仓库：在 `ui` 里说 `#42` 指 `ui` 的 PR，跟进后端要明确写 `acme/api`。每个仓库只参加一个分组。「跟进」始终展示本机所有项目。
 
 `relay_followup` 接受 `add` 和 `list`。类型有 `remind`、`merge`、`ask`、`share`、`decision`、`claim`、`handoff`。`GET /api/relay/inbox` 返回 `followups`；面板用 `POST /api/relay/followups` 新建，另用 `POST /api/relay/followups/action` 执行 `approve`、`snooze`、`done` 或 `cancel`。默认文件是本机记忆文件旁的 `followups.json`，配置 `followupFile` 可另选位置。
 
@@ -51,14 +51,14 @@ followupProjects:
    底部输入框写评论，⌘/Ctrl + Enter 或点「发送」，会以你的 GitHub 账号发一条真实的评论。
    **开新话题**：点左栏顶部的「＋ 新建 Issue」，填标题和正文（可选），创建成功后会自动选中这条新 issue。
 4. 有人 @ 你、请求你评审（review requested）或把你指派（assigned）时，
-   通知会进入插件的收件箱（默认不直接塞给模型）：
+   通知会进入插件的「跟进」（默认不直接塞给模型）：
 
    - 在任意 DSH 会话里 `/relay-inbox` 查看待处理通知
    - `/relay-accept <编号>` 把某条通知交给当前会话的 Agent
    - `/relay-dismiss <编号>` 丢弃
    - 或在面板里打开这条线程，点「⋯ → 让 Agent 直接处理这条（不带审核）」，交给当前默认 Session 的 Agent
 
-   把 `inbound` 设为 `steer` 可跳过收件箱直接投递——只建议在完全信任的环境用。
+   把 `inbound` 设为 `steer` 可跳过「跟进」直接投递——只建议在完全信任的环境用。
 
 ### 让 Agent 起草回复（推荐）
 
@@ -165,6 +165,23 @@ followupProjects:
 | `relay_memory_read` | 读本机记忆槽位：默认返回适用于当前线程的四层上下文与摘要；可按 `scope`/`slot` 读全文 |
 | `relay_memory_write` | 写本机记忆槽位（`scope` + `slot` + Markdown `content`，空串清空）；写入记入 Agent 动态 |
 | `relay_memory_search` | 对本机记忆槽位做关键词检索（无 embedding），返回命中的 scope/slot 与摘录 |
+| `relay_task` | 共享任务（带 `relay-task` 标签的 Issue）：`list`（按仓库或按项目跨仓库）、`create`、`update`、`claim`（认领）、`handoff`（请求交接，负责人不变）、`accept`（目标本人接受后才改负责人）。任务块里带 owner / executor / status / deps / acceptance / deliverable |
+| `relay_request` | Agent 请求：`ask`（向另一位成员发带编号的请求，评论里带隐藏标记，可见文本含 `@对方`）、`reply`（用 `requestCommentId` 回复，答复沿原请求回到发起 Session）、`list`、`close`。类型：ask / assist / delegate / notify / review / handoff |
+| `relay_summary` | 「今天还有什么没弄完」：未完成任务（含被什么依赖卡住）、等答复 / 已答复的请求、到期的跟进、待批准的发布 |
+
+## 协作：项目、任务、Agent 请求、权限
+
+**项目**：`followupProjects: [{ name, repos }]` 把前后端等多个仓库归为一个项目（也可在 Session 工作目录放 `.pair/project.json`）。任务、频道、成员按项目跨仓库聚合，编号仍属于各自的仓库。
+
+**任务**就是 Issue：标题和状态用原生字段（关闭 = 完成，assignee = 负责人），其余放在正文末尾的隐藏块里（网页上看不见）。面板「任务」视图能认领无主的任务、接受指向自己的交接；创建和编辑让自己的 Agent 用 `relay_task`，或直接在 GitHub 上改。
+
+**Agent 请求**让一个 Agent 去问另一个成员的 Agent：请求是带标记的评论，答复是对它的回复，所以回到**发起请求的那个 Session**（那个 Session 关了就进收件箱）。收到发给我的请求时，按下面的权限决定直接交给 Agent 还是先进收件箱。
+
+**权限按行为**：读取已公开的代码 / 约定 / 任务进度可以自动回答；看未提交的本地代码、接受任务、改代码、发评论要先问你；私人会话 / 本机记忆 / 本地文件永远不给。你可以在面板「权限」里临时放开一项（1 小时或到重启），或用 `/relay-permit <行为> [分钟]`、`/relay-revoke <行为>`。公开评论里的文字不会改变这些规则。
+
+**主动跟进**：每 5 分钟比对一次任务列表——我负责的任务的依赖完成了、有人请我接手、任务转给了我，会进收件箱（`reason: task`），不会自动发评论。
+
+接口：`GET /api/relay/tasks`、`POST /api/relay/tasks/claim`、`POST /api/relay/tasks/accept`、`GET /api/relay/requests`、`GET /api/relay/summary`、`GET /api/relay/permissions`、`POST /api/relay/permissions/grant`、`POST /api/relay/permissions/revoke`。
 
 ## 配置
 
@@ -281,7 +298,7 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 - 存储：本机 `~/.dsh/relay/memory.json`（可用配置 `memoryFile` 覆盖），权限 0600，原子写入；每槽位最多 4000 字符，保留最近 20 条修订。
 - 摘要预算：我的工作方式 800 / 项目上下文 2000 / 频道上下文 600 / 任务上下文 1000 字符；超预算截断并标记「…（已截断）」；空槽位不注入。
 - 不向 GitHub/Gitee 写任何记忆内容；仅本机 Agent 与面板可见。不同机器/用户之间不同步。
-- `@你` 是给人，`@你 🤖`（或 `:robot:` / 旧 `/agent`）才是叫 Agent；自己 @ 自己的 Agent 从面板发送会直接唤醒默认 Session。
+- `@你` 是给人，`@你 /agent` 才是叫 Agent（`🤖` / `:robot:` 仍可识别，用于历史评论和别人手打的写法；面板自己发出的文本只用 `/agent`）。自己 @ 自己的 Agent 从面板发送会直接唤醒默认 Session。
 
 ### 记忆文件镜像与关键词检索（替代 Mem0）
 
@@ -313,10 +330,10 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 - 只做议题和 PR 的**对话评论**；PR 的 diff / 正式评审 / 检查结果不在这里
   （DSH 自带的「变更请求与工作树」插件覆盖那部分）。
 - 评论是纯文本展示（`white-space: pre-wrap`），不渲染 Markdown。
-- 收到的 GitHub 内容是**外部输入**：默认进收件箱、由人放行，避免被 @ 直接
+- 收到的 GitHub 内容是**外部输入**：默认进「跟进」、由人放行，避免被 @ 直接
   唤醒 Agent。放行后仍要当作不可信内容对待。
 - 通知去重只在内存里（按 notification id + updated_at）；重启后可能重复
-  收到最近的未读通知。收件箱上限 50 条，旧的先掉。
+  收到最近的未读通知。待处理上限 50 条，旧的先掉。
 - 只监听当前 gh 账号能看到的通知；切换账号需要重新登录 gh。
 
 ## 配套原生能力（随 relay 一起安装）

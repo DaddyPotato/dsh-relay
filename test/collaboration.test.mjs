@@ -14,6 +14,7 @@ import {
 } from '../lib/requests.js'
 import { Permissions, DEFAULT_POLICIES, canAutoAnswer, behaviourForRequest } from '../lib/permissions.js'
 import { buildWorkDigest } from '../lib/digest.js'
+import { diffTasks, DependencyWatcher } from '../lib/watch-collab.js'
 
 let passed = 0
 const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
@@ -248,6 +249,54 @@ await t('digest: "今天还有什么没弄完" lists open tasks with blockers, w
   assert.equal(d.requests.waiting.length, 1); assert.equal(d.requests.answered.length, 1)
   const text = d.lines.join('\n')
   assert.match(text, /登录页/); assert.match(text, /等待 acme\/api#12/); assert.match(text, /已收到答复/); assert.match(text, /待你批准/)
+})
+
+
+// ---- proactive dependency watch ------------------------------------------------
+await t('watch-collab: a dependency of my task becoming done raises one dependency-done event; others do not', () => {
+  const prev = [
+    { id: 'acme/frontend#1', title: '登录页', owner: 'alice', status: 'waiting', deps: ['acme/api#12'] },
+    { id: 'acme/api#12', title: '登录接口', owner: 'chen', status: 'in_progress', deps: [] },
+  ]
+  const next = [
+    { id: 'acme/frontend#1', title: '登录页', owner: 'alice', status: 'waiting', deps: ['acme/api#12'] },
+    { id: 'acme/api#12', title: '登录接口', owner: 'chen', status: 'done', deps: [] },
+    { id: 'acme/frontend#7', title: '别人的任务', owner: 'chen', status: 'waiting', deps: ['acme/api#12'] },
+  ]
+  const ev = diffTasks(prev, next, { login: 'alice', now: 1 })
+  assert.equal(ev.length, 1)
+  assert.equal(ev[0].signal, 'dependency-done'); assert.equal(ev[0].task.id, 'acme/frontend#1'); assert.equal(ev[0].dep, 'acme/api#12')
+  assert.equal(ev[0].at, 1)
+  assert.equal(diffTasks(next, next, { login: 'alice', now: 2 }).length, 0, 'nothing new the second time')
+})
+
+await t('watch-collab: a handoff addressed to me and a task that becomes mine are announced once each', () => {
+  const prev = [{ id: 'acme/api#3', title: '验证码', owner: 'chen', status: 'todo', deps: [], handoffTo: '' }]
+  const next = [
+    { id: 'acme/api#3', title: '验证码', owner: 'chen', status: 'todo', deps: [], handoffTo: 'alice' },
+    { id: 'acme/api#4', title: '错误码', owner: 'alice', status: 'todo', deps: [] },
+  ]
+  const ev = diffTasks(prev, next, { login: 'alice', now: 0 })
+  assert.deepEqual(ev.map((e) => [e.signal, e.task.id]).sort(), [['assigned-to-me', 'acme/api#4'], ['handoff-waiting', 'acme/api#3']])
+  assert.match(ev.find((e) => e.signal === 'handoff-waiting').title, /接手/)
+  assert.equal(diffTasks(prev, prev, { login: 'chen', now: 0 }).filter((e) => e.signal !== 'handoff-waiting').length, 0, 'not my tasks: nothing')
+})
+
+await t('watch-collab: the watcher baselines on the first poll, polls on interval, dedupes and notifies', async () => {
+  let clock = 0
+  const polls = []
+  let tasks = [{ id: 'acme/api#12', title: 'x', owner: 'chen', status: 'in_progress', deps: [] }, { id: 'acme/frontend#1', title: 'y', owner: 'alice', status: 'waiting', deps: ['acme/api#12'] }]
+  const notified = []
+  const w = new DependencyWatcher({ listTasks: async () => { polls.push(clock); return tasks }, notify: async (e) => { notified.push(e) }, login: () => 'alice', intervalMs: 1000, now: () => clock })
+  assert.equal((await w.tick({ force: true })).length, 0, 'first poll is a baseline')
+  tasks = [tasks[0], { ...tasks[0], status: 'done' }, tasks[1]]
+  clock = 500
+  assert.equal((await w.tick()).length, 0, 'too early: no poll'); assert.equal(polls.length, 1)
+  clock = 1200
+  const ev = await w.tick()
+  assert.equal(ev.length, 1); assert.equal(notified.length, 1); assert.equal(notified[0].signal, 'dependency-done')
+  clock = 3000
+  assert.equal((await w.tick()).length, 0, 'the same signal is not repeated')
 })
 
 console.log(`collaboration: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
