@@ -1515,7 +1515,13 @@ window.__ModuleLoader__.load({
             ? (t.body ? h('div', { className: 'ghc-topic', title: t.body }, t.body) : null)
             : h('div', { className: 'ghc-meta' }, (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt)),
         ),
-        repo && detail ? h(ThreadContextPanel, { repo, number: detail.number }) : null,
+        repo && detail ? h(ThreadContextPanel, {
+          repo, number: detail.number,
+          isChannel: Boolean(channelActions),
+          rootOptions: channelActions
+            ? roots.map((c) => ({ id: c.id, label: '@' + c.author + ' · ' + String(c.body || '').replace(/\s+/g, ' ').trim().slice(0, 36) }))
+            : [],
+        }) : null,
         h('div', { className: 'ghc-scroll', ref: scrollRef },
           // Issues keep the body as a card (it is the report itself); channels
           // already showed their topic in the header.
@@ -2096,19 +2102,22 @@ window.__ModuleLoader__.load({
     }
 
     /** Task context inline in the thread header: current thread goal/status/open questions/next steps. */
-    function ThreadContextPanel({ repo, number, rootCommentId }) {
+    function ThreadContextPanel({ repo, number, rootCommentId, isChannel, rootOptions }) {
       const [slots, setSlots] = useState([])
       const [drafts, setDrafts] = useState({})
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
       const [busySlot, setBusySlot] = useState('')
       const [maxChars, setMaxChars] = useState(4000)
+      const [selectedRoot, setSelectedRoot] = useState(rootCommentId || '')
+
+      useEffect(() => { setSelectedRoot(rootCommentId || '') }, [repo, number, rootCommentId])
 
       useEffect(() => {
         if (!repo || number == null) return undefined
         let cancelled = false
         let url = '/memory?scope=thread&repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(number)
-        if (rootCommentId) url += '&rootCommentId=' + encodeURIComponent(rootCommentId)
+        if (selectedRoot) url += '&rootCommentId=' + encodeURIComponent(selectedRoot)
         setLoading(true); setError('')
         api(url).then((d) => {
           if (cancelled) return
@@ -2121,7 +2130,7 @@ window.__ModuleLoader__.load({
           setLoading(false)
         }).catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
         return () => { cancelled = true }
-      }, [repo, number, rootCommentId])
+      }, [repo, number, selectedRoot])
 
       const applyResult = (d) => {
         if (!d || !Array.isArray(d.slots)) return
@@ -2134,7 +2143,7 @@ window.__ModuleLoader__.load({
         if (busySlot) return
         setBusySlot(slot); setError('')
         const body = { repo, number, scope: 'thread', slot, content: drafts[slot] ?? '' }
-        if (rootCommentId) body.rootCommentId = rootCommentId
+        if (selectedRoot) body.rootCommentId = selectedRoot
         api('/memory/write', { method: 'POST', body })
           .then(applyResult)
           .catch((e) => setError(String((e && e.message) || e)))
@@ -2145,6 +2154,13 @@ window.__ModuleLoader__.load({
         h('summary', null, '任务上下文'),
         h('div', { className: 'ghc-thread-context-body' },
           error ? h('div', { className: 'ghc-notice' }, error) : null,
+          isChannel && rootOptions && rootOptions.length ? h('select', {
+            className: 'ghc-select', 'aria-label': '选择消息线程', value: selectedRoot,
+            onChange: (e) => setSelectedRoot(e.target.value),
+          },
+            h('option', { value: '' }, '基础线程'),
+            rootOptions.map((r) => h('option', { key: r.id, value: String(r.id) }, r.label)),
+          ) : null,
           loading && !slots.length
             ? h('div', { className: 'ghc-meta' }, '正在读取…')
             : slots.map((slot) => {
