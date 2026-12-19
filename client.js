@@ -277,6 +277,18 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    /** Fire-and-forget local usage counter (Host stores only action names + timestamps). */
+    function track(action) {
+      try {
+        if (typeof fetch !== 'function' || !action) return
+        void fetch(API + '/usage', {
+          method: 'POST', credentials: 'same-origin', keepalive: true,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action }),
+        }).catch(() => {})
+      } catch { /* usage must never break the UI */ }
+    }
+
     const C = {
       base: 'var(--dsw-alias-bg-base)',
       layer1: 'var(--dsw-alias-bg-layer-1)',
@@ -853,6 +865,16 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 /* ---- transcript ---- */
 .rl-main-slot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .rl-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* One pane, internal navigation. */
+.rl-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.rl-shell-nav { display: flex; align-items: center; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; overflow-x: auto; scrollbar-width: none; }
+.rl-shell-nav::-webkit-scrollbar { display: none; }
+.rl-shell-tab { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-size: 12px; font-weight: 600; padding: 6px 9px 8px; border-radius: 8px 8px 0 0; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color 120ms ease-out, border-color 120ms ease-out; }
+.rl-shell-tab:hover { color: var(--rl-ink); }
+.rl-shell-tab.is-active { color: var(--rl-ink); border-bottom-color: var(--rl-accent); }
+.rl-shell-tab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
+.rl-shell-sep { width: 1px; align-self: stretch; margin: 4px 6px 6px; background: var(--rl-rule); }
+.rl-shell-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .rl-thread-head { display: flex; flex-direction: column; gap: 5px; padding: 14px 18px 12px; border-bottom: 1px solid var(--rl-rule-strong); flex-shrink: 0; background: var(--rl-paper); }
 .rl-thread-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
 .rl-thread-title .rl-grow { min-width: 0; }
@@ -1624,6 +1646,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       const doReact = (commentId, content) => {
         if (!repo || !detail || busyId) return
+        track('reaction.toggle')
         setBusyId('react:' + commentId)
         // Optimistic: flip the chip immediately, reconcile with the server result.
         setReactions((prev) => {
@@ -1656,14 +1679,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (!url) { say('没有可复制的链接'); return }
         const clip = typeof navigator !== 'undefined' && navigator.clipboard ? navigator.clipboard : null
         if (!clip || typeof clip.writeText !== 'function') { say('当前环境不支持复制'); return }
-        clip.writeText(url).then(() => say('链接已复制')).catch(() => say('复制失败'))
+        clip.writeText(url).then(() => { track('message.copy_link'); say('链接已复制') }).catch(() => say('复制失败'))
       }
-      const startEdit = (c) => { setEditingId(c.id); setEditDraft(c.body || '') }
+      const startEdit = (c) => { track('comment.edit.start'); setEditingId(c.id); setEditDraft(c.body || '') }
       const saveEdit = (c) => {
         if (!repo || busyId || !editDraft.trim()) return
         setBusyId('edit:' + c.id)
         api('/comment/update', { method: 'POST', body: { repo, id: c.id, body: editDraft, replyTo: c.replyTo, agent: c.agent } })
-          .then(() => { setEditingId(null); setEditDraft(''); if (typeof onRefresh === 'function') return onRefresh() })
+          .then(() => { track('comment.edit.save'); setEditingId(null); setEditDraft(''); if (typeof onRefresh === 'function') return onRefresh() })
           .catch((e) => say(String((e && e.message) || e)))
           .then(() => setBusyId(null))
       }
@@ -1673,12 +1696,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (!ok) return
         setBusyId('del:' + c.id)
         api('/comment/delete', { method: 'POST', body: { repo, id: c.id } })
-          .then(() => { if (typeof onRefresh === 'function') return onRefresh() })
+          .then(() => { track('comment.delete'); if (typeof onRefresh === 'function') return onRefresh() })
           .catch((e) => say(String((e && e.message) || e)))
           .then(() => setBusyId(null))
       }
 
       const wrapSelection = (marker) => {
+        track(marker === '**' ? 'format.bold' : marker === '*' ? 'format.italic' : 'format.code')
         const el = draftRef.current
         const value = draft || ''
         const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : value.length
@@ -1717,11 +1741,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         ? people.filter((a) => a.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 10)
         : []
       const addMention = (login) => {
+        track('mention.user')
         setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + login + ' '))
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
       }
       /** "@ 提及" from a user card or an inline mention: strip any half-typed @, append, focus. */
       const mentionSomeone = (login) => {
+        track('mention.user')
         setCardId(null)
         setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '') + '@' + login + ' ')
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
@@ -1736,6 +1762,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       })
       const addAgentMention = () => {
         if (!viewerLogin) return
+        track('mention.agent')
         setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '@' + viewerLogin + ' 🤖 '))
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
       }
@@ -1816,6 +1843,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 onClick: () => { setMenuId(null); setPickerId((cur) => (cur === c.id ? null : c.id)) },
               }, h(SmilePlusIcon)) : null,
               h('button', { type: 'button', className: 'rl-msg-act rl-msg-act-reply', onClick: () => {
+                track('message.reply')
                 const rid = rootIdOf.get(c.id) || c.id
                 setReplyTarget({ id: rid, author: c.author, body: String(c.body || '') })
                 if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
@@ -1984,6 +2012,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               type: 'button', className: 'rl-msg-act rl-reply-quote-toggle', 'aria-pressed': quoteOriginal ? 'true' : 'false',
               title: quoteOriginal ? '不再引用原文' : '把对方的话以引用形式放进输入框',
               onClick: () => {
+                track('message.quote')
                 const next = !quoteOriginal
                 setQuoteOriginal(next)
                 const body = String(replyTarget.body || '').trim()
@@ -2016,7 +2045,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ) : null,
             h('div', { className: 'rl-composer-toolbar' },
               h('div', { className: 'rl-composer-tools' },
-                h('button', { type: 'button', className: 'rl-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => setDraft((draft || '') + '@') }, h(AtIcon)),
+                h('button', { type: 'button', className: 'rl-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => { track('mention.toolbar'); setDraft((draft || '') + '@') } }, h(AtIcon)),
                 h('button', { type: 'button', className: 'rl-tool', title: '加粗', 'aria-label': '加粗', onClick: () => wrapSelection('**') }, h(BoldIcon)),
                 h('button', { type: 'button', className: 'rl-tool', title: '斜体', 'aria-label': '斜体', onClick: () => wrapSelection('*') }, h(ItalicIcon)),
                 h('button', { type: 'button', className: 'rl-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h(CodeIcon)),
@@ -2490,7 +2519,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (busyKey) return
         setBusyKey(key); setError('')
         api('/memory/write', { method: 'POST', body: { ...writeBody(scope, slot), content: drafts[key] ?? '' } })
-          .then((d) => applyResult(scope, d))
+          .then((d) => { track('memory.write'); return applyResult(scope, d) })
           .catch((e) => setError(String((e && e.message) || e)))
           .finally(() => setBusyKey(''))
       }
@@ -2499,7 +2528,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (busyKey) return
         setBusyKey(key); setError('')
         api('/memory/restore', { method: 'POST', body: { ...writeBody(scope, slot), index } })
-          .then((d) => applyResult(scope, d))
+          .then((d) => { track('memory.restore'); return applyResult(scope, d) })
           .catch((e) => setError(String((e && e.message) || e)))
           .finally(() => setBusyKey(''))
       }
@@ -2745,90 +2774,209 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
      * while no provider is connected. Tokens go straight to the Host's
      * credential store and are never kept in the browser after the POST.
      */
-    function SetupWizard({ api, onDone, openInbox }) {
+    /**
+     * First-run setup, built around one activation milestone: the user sees
+     * their own repository's real threads in the sidebar. Everything here
+     * funnels there — account first (only if not already connected), then a
+     * repository picked from what the account can already see.
+     *
+     * `status` is null until the Host answers, so a gh-logged-in user never
+     * sees a token field flash before it collapses to "connected".
+     */
+    function SetupWizard({ api, onDone, openInbox, sessionId }) {
+      const [status, setStatus] = useState(null)
       const [tab, setTab] = useState('github')
+      const [editingToken, setEditingToken] = useState(false)
       const [token, setToken] = useState('')
-      const [repo, setRepo] = useState('')
+      const [repos, setRepos] = useState(null)        // null = loading
+      const [reposError, setReposError] = useState('')
+      const [project, setProject] = useState(undefined) // undefined = probing, null = none
+      const [manual, setManual] = useState('')
+      const [manualOpen, setManualOpen] = useState(false)
       const [busy, setBusy] = useState(false)
+      const [picked, setPicked] = useState('')
       const [error, setError] = useState('')
       const [note, setNote] = useState('')
-      const [githubReady, setGithubReady] = useState(false)
 
+      const refreshStatus = () => api('/setup/status').then((d) => setStatus(d)).catch(() => setStatus({ viewers: {}, connected: false, github: false, gitee: false }))
+      useEffect(() => { let cancelled = false; api('/setup/status').then((d) => { if (!cancelled) setStatus(d) }).catch(() => { if (!cancelled) setStatus({ viewers: {}, connected: false, github: false, gitee: false }) }); return () => { cancelled = true } }, [])
       useEffect(() => {
         let cancelled = false
-        api('/setup/status').then((d) => { if (!cancelled) setGithubReady(Boolean(d.github)) }).catch(() => {})
+        api('/setup/repos').then((d) => { if (!cancelled) { setRepos(d.repos || []); if (d.error) setReposError(d.error) } }).catch((e) => { if (!cancelled) { setRepos([]); setReposError(String((e && e.message) || e)) } })
         return () => { cancelled = true }
       }, [])
+      // The current Session's git remote, offered as a one-tap choice.
+      useEffect(() => {
+        if (!sessionId) { setProject(null); return }
+        let cancelled = false
+        api('/project?sessionId=' + encodeURIComponent(sessionId)).then((d) => { if (!cancelled) setProject(d && d.repo ? d.repo : null) }).catch(() => { if (!cancelled) setProject(null) })
+        return () => { cancelled = true }
+      }, [sessionId])
+
+      const connectedGithub = Boolean(status && status.github)
+      const connectedGitee = Boolean(status && status.gitee)
+      const anyConnected = connectedGithub || connectedGitee
+      const providerName = (p) => (status && status.viewers && status.viewers[p] && status.viewers[p].login) ? '@' + status.viewers[p].login : ''
 
       const saveToken = async () => {
         setBusy(true); setError(''); setNote('')
         try {
           const r = await api('/setup/token', { method: 'POST', body: { provider: tab, token: token.trim() } })
-          setToken('')
-          if (r.connected) { setNote('已连接为 @' + (r.viewer && r.viewer.login) + ''); onDone() }
+          setToken(''); setEditingToken(false)
+          if (r.connected) { setNote('已连接为 @' + ((r.viewer && r.viewer.login) || '') ); await refreshStatus(); api('/setup/repos').then((d) => setRepos(d.repos || [])).catch(() => {}) }
           else setError('令牌已保存，但连接失败：请确认它有 repo / issue 权限')
         } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy(false) }
       }
-      const addRepo = async () => {
-        setBusy(true); setError(''); setNote('')
+      const pickRepo = async (ref) => {
+        if (!ref || busy) return
+        setBusy(true); setError(''); setNote(''); setPicked(ref)
         try {
-          await api('/setup/repo', { method: 'POST', body: { repo: repo.trim() } })
-          setNote('已添加 ' + repo.trim() + '，插件正在重新加载…')
-        } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy(false) }
+          await api('/setup/repo', { method: 'POST', body: { repo: ref } })
+          setNote('已选择 ' + ref + '，正在打开…')
+          onDone()
+        } catch (e) { setError(String((e && e.message) || e)); setPicked('') } finally { setBusy(false) }
       }
 
-      const ProviderTab = ({ id, label, ready }) => h('button', {
-        type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false',
-        className: 'rl-wizard-tab' + (tab === id ? ' is-active' : '') + (ready ? ' is-ready' : ''),
-        onClick: () => { setTab(id); setError(''); setNote('') },
-      }, label, ready ? h('span', { className: 'rl-wizard-check', 'aria-label': '已连接' }, '✓') : null)
+      const ProviderLine = ({ id, label }) => {
+        const on = id === 'github' ? connectedGithub : connectedGitee
+        return h('div', { className: 'rl-provider' + (on ? ' is-on' : '') },
+          h('span', { className: 'rl-provider-dot', 'aria-hidden': 'true' }),
+          h('span', { className: 'rl-provider-name' }, label),
+          on
+            ? h('span', { className: 'rl-provider-state' }, '已连接 ', h('b', null, providerName(id)))
+            : (status && !anyConnected)
+              ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => { setTab(id); setEditingToken(true) } }, '连接')
+              : h('span', { className: 'rl-provider-state rl-muted' }, '未连接'),
+          on && editingToken && tab === id
+            ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => setEditingToken(false) }, '收起')
+            : null,
+        )
+      }
+
+      const TokenForm = () => h('div', { className: 'rl-token-form' },
+        h('div', { className: 'rl-row' },
+          h('input', {
+            type: 'password', className: 'rl-input', 'aria-label': tab + ' 令牌', autoFocus: true,
+            placeholder: tab === 'gitee' ? '粘贴 Gitee 私人令牌' : '粘贴 GitHub token',
+            value: token, onChange: (e) => setToken(e.target.value),
+            onKeyDown: (e) => { if (e.key === 'Enter' && token.trim()) saveToken() },
+          }),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: saveToken }, busy ? '保存中…' : '保存'),
+        ),
+        h('div', { className: 'rl-wizard-hint' },
+          tab === 'gitee'
+            ? '在 Gitee → 设置 → 私人令牌 生成，勾选 projects / issues 权限。'
+            : 'GitHub → Settings → Developer settings → Personal access tokens；本机已 gh auth login 的话无需填。'),
+      )
+
+      const showTokenForm = !anyConnected || (editingToken && (tab === 'github' ? !connectedGithub : !connectedGitee))
+      const showPicker = anyConnected || (status && status.connected)
+
+      const RepoRow = (r) => h('button', {
+        type: 'button', className: 'rl-repo-row' + (picked === r.ref ? ' is-picked' : '') + (r.configured ? ' is-configured' : ''),
+        onClick: () => pickRepo(r.ref), disabled: busy, title: r.description || r.name,
+      },
+        h('span', { className: 'rl-repo-main' },
+          h('span', { className: 'rl-repo-name' }, r.name),
+          r.private ? h('span', { className: 'rl-badge' }, 'private') : null,
+          r.configured ? h('span', { className: 'rl-badge rl-badge-accent' }, '已配置') : null,
+        ),
+        h('span', { className: 'rl-repo-side' },
+          r.pushedAt && Date.parse(r.pushedAt) ? relativeWhen(r.pushedAt) : '',
+          busy && picked === r.ref ? h('span', { className: 'rl-spinner', 'aria-label': '打开中' }) : '›',
+        ),
+      )
 
       return h('div', { className: 'rl-wizard', role: 'dialog', 'aria-label': '首次设置' },
         h('div', { className: 'rl-wizard-head' },
-          h('div', { className: 'rl-wizard-title' }, '欢迎使用接力'),
-          openInbox ? h('button', { type: 'button', className: 'rl-inbox-entry', onClick: openInbox },
-            h(InboxIcon, { size: 16 }), '直接打开收件箱') : null,
-          h('div', { className: 'rl-wizard-sub' }, '仓库协作'),
+          h('div', { className: 'rl-wizard-eyebrow' }, h(ChatIcon, { size: 16 }), '接力'),
+          h('div', { className: 'rl-wizard-title' }, '把仓库讨论搬进右侧栏'),
+          h('div', { className: 'rl-wizard-sub' }, '读 issue、回评论、让 Agent 帮你起草回复——不用离开 DSH。'),
+          openInbox ? h('button', { type: 'button', className: 'rl-inbox-entry', onClick: openInbox }, h(InboxIcon, { size: 16 }), '直接打开收件箱') : null,
         ),
-        h('ol', { className: 'rl-wizard-steps' },
-          h('li', { className: 'rl-wizard-step' },
-            h('div', { className: 'rl-wizard-step-head' }, h('span', { className: 'rl-wizard-num' }, '1'), '连接账号'),
-            h('div', { role: 'tablist', 'aria-label': '账号类型', className: 'rl-wizard-tabs' },
-              h(ProviderTab, { id: 'github', label: 'GitHub', ready: githubReady }),
-              h(ProviderTab, { id: 'gitee', label: 'Gitee', ready: false }),
-            ),
-            tab === 'github' && githubReady
-              ? h('div', { className: 'rl-wizard-note' }, '已检测到本机 gh 登录，无需额外设置。')
-              : h('div', { className: 'rl-row' },
-                  h('input', {
-                    type: 'password', className: 'rl-input', 'aria-label': tab + ' 令牌', autoFocus: true,
-                    placeholder: tab === 'gitee' ? '粘贴 Gitee 私人令牌' : '粘贴 GitHub token（gh auth login 已可用）',
-                    value: token, onChange: (e) => setToken(e.target.value),
-                    onKeyDown: (e) => { if (e.key === 'Enter' && token.trim()) saveToken() },
-                  }),
-                  h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: saveToken }, busy ? '保存中…' : '保存'),
-                ),
-            tab === 'gitee'
-              ? h('div', { className: 'rl-wizard-hint' }, '在 Gitee → 设置 → 私人令牌 生成，勾选 projects / issues 权限。')
-              : null,
-          ),
-          h('li', { className: 'rl-wizard-step' },
-            h('div', { className: 'rl-wizard-step-head' }, h('span', { className: 'rl-wizard-num' }, '2'), '选择仓库'),
-            h('div', { className: 'rl-row' },
-              h('input', {
-                className: 'rl-input', 'aria-label': '仓库', placeholder: 'owner/name（Gitee 写 gitee:owner/name）',
-                value: repo, onChange: (e) => setRepo(e.target.value),
-                onKeyDown: (e) => { if (e.key === 'Enter' && repo.trim()) addRepo() },
-              }),
-              h('button', { type: 'button', className: 'rl-btn', disabled: busy || !repo.trim(), onClick: addRepo }, busy ? '添加中…' : '添加'),
-            ),
-            h('div', { className: 'rl-wizard-hint' }, '可以留空——打开时会自动跟随当前项目的 git remote；频道需要一个你有写权限的仓库。'),
-          ),
+
+        h('section', { className: 'rl-wizard-section', 'aria-labelledby': 'rl-wizard-account' },
+          h('h3', { id: 'rl-wizard-account', className: 'rl-wizard-section-title' }, '账号'),
+          status === null
+            ? h('div', { className: 'rl-skeleton rl-skeleton-line', style: { width: '60%' } })
+            : h('div', { className: 'rl-provider-list' },
+                h(ProviderLine, { id: 'github', label: 'GitHub' }),
+                h(ProviderLine, { id: 'gitee', label: 'Gitee' }),
+              ),
+          status !== null && showTokenForm ? h(TokenForm) : null,
         ),
+
+        showPicker ? h('section', { className: 'rl-wizard-section', 'aria-labelledby': 'rl-wizard-repo' },
+          h('h3', { id: 'rl-wizard-repo', className: 'rl-wizard-section-title' }, '要聊哪个仓库'),
+          project ? h('button', { type: 'button', className: 'rl-repo-row rl-repo-row-project' + (picked === project ? ' is-picked' : ''), onClick: () => pickRepo(project), disabled: busy },
+            h('span', { className: 'rl-repo-main' }, h('span', { className: 'rl-repo-name' }, project), h('span', { className: 'rl-badge' }, '当前项目')),
+            h('span', { className: 'rl-repo-side' }, busy && picked === project ? h('span', { className: 'rl-spinner', 'aria-label': '打开中' }) : '›'),
+          ) : null,
+          repos === null
+            ? h('div', { className: 'rl-skeleton rl-skeleton-line' })
+            : repos.length
+              ? h('div', { className: 'rl-repo-list', role: 'list' }, repos.map((r) => h('div', { role: 'listitem', key: r.ref }, RepoRow(r))))
+              : h('div', { className: 'rl-wizard-hint' }, reposError ? '拉不到仓库列表：' + reposError : '这个账号下还没有仓库。'),
+          manualOpen
+            ? h('div', { className: 'rl-row' },
+                h('input', { className: 'rl-input', 'aria-label': '仓库', placeholder: 'owner/name（Gitee 写 gitee:owner/name）', value: manual, onChange: (e) => setManual(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && manual.trim()) pickRepo(manual.trim()) } }),
+                h('button', { type: 'button', className: 'rl-btn', disabled: busy || !manual.trim(), onClick: () => pickRepo(manual.trim()) }, '打开'),
+              )
+            : h('button', { type: 'button', className: 'rl-wizard-link', onClick: () => setManualOpen(true) }, '手动输入仓库'),
+          h('div', { className: 'rl-wizard-hint' }, '选一个之后，这个仓库的 issue 和频道就会出现在左侧。'),
+        ) : null,
+
         error ? h('div', { className: 'rl-wizard-error', role: 'alert' }, error) : null,
-        note ? h('div', { className: 'rl-wizard-note' }, note) : null,
+        note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
       )
     }
+
+
+    function RelayShell(props) {
+      const [view, setView] = useState(() => {
+        try { const v = localStorage.getItem(RELAY_VIEW_STORAGE); return RELAY_VIEWS[v] ? v : 'chat' } catch { return 'chat' }
+      })
+      useEffect(() => { try { localStorage.setItem(RELAY_VIEW_STORAGE, view) } catch { /* private mode */ } }, [view])
+      // Other parts of the plugin (alerts, inbox jumps) ask for a view through the store.
+      useEffect(() => viewRequestStore.subscribe((v) => { if (RELAY_VIEWS[v]) setView(v) }), [])
+      const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
+      let lastGroup = null
+      return h('div', { className: 'rl-shell' },
+        h('nav', { className: 'rl-shell-nav', role: 'tablist', 'aria-label': '接力视图' },
+          RELAY_VIEW_ORDER.map((key) => {
+            const v = RELAY_VIEWS[key]
+            const sep = lastGroup !== null && v.group !== lastGroup ? h('span', { key: 'sep-' + key, className: 'rl-shell-sep', role: 'separator', 'aria-hidden': 'true' }) : null
+            lastGroup = v.group
+            return [
+              sep,
+              h('button', {
+                key, type: 'button', role: 'tab', 'aria-selected': view === key ? 'true' : 'false',
+                className: 'rl-shell-tab' + (view === key ? ' is-active' : ''),
+                onClick: () => go(key),
+              }, v.label),
+            ]
+          }),
+        ),
+        h('div', { className: 'rl-shell-body', role: 'tabpanel' },
+          view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openInbox: () => { track('view.inbox'); setView('inbox') } })
+            : view === 'branches' ? h(BranchesPanel, {})
+              : view === 'members' ? h(MembersPanel, {})
+                : view === 'inbox' ? h(InboxPanel, { openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
+                  : view === 'memory' ? h(MemoryPanel, {})
+                    : h(AgentActivityPanel, {}),
+        ),
+      )
+    }
+
+    /** Other parts ask the shell to show a view; the shell subscribes. */
+    const viewRequestStore = (() => {
+      let current = null
+      const listeners = new Set()
+      return {
+        request(v) { current = v; for (const fn of listeners) fn(v) },
+        subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+      }
+    })()
 
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
@@ -3181,6 +3329,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         try {
           const body = replyBody(draft, replyTo, replyAuthor)
           const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body, replyTo, sessionId: props && props.sessionId } })
+          track(replyTo ? 'comment.reply' : 'comment.send')
           setDraft('')
           if (r && r.woke === false) setDraftNote('已发送，但没能唤醒 Agent：' + (r.wakeError || '没有活跃的 Session'))
           else if (r && r.woke === true) setDraftNote('已发送，已唤醒 Agent 处理')
@@ -3212,11 +3361,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       const wake = useCallback(async () => {
         if (!detail) return
+        track('agent.wake')
         setWakeNote('')
         try {
           const r = await api('/wake', { method: 'POST', body: { repo, number: detail.number, sessionId: props && props.sessionId } })
+          track('agent.wake.ok')
           setWakeNote(r && r.ok ? '已交给当前 Session 的 Agent' : '')
         } catch (e) {
+          track('agent.wake.fail')
           setWakeNote('失败：' + String((e && e.message) || e))
         }
       }, [detail, repo])
@@ -3251,6 +3403,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const onIssueCreated = useCallback((issue) => {
         setNewOpen(false)
         if (!issue) return
+        track('issue.create')
         // Show the created issue immediately — do not wait for the list
         // endpoint to reflect it (GitHub list responses can lag a second or
         // two, and a missed first refetch used to mean waiting up to 15s).
@@ -3269,6 +3422,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const onChannelCreated = useCallback((issue) => {
         setNewChannelOpen(false)
         if (!issue) return
+        track('channel.create')
         setChannels((prev) => [issue, ...prev.filter((c) => c.number !== issue.number)])
         setSelected(issue.number)
         setDraft(''); setSendError(''); setWakeNote(''); setDetail(null)
@@ -3291,6 +3445,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         if (!q) { setSearchResults(null); setSearchError(''); return }
         setSearching(true); setSearchError('')
         try {
+          track('search.run')
           const d = await api('/search?repo=' + encodeURIComponent(repo) + '&q=' + encodeURIComponent(q))
           setSearchResults(d.threads || [])
         } catch (e) {
@@ -3302,6 +3457,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const clearSearch = () => { setSearchInput(''); setSearchResults(null); setSearchError('') }
 
       const togglePin = (num) => setPinned((prev) => {
+        track('thread.pin')
         const next = togglePinned(prev, num)
         pinnedStore().write(next)
         return next
@@ -3316,6 +3472,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         })
       }
       const archiveAndLeave = (num) => {
+        track('thread.archive')
         toggleArchive(num)
         if (selected != null && String(selected) === String(num)) { setSelected(null); setDetail(null) }
       }
@@ -3357,7 +3514,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       const connected = status.connected
       // No provider connected yet: the whole panel is the first-run setup.
-      if (!connected) return h(SetupWizard, { api, openInbox: props?.openInbox, onDone: () => setStatus({ phase: 'loading' }) })
+      if (!connected) return h(SetupWizard, { api, openInbox: props?.openInbox, sessionId: props && props.sessionId, onDone: () => setStatus({ phase: 'loading' }) })
       const repos = status.repos || []
       // Which provider this repo routes to, and who "I" am there. Needed by
       // the subscription view below, so declared before it (TDZ).
@@ -3439,6 +3596,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 onCancelOther: () => { setOtherRepo(false); setRepoDraft('') },
                 onPick: (nr) => {
                   if (!nr) return
+                  track('repo.switch')
                   setOtherRepo(false)
                   // Re-picking the anchor is the same as "back": restore its source.
                   if (strip.anchor && nr === strip.anchor.repo) { backToProject(); return }
@@ -3458,7 +3616,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                       h('h3', { className: 'rl-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
                       h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
                     ),
-                    h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError, onPin: (c) => togglePin(channelKey(c.number)) }),
+                    h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: (num) => { track('channel.open'); selectChannel(num) }, loading: channelsLoading, error: channelsError, onPin: (c) => togglePin(channelKey(c.number)) }),
                     archivedChannelCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + archivedChannelCount) : null,
                   ),
                   h('section', { className: 'rl-section' },
@@ -3466,7 +3624,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                       h('h3', { className: 'rl-section-title' }, 'Issue / PR' + (visibleThreads.length ? ' · ' + visibleThreads.length : '')),
                       h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '+'),
                     ),
-                    h(ThreadList, { threads: visibleThreads, selected: mode === 'threads' ? selected : null, onSelect: selectIssue, loading: threadsLoading, error: threadsError }),
+                    h(ThreadList, { threads: visibleThreads, selected: mode === 'threads' ? selected : null, onSelect: (num) => { track('thread.open'); selectIssue(num) }, loading: threadsLoading, error: threadsError }),
                     archivedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + archivedThreadCount) : null,
                     closedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
                   ),
@@ -3505,7 +3663,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                           ? repoInfo.viewerCanWrite
                           : Boolean(me && (me.role === 'admin' || me.role === 'write'))
                         const a = threadActions(mode, th, {
-                          onEdit: () => setEditingChannel(true),
+                          onEdit: () => { track('channel.edit'); setEditingChannel(true) },
                           pinned: pinned.includes(channelKey(th.number)),
                           onTogglePin: () => togglePin(channelKey(th.number)),
                           archived: archived.includes(channelKey(th.number)),
@@ -3514,8 +3672,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                           // Subscription lives on the channel (assignee); the
                           // thread payload carries it, so no extra lookup.
                           subscribed: isSubscribed(th),
-                          onToggleSub: myLogin ? () => toggleSubscription({ number: th.number, subscribed: isSubscribed(th), assignees: th.assignees }) : null,
-                          onToggleState: () => changeIssueState(th.state === 'closed' || th.state === 'rejected' ? 'open' : 'closed'),
+                          onToggleSub: myLogin ? () => { track('channel.subscribe'); toggleSubscription({ number: th.number, subscribed: isSubscribed(th), assignees: th.assignees }) } : null,
+                          onToggleState: () => { const reopening = th.state === 'closed' || th.state === 'rejected'; track(reopening ? 'issue.reopen' : 'issue.close'); changeIssueState(reopening ? 'open' : 'closed') },
                         })
                         return { issueActions: a.issue, channelActions: a.channel }
                       })(),
@@ -3788,6 +3946,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setBusy(true); setActionError('')
         try {
           await api('/followups', { method: 'POST', body: data })
+          track('followup.create')
           setSection(''); setTick(v => v + 1)
         } finally { setBusy(false) }
       }
@@ -3796,6 +3955,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setBusy(true); setActionError('')
         try {
           await api('/followups/action', { method: 'POST', body: { id, action } })
+          track('followup.action')
           setTick(v => v + 1)
         } catch (e) { setActionError(e.message) } finally { setBusy(false) }
       }
@@ -3818,6 +3978,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }, [tick])
       const openEntry = (e) => {
         if (!e || !e.repo || e.number == null) return
+        track('inbox.open_thread')
         if (typeof openThread === 'function') openThread({ repo: e.repo, number: e.number, title: e.title || '' })
       }
       const ago = (iso) => relativeWhen(iso)
@@ -3887,16 +4048,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
     const TAB_ID = '@local/dsh-relay'
     const TAB_KIND = 'relay'
-    const BRANCH_ID = '@local/dsh-relay/branches'
-    const BRANCH_KIND = 'relay-branches'
-    const MEMBERS_ID = '@local/dsh-relay/members'
-    const MEMBERS_KIND = 'relay-members'
-    const ACTIVITY_ID = '@local/dsh-relay/activity'
-    const ACTIVITY_KIND = 'github-agent-activity'
-    const INBOX_ID = '@local/dsh-relay/inbox'
-    const INBOX_KIND = 'github-inbox'
-    const MEMORY_ID = '@local/dsh-relay/memory'
-    const MEMORY_KIND = 'github-memory'
 
     /** Compact button shown in the Session title row; opens the right-sidebar tab. */
     function HeaderOpenButton(props) {
@@ -3930,6 +4081,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       threadActions,
       userCardFacts,
       messageMarks,
+      // Panels, exported so tests can mount a view without the shell.
+      RelayShell, ChatPanel, BranchesPanel, MembersPanel, MemoryPanel, AgentActivityPanel, InboxPanel,
+      RELAY_VIEWS, RELAY_VIEW_ORDER,
       userCardAnchor,
       USER_CARD_H,
       repoWebUrl,
@@ -3956,7 +4110,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       apply(ctx) {
         // Before any store reads: bring the former prefix's local state along.
         migrateStoragePrefix()
-        ctx.effect(() => watchAlerts(() => ctx.sidebarRight.openTab(INBOX_KIND)))
+        // Alerts open the pane and ask for the inbox view inside it.
+        ctx.effect(() => watchAlerts(() => { try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ } viewRequestStore.request('inbox') }))
         // Scoped stylesheet for this plugin's UI (tokens from the host theme).
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}
@@ -3966,6 +4121,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           document.head.appendChild(el)
           return () => { el.remove() }
         })
+        // One tab. Views (聊天 / 分支 / 成员 / 收件箱 / 记忆 / 动态) are navigation inside it.
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: TAB_ID,
           kind: TAB_KIND,
@@ -3974,102 +4130,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             id: TAB_KIND,
             order: 50,
             title: () => '接力',
-            description: () => '把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看',
+            description: () => '把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看；收件箱、成员、分支、记忆与 Agent 动态在同一面板内切换',
           }],
         }))
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
           key: TAB_ID,
-          inject: () => ({ openBranches: () => ctx.sidebarRight.openTab(BRANCH_KIND), openMembers: () => ctx.sidebarRight.openTab(MEMBERS_KIND), openActivity: () => ctx.sidebarRight.openTab(ACTIVITY_KIND), openMemory: () => ctx.sidebarRight.openTab(MEMORY_KIND), openInbox: () => ctx.sidebarRight.openTab(INBOX_KIND) }),
-        }, ChatPanel)))
-        ctx.effect(() => ctx.sidebarRightTabs.register({
-          id: BRANCH_ID,
-          kind: BRANCH_KIND,
-          title: () => '分支',
-          guide: [{
-            id: BRANCH_KIND,
-            order: 51,
-            title: () => '分支',
-            description: () => '只读查看仓库分支、最近提交和对应的 PR',
-          }],
-        }))
-        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab',
-          key: BRANCH_ID,
-        }, BranchesPanel)))
-        ctx.effect(() => ctx.sidebarRightTabs.register({
-          id: MEMBERS_ID,
-          kind: MEMBERS_KIND,
-          title: () => '成员',
-          guide: [{
-            id: MEMBERS_KIND,
-            order: 52,
-            title: () => '成员',
-            description: () => '查看仓库成员（collaborators）和频道的参与者',
-          }],
-        }))
-        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab',
-          key: MEMBERS_ID,
-        }, MembersPanel)))
-        ctx.effect(() => ctx.sidebarRightTabs.register({
-          id: ACTIVITY_ID,
-          kind: ACTIVITY_KIND,
-          title: () => 'Agent 动态',
-          guide: [{
-            id: ACTIVITY_KIND,
-            order: 53,
-            title: () => 'Agent 动态',
-            description: () => '审阅 Agent 代你回复了哪些消息、处理了哪些线程',
-          }],
-        }))
-        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab',
-          key: ACTIVITY_ID,
-        }, AgentActivityPanel)))
-        ctx.effect(() => ctx.sidebarRightTabs.register({
-          id: MEMORY_ID,
-          kind: MEMORY_KIND,
-          title: () => '记忆',
-          guide: [{
-            id: MEMORY_KIND,
-            order: 54,
-            title: () => '记忆',
-            description: () => '查看、编辑 Agent 的本机长期记忆（我的偏好 / 工作区 / 频道 / 线程）',
-          }],
-        }))
-        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab',
-          key: MEMORY_ID,
-        }, MemoryPanel)))
+        }, RelayShell)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'relay-open',
           order: 50,
           label: '接力',
-          inject: () => ({ open: () => ctx.sidebarRight.openTab(TAB_KIND) }),
+          inject: () => ({ open: () => { track('tab.relay'); ctx.sidebarRight.openTab(TAB_KIND) } }),
         }, HeaderOpenButton)))
-        const openInboxThread = (target) => {
-          if (!target || !target.repo) return
-          inboxJumpStore.set({ repo: target.repo, number: target.number })
-          try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ }
-        }
-        ctx.effect(() => ctx.sidebarRightTabs.register({
-          id: INBOX_ID,
-          kind: INBOX_KIND,
-          title: () => '收件箱',
-          guide: [{
-            id: INBOX_KIND,
-            order: 46,
-            title: () => '收件箱',
-            description: () => '待处理的 GitHub 通知与最近的 Agent 动态（不占用主对话）',
-          }],
-        }))
-        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab',
-          key: INBOX_ID,
-          inject: () => ({ openThread: openInboxThread }),
-        }, InboxPanel)))
       },
     }
   },

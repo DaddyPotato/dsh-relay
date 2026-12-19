@@ -20,6 +20,7 @@ for f in \
   test/mentions.test.mjs \
   test/memory.test.mjs \
   test/followups.test.mjs \
+  test/usage.test.mjs \
   test/multi-provider.test.mjs \
   test/read-cache.test.mjs \
   test/inbox-sessions.test.mjs \
