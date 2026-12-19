@@ -104,6 +104,36 @@ window.__ModuleLoader__.load({
      * not. The text itself bounds the task: draft only, no file edits, the
      * human sends. Nothing is relayed or woken; the user presses Enter.
      */
+    /**
+     * What the draft prompt needs to name the thread, read from the /thread
+     * envelope. `detail` is { repo, number, thread, comments }; title and the
+     * issue author live under `thread`, and "who is asking" is the last
+     * commenter when there are comments, else the issue author.
+     */
+    function draftTarget(detail) {
+      const t = (detail && detail.thread) || {}
+      const comments = Array.isArray(detail && detail.comments) ? detail.comments : []
+      const last = comments.length ? comments[comments.length - 1] : null
+      return {
+        repo: String((detail && detail.repo) ?? ''),
+        number: (detail && detail.number) ?? t.number,
+        title: String(t.title ?? ''),
+        author: String((last && last.author) || t.author || ''),
+      }
+    }
+
+    function draftTarget(detail) {
+      const thread = (detail && detail.thread) || {}
+      const comments = detail && Array.isArray(detail.comments) ? detail.comments : []
+      const asker = comments.length ? comments[comments.length - 1] : null
+      return {
+        repo: detail ? detail.repo : '',
+        number: detail ? detail.number : '',
+        title: thread.title,
+        author: (asker && asker.author) || thread.author,
+      }
+    }
+
     function draftPrompt({ repo, number, title, author }) {
       const who = author ? '@' + author : '对方'
       return [
@@ -2865,8 +2895,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       // setDraft replaces the composer text and the human presses Enter.
       const draftReply = useCallback(async () => {
         if (!detail) return
-        const thread = detail.thread || {}
-        const text = draftPrompt({ repo, number: detail.number, title: thread.title, author: thread.author })
+        const text = draftPrompt(draftTarget(detail))
         const actions = props && props.inputActions
         if (actions && typeof actions.setDraft === 'function') {
           actions.setDraft(text)
@@ -3289,6 +3318,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       chooseRepo,
       dayDividers,
       draftPrompt,
+      draftTarget,
       partitionByArchive,
       relativeWhen,
       renderMarkdown,
