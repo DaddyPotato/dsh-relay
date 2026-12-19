@@ -4,10 +4,10 @@
 // is exactly what blanks a slot in the real app) surfaces with its stack.
 // Effects run and the panel re-renders until the tree stops changing.
 import fs from 'node:fs'
+import { loadClientModule } from './load-client.mjs'
 
-let captured = null
-globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
-new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
+globalThis.window = { __ModuleLoader__: { load() {} } }
+const captured = loadClientModule()
 
 const me = { connected: true, viewer: { login: 'me', name: '', avatarUrl: '' }, repos: ['acme/chat'], chatRepo: 'acme/chat', provider: 'github', viewers: { github: { login: 'me' } } }
 const channel = { number: 11, title: '#大厅', state: 'open', assignees: ['me'], comments: 2, updatedAt: '2026-12-19T10:00:00Z', url: 'u' }

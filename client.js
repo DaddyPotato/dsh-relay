@@ -1280,6 +1280,18 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; appearance: none; border: 0; background: transparent; padding: 0; text-align: left; color: inherit; font: inherit; border-radius: 6px; }
 .rl-inbox-main-button { cursor: pointer; }
 .rl-inbox-main-button:hover .rl-inbox-title { color: var(--rl-accent); }
+.rl-follow { display: grid; gap: 6px; padding: 10px 0; min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--rl-rule); }
+.rl-follow .rl-inbox-kind { justify-self: start; font-size: 11px; }
+.rl-follow-text { white-space: pre-wrap; font-size: 13px; line-height: 1.5; color: var(--rl-ink); }
+.rl-follow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rl-follow-fields { display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0,1fr); padding-bottom: 14px; border-bottom: 1px solid var(--rl-rule); }
+.rl-follow-fields label { display: grid; gap: 4px; min-width: 0; color: var(--rl-muted); font-size: 12px; }
+.rl-follow-fields :is(input,select) { box-sizing: border-box; border-radius: 6px; }
+.rl-follow-fields .rl-check { display: flex; align-items: center; gap: 6px; color: var(--rl-ink); }
+.rl-follow-fields .rl-check input { margin: 0; accent-color: var(--rl-accent); }
+.rl-follow-pair { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr) minmax(80px,30%); }
+.rl-follow-times { display: grid; gap: 8px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.rl-follow-fields .rl-btn { justify-self: start; }
 .rl-inbox-title { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); overflow-wrap: anywhere; }
 .rl-inbox-meta { font-size: 11px; color: var(--rl-muted); }
 .rl-inbox-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #3f66f0); color: var(--dsw-alias-label-primary-foreground, #fff); font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -1312,6 +1324,30 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
   .rl-root *, .rl-root *::before, .rl-root *::after { transition: none !important; animation: none !important; }
   .rl-scroll { scroll-behavior: auto; }
 }
+
+/* ---- first-run setup wizard ---- */
+.rl-wizard { max-width: 420px; margin: 40px auto 24px; padding: 22px 22px 18px; display: flex; flex-direction: column; gap: 16px;
+  background: var(--rl-surface); border: 1px solid var(--rl-rule); border-radius: 14px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08); }
+.rl-wizard-head { display: flex; flex-direction: column; gap: 4px; }
+.rl-wizard-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: var(--rl-ink); }
+.rl-wizard-sub { font-size: 12px; color: var(--rl-muted); line-height: 1.6; }
+.rl-wizard-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.rl-wizard-step { display: flex; flex-direction: column; gap: 8px; }
+.rl-wizard-step-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--rl-ink); }
+.rl-wizard-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 700; }
+.rl-wizard-tabs { display: flex; gap: 6px; }
+.rl-wizard-tab { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: 12px; font-weight: 600;
+  padding: 5px 11px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.rl-wizard-tab:hover { color: var(--rl-ink); background: var(--rl-hover); }
+.rl-wizard-tab.is-active { color: var(--rl-accent); background: var(--rl-tint); }
+.rl-wizard-tab.is-ready .rl-wizard-check { color: var(--rl-accent); font-size: 11px; }
+.rl-wizard-tab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-row { display: flex; gap: 8px; align-items: center; }
+.rl-row .rl-input { flex: 1 1 auto; min-width: 0; }
+.rl-wizard-hint { font-size: 11px; color: var(--rl-muted); line-height: 1.55; }
+.rl-wizard-note { font-size: 12px; color: var(--rl-accent); line-height: 1.5; }
+.rl-wizard-error { font-size: 12px; color: var(--rl-danger); line-height: 1.5; }
 `
 
     const S = {
@@ -2614,6 +2650,94 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       )
     }
 
+    /**
+     * First-run setup: connect an account, pick a repository. Shows only
+     * while no provider is connected. Tokens go straight to the Host's
+     * credential store and are never kept in the browser after the POST.
+     */
+    function SetupWizard({ api, onDone }) {
+      const [tab, setTab] = useState('github')
+      const [token, setToken] = useState('')
+      const [repo, setRepo] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const [note, setNote] = useState('')
+      const [githubReady, setGithubReady] = useState(false)
+
+      useEffect(() => {
+        let cancelled = false
+        api('/setup/status').then((d) => { if (!cancelled) setGithubReady(Boolean(d.github)) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [])
+
+      const saveToken = async () => {
+        setBusy(true); setError(''); setNote('')
+        try {
+          const r = await api('/setup/token', { method: 'POST', body: { provider: tab, token: token.trim() } })
+          setToken('')
+          if (r.connected) { setNote('已连接为 @' + (r.viewer && r.viewer.login) + ''); onDone() }
+          else setError('令牌已保存，但连接失败：请确认它有 repo / issue 权限')
+        } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy(false) }
+      }
+      const addRepo = async () => {
+        setBusy(true); setError(''); setNote('')
+        try {
+          await api('/setup/repo', { method: 'POST', body: { repo: repo.trim() } })
+          setNote('已添加 ' + repo.trim() + '，插件正在重新加载…')
+        } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy(false) }
+      }
+
+      const ProviderTab = ({ id, label, ready }) => h('button', {
+        type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false',
+        className: 'rl-wizard-tab' + (tab === id ? ' is-active' : '') + (ready ? ' is-ready' : ''),
+        onClick: () => { setTab(id); setError(''); setNote('') },
+      }, label, ready ? h('span', { className: 'rl-wizard-check', 'aria-label': '已连接' }, '✓') : null)
+
+      return h('div', { className: 'rl-wizard', role: 'dialog', 'aria-label': '首次设置' },
+        h('div', { className: 'rl-wizard-head' },
+          h('div', { className: 'rl-wizard-title' }, '欢迎使用接力'),
+          h('div', { className: 'rl-wizard-sub' }, '两步开始：连接一个代码托管账号，然后选一个仓库。'),
+        ),
+        h('ol', { className: 'rl-wizard-steps' },
+          h('li', { className: 'rl-wizard-step' },
+            h('div', { className: 'rl-wizard-step-head' }, h('span', { className: 'rl-wizard-num' }, '1'), '连接账号'),
+            h('div', { role: 'tablist', 'aria-label': '账号类型', className: 'rl-wizard-tabs' },
+              h(ProviderTab, { id: 'github', label: 'GitHub', ready: githubReady }),
+              h(ProviderTab, { id: 'gitee', label: 'Gitee', ready: false }),
+            ),
+            tab === 'github' && githubReady
+              ? h('div', { className: 'rl-wizard-note' }, '已检测到本机 gh 登录，无需额外设置。')
+              : h('div', { className: 'rl-row' },
+                  h('input', {
+                    type: 'password', className: 'rl-input', 'aria-label': tab + ' 令牌', autoFocus: true,
+                    placeholder: tab === 'gitee' ? '粘贴 Gitee 私人令牌' : '粘贴 GitHub token（gh auth login 已可用）',
+                    value: token, onChange: (e) => setToken(e.target.value),
+                    onKeyDown: (e) => { if (e.key === 'Enter' && token.trim()) saveToken() },
+                  }),
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: saveToken }, busy ? '保存中…' : '保存'),
+                ),
+            tab === 'gitee'
+              ? h('div', { className: 'rl-wizard-hint' }, '在 Gitee → 设置 → 私人令牌 生成，勾选 projects / issues 权限。')
+              : null,
+          ),
+          h('li', { className: 'rl-wizard-step' },
+            h('div', { className: 'rl-wizard-step-head' }, h('span', { className: 'rl-wizard-num' }, '2'), '选择仓库'),
+            h('div', { className: 'rl-row' },
+              h('input', {
+                className: 'rl-input', 'aria-label': '仓库', placeholder: 'owner/name（Gitee 写 gitee:owner/name）',
+                value: repo, onChange: (e) => setRepo(e.target.value),
+                onKeyDown: (e) => { if (e.key === 'Enter' && repo.trim()) addRepo() },
+              }),
+              h('button', { type: 'button', className: 'rl-btn', disabled: busy || !repo.trim(), onClick: addRepo }, busy ? '添加中…' : '添加'),
+            ),
+            h('div', { className: 'rl-wizard-hint' }, '可以留空——打开时会自动跟随当前项目的 git remote；频道需要一个你有写权限的仓库。'),
+          ),
+        ),
+        error ? h('div', { className: 'rl-wizard-error', role: 'alert' }, error) : null,
+        note ? h('div', { className: 'rl-wizard-note' }, note) : null,
+      )
+    }
+
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
       const [repo, setRepo] = useState('')
@@ -2691,7 +2815,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           if (!cancelled) setStatus({ phase: 'ready', connected: false, error: String((e && e.message) || e), repos: [] })
         })
         return () => { cancelled = true }
-      }, [])
+        // Re-run when the phase drops back to 'loading': the setup wizard
+        // does that after it stores a token, so the handshake picks up the
+        // new login without a page reload.
+      }, [status.phase === 'loading'])
 
       // Manual repo picks are per Session: switching projects returns to that
       // project's own repo (and therefore its own channels).
@@ -2860,10 +2987,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }, [repo, selected])
 
       const selectThread = useCallback((num) => {
-        // Re-clicking the row that is already open does nothing: no blank
-        // flash, no refetch, no draft reset. Nothing here "deselects" — the
-        // only way back to the list is the back button (narrow) or another row.
-        if (num === selected) return
         setSelected(num)
         setDraft('')
         setSendError('')
@@ -2875,7 +2998,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             localStorage.setItem('dsh-relay:last:' + repo, JSON.stringify({ mode: modeRef.current, number: num }))
           }
         } catch { /* storage unavailable */ }
-      }, [repo, selected])
+      }, [repo])
 
       const selectChannel = useCallback((num) => {
         modeRef.current = 'channels'
@@ -3134,6 +3257,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       if (status.phase === 'loading') return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '正在连接…'))
 
       const connected = status.connected
+      // No provider connected yet: the whole panel is the first-run setup.
+      if (!connected) return h(SetupWizard, { api, onDone: () => setStatus({ phase: 'loading' }) })
       const repos = status.repos || []
       // Which provider this repo routes to, and who "I" am there. Needed by
       // the subscription view below, so declared before it (TDZ).
@@ -3206,9 +3331,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ? h('span', { className: 'rl-identity', title: '以 @' + currentViewer.login + ' 身份', 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login)
             : null,
         ),
-        !connected ? h('div', { className: 'rl-notice' },
-          '未连接代码托管账号' + (status.error ? '：' + status.error : '') + '。请检查插件配置的访问令牌或登录状态后重载插件。',
-        ) : null,
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },
             h('div', { className: 'rl-sidebar-head' },
@@ -3397,12 +3519,153 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       )
     }
 
+    const followupKinds = { remind: '定时提醒', merge: '等待 PR 合并', ask: '定时问进度', share: '预先答复',
+      decision: '共享决定', claim: '认领任务', handoff: '请求交接' }
+
+    function FollowupForm({ onSave, onCancel, busy }) {
+      const [kind, setKind] = useState('remind')
+      const [error, setError] = useState('')
+      const local = kind === 'remind'
+      const timed = ['ask', 'remind', 'share'].includes(kind)
+      const field = (name, label, props = {}) => h('label', { key: name }, label,
+        h('input', { className: 'rl-input', name, type: 'text', required: true, ...props }))
+      const submit = async e => {
+        e.preventDefault()
+        if (busy) return
+        const data = Object.fromEntries(new FormData(e.currentTarget))
+        data.kind = kind
+        if (data.peer) data.peer = data.peer.trim().replace(/^@/, '')
+        if (data.at) {
+          const date = new Date(data.at)
+          if (!(date.getTime() > Date.now())) { setError('请选择将来的时间。'); return }
+          data.at = date.toISOString()
+        }
+        setError('')
+        try { await onSave(data) } catch (err) { setError(err.message) }
+      }
+      return h('form', { className: 'rl-follow-fields', onSubmit: submit },
+        h('label', null, '跟进方式', h('select', { className: 'rl-select', value: kind, disabled: busy,
+          onChange: e => { setKind(e.target.value); setError('') } },
+        Object.entries(followupKinds).map(([value, label]) => h('option', { value, key: value }, label)))),
+        field('title', '私人标题', { maxLength: 160, autoFocus: true }),
+        !local ? h('div', { className: 'rl-follow-pair' },
+          field('repo', 'GitHub 仓库', { placeholder: 'owner/repo' }),
+          field('number', kind === 'merge' ? 'PR 编号' : '原帖编号', { pattern: '[1-9][0-9]*', inputMode: 'numeric', placeholder: '42' })) : null,
+        kind === 'merge' ? field('paths', '关注路径（可选）', { required: false, placeholder: 'src/auth/, docs/login.md' }) : null,
+        ['ask', 'share', 'handoff'].includes(kind) ? field('peer', '对方的 GitHub 账号', { placeholder: '@chen' }) : null,
+        timed ? field('at', { remind: '提醒时间', ask: '询问时间', share: '答复授权截止时间' }[kind], { type: 'datetime-local' }) : null,
+        !['remind', 'merge', 'ask'].includes(kind) ? field('answer', '公开评论内容', { maxLength: 300, key: kind }) : null,
+        error ? h('div', { className: 'rl-form-error', role: 'alert' }, error) : null,
+        h('div', { className: 'rl-follow-actions' },
+          h('button', { type: 'submit', disabled: busy, className: 'rl-btn rl-btn-mini' }, local || kind === 'merge' ? '保存跟进' : '预览评论'),
+          h('button', { type: 'button', disabled: busy, className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: onCancel }, '取消')))
+    }
+
+    const alertPrefKey = 'dsh-relay/followup-alerts'
+    const alertSeenKey = 'dsh-relay/followup-seen'
+    function alertPrefs() {
+      const defaults = { enabled: false, quiet: false, start: '22:00', end: '08:00' }
+      try { return { ...defaults, ...JSON.parse(localStorage.getItem(alertPrefKey)) } } catch { return defaults }
+    }
+
+    function alertKeys(rows, { enabled, quiet, start, end }, time, seen) {
+      if (!enabled || (quiet && (start <= end ? time >= start && time < end : time >= start || time < end))) return []
+      return rows.filter(r => r.attention).map(r => `${r.id}:${r.status}:${r.updated}:${r.snooze || 0}`).filter(key => !seen.includes(key))
+    }
+
+    function watchAlerts(open) {
+      if (typeof Notification !== 'function' || typeof window.addEventListener !== 'function') return () => {}
+      let disposed = false, busy = false
+      async function check() {
+        if (disposed || busy || !alertPrefs().enabled || Notification.permission !== 'granted') return
+        busy = true
+        try {
+          const { followups } = await api('/inbox')
+          if (disposed || !followups?.length) return
+          const seen = JSON.parse(localStorage.getItem(alertSeenKey) || '[]')
+          const keys = alertKeys(followups, alertPrefs(), new Date().toTimeString().slice(0, 5), seen)
+          if (!keys.length) return
+          const alert = new Notification('接力', { body: `${keys.length} 条跟进待处理`, tag: 'relay-followup' })
+          alert.onclick = () => { window.focus(); open(); alert.close() }
+          const ids = new Set(followups.map(r => r.id))
+          for (const key of keys) ids.delete(key.split(':')[0])
+          localStorage.setItem(alertSeenKey, JSON.stringify([...seen.filter(k => ids.has(k.split(':')[0])), ...keys]))
+        } catch { /* In-app reminders remain available without notification permissions or storage. */ }
+        finally { busy = false }
+      }
+      check()
+      const timer = setInterval(check, 15000)
+      window.addEventListener('relay-alerts', check)
+      return () => { disposed = true; clearInterval(timer); window.removeEventListener('relay-alerts', check) }
+    }
+
+    function AlertSettings() {
+      const [prefs, setPrefs] = useState(alertPrefs)
+      const [error, setError] = useState('')
+      const supported = typeof Notification === 'function' && typeof Notification.requestPermission === 'function'
+      async function change(patch) {
+        try {
+          if (patch.enabled && await Notification.requestPermission() !== 'granted') { setError('未获桌面通知权限。'); return }
+          const updated = { ...prefs, ...patch }
+          localStorage.setItem(alertPrefKey, JSON.stringify(updated)); setPrefs(updated); setError('')
+          window.dispatchEvent(new Event('relay-alerts'))
+        } catch { setError('无法保存本机通知设置。') }
+      }
+      const toggle = (name, label) => h('label', { className: 'rl-check' },
+        h('input', { type: 'checkbox', disabled: !supported, checked: prefs[name], onChange: e => change({ [name]: e.target.checked }) }), label)
+      const time = (name, label) => h('label', null, label, h('input', { type: 'time', className: 'rl-input', value: prefs[name],
+        onChange: e => { if (e.target.value) change({ [name]: e.target.value }) } }))
+      return h('div', { className: 'rl-follow-fields' }, toggle('enabled', '桌面通知'),
+        !supported ? h('span', { className: 'rl-inbox-meta' }, '当前窗口不支持桌面通知。') : null,
+        prefs.enabled ? toggle('quiet', '免打扰') : null,
+        prefs.enabled && prefs.quiet ? h('div', { className: 'rl-follow-times' }, time('start', '开始'), time('end', '结束')) : null,
+        error ? h('div', { role: 'alert', className: 'rl-form-error' }, error) : null)
+    }
+
+    function FollowupRow({ item, act, busy, openEntry }) {
+      const r = item
+      const time = ms => new Date(ms).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      const ref = r.repo ? (r.project ? r.project + ' · ' : '') + r.repo + (r.number ? ' #' + r.number : '') : '个人'
+      const note = ['decision', 'claim', 'handoff'].includes(r.kind)
+      const approval = r.status === 'approval'
+      const finished = r.status === 'ready'
+      const state = { due: '到时间了', merged: 'PR 已合并', closed: 'PR 已关闭，未合并', issueClosed: '已关闭，未发送',
+        answered: '@' + r.peer + ' 已答复', shared: '已回复 @' + r.peer, timeout: '24 小时内未收到关联答复',
+        expired: '已过期，未发送', account: '账号已切换，已停止', unavailable: '暂时无法读取，稍后重试',
+        published: { decision: '决定已发布', claim: '已发布认领声明', handoff: '已请求 @' + r.peer + ' 接手' }[r.kind],
+        failed: '发送结果不明，请检查原帖' }[r.reason]
+      const label = approval ? '待确认' : r.status === 'posting' ? '正在发送' : state || (r.status === 'sent'
+        ? '等 @' + r.peer + ' 回复' : note ? '已批准，待发送' : { remind: '待提醒', merge: '等待合并', ask: '已安排询问', share: '等待询问' }[r.kind])
+      const button = (name, action) => h('button', { type: 'button', className: 'rl-btn rl-btn-mini' + (action === 'approve' ? '' : ' rl-btn-ghost'),
+        disabled: busy || r.status === 'posting', onClick: () => act(r.id, action) }, name)
+      const when = finished ? (r.attention ? time(r.updated) : time(r.snooze) + ' 再提醒')
+        : r.status === 'sent' ? time(r.updated) + ' 已询问' : r.at ? time(r.at) + (r.kind === 'share' || note ? ' 前有效' : '') : ''
+      return h('div', { className: 'rl-follow' },
+        h('span', { className: r.attention ? 'rl-inbox-kind' : 'rl-inbox-meta' }, label),
+        h('span', { className: 'rl-inbox-title' }, r.title),
+        h('span', { className: 'rl-inbox-meta' }, ref, when ? ' · ' + when : ''),
+        r.preview && (!finished || note) ? h('div', { className: 'rl-follow-text' }, r.preview) : null,
+        r.paths ? h('span', { className: 'rl-inbox-meta' }, '关注：' + r.paths.join('、')) : null,
+        r.paths && r.reason === 'merged' ? h('div', { className: 'rl-follow-text' }, r.affected == null ? '未能核对文件变更' :
+          r.affected.length ? `涉及 ${r.affectedCount} 条路径：\n${r.affected.join('\n')}${r.affectedCount > r.affected.length ? '\n仅显示前 20 条' : ''}` : '未改动关注路径') : null,
+        approval ? h('span', { className: 'rl-inbox-meta' }, '以 @' + r.login + ' 评论，所有能看此帖的人可见。',
+          r.kind === 'share' ? '仅答复 @' + r.peer + ' 的一次进度询问。' : note ? '批准后即发送。' : '') : null,
+        r.reason === 'answered' ? h('div', { className: 'rl-follow-text' }, r.answer) : null,
+        h('div', { className: 'rl-follow-actions' },
+          approval ? button('允许一次', 'approve') : null,
+          finished && r.attention ? button('1 小时后', 'snooze') : null,
+          finished ? button('完成', 'done') : button(approval ? '取消' : '停止跟进', 'cancel'),
+          r.repo && r.number ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => openEntry(r) }, '查看原帖') : null,
+        ),
+      )
+    }
+
     /** Non-interactive unread count shown in the sidebar row (sidebar.panellist.trailing). */
     function InboxBadge() {
       const [count, setCount] = useState(0)
       useEffect(() => {
         let cancelled = false
-        const load = () => api('/inbox').then((d) => { if (!cancelled) setCount((d && d.entries && d.entries.length) || 0) }).catch(() => {})
+        const load = () => api('/inbox').then((d) => { if (!cancelled) setCount((d.entries || []).length + (d.followups || []).filter(r => r.attention).length) }).catch(() => {})
         load()
         const timer = setInterval(load, 12000)
         return () => { cancelled = true; clearInterval(timer) }
@@ -3411,21 +3674,45 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       return h('span', { className: 'rl-inbox-badge', 'aria-label': count + ' 条待处理' }, count > 99 ? '99+' : String(count))
     }
 
-    /** Left-sidebar Agent inbox: pending GitHub notifications + recent Agent activity. */
+    /** Personal follow-ups and repository notifications share the sidebar, not the Agent queue. */
     function InboxPanel({ openThread }) {
       const [inbox, setInbox] = useState([])
+      const [followups, setFollowups] = useState([])
+      const [section, setSection] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [actionError, setActionError] = useState('')
       const [activity, setActivity] = useState([])
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
       const [tick, setTick] = useState(0)
+      const save = async data => {
+        setBusy(true); setActionError('')
+        try {
+          await api('/followups', { method: 'POST', body: data })
+          setSection(''); setTick(v => v + 1)
+        } finally { setBusy(false) }
+      }
+      const act = async (id, action) => {
+        if (busy) return
+        setBusy(true); setActionError('')
+        try {
+          await api('/followups/action', { method: 'POST', body: { id, action } })
+          setTick(v => v + 1)
+        } catch (e) { setActionError(e.message) } finally { setBusy(false) }
+      }
+      useEffect(() => {
+        const timer = setInterval(() => setTick(v => v + 1), 12000)
+        return () => clearInterval(timer)
+      }, [])
       useEffect(() => {
         let cancelled = false
         Promise.all([api('/inbox'), api('/agent-activity')])
           .then(([ib, act]) => {
             if (cancelled) return
             setInbox((ib && ib.entries) || [])
+            setFollowups(ib.followups || [])
             setActivity((act && act.entries) || [])
-            setError(''); setLoading(false)
+            setError(ib.followupError || ''); setLoading(false)
           })
           .catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
         return () => { cancelled = true }
@@ -3437,15 +3724,29 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const ago = (iso) => relativeWhen(iso)
       const memLabel = (e) => (MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot || ''
 
+      const count = inbox.length + followups.filter(r => r.attention).length
       return h('div', { className: 'rl-root rl-inbox-page' },
         h('div', { className: 'rl-header' },
           h(InboxIcon, { size: 20 }),
-          h('h2', { className: 'rl-title' }, '收件箱' + (inbox.length ? ' · ' + inbox.length : '')),
+          h('h2', { className: 'rl-title' }, '收件箱' + (count ? ' · ' + count : '')),
           h('span', { className: 'rl-grow' }),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busy, 'aria-expanded': section === 'alerts',
+            onClick: () => setSection(section === 'alerts' ? '' : 'alerts') }, '通知设置'),
           h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => setTick((v) => v + 1) }, '刷新'),
         ),
         error ? h('div', { className: 'rl-notice' }, error) : null,
+        actionError ? h('div', { className: 'rl-notice', role: 'alert' }, actionError) : null,
         h('div', { className: 'rl-inbox-body' },
+          section === 'alerts' ? h(AlertSettings) : null,
+          h('section', { className: 'rl-inbox-section' },
+            h('div', { className: 'rl-follow-actions' },
+              h('h3', { className: 'rl-section-title', 'aria-live': 'polite' }, '我的跟进 · ' + followups.length),
+              h('span', { className: 'rl-grow' }),
+              h('button', { type: 'button', disabled: busy, className: 'rl-btn rl-btn-mini', 'aria-expanded': section === 'add',
+                onClick: () => setSection(section === 'add' ? '' : 'add') }, '新建跟进')),
+            section === 'add' ? h(FollowupForm, { busy, onSave: save, onCancel: () => setSection('') }) : null,
+            followups.map(item => h(FollowupRow, { item, key: item.id, act, busy, openEntry })),
+          ),
           h('section', { className: 'rl-inbox-section' },
             h('h3', { className: 'rl-section-title' }, '待处理' + (inbox.length ? ' · ' + inbox.length : '')),
             loading
@@ -3505,13 +3806,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         className: 'rl-header-action',
         title: '在右侧栏打开接力（对话与输入框保持可见）',
         onClick: () => { if (props && typeof props.open === 'function') props.open() },
-      }, h(ChatIcon, { size: 15 }), h('span', null, '接力'))
+      }, h(ChatIcon, { size: 15 }), h('span', null, '接力'), h(InboxBadge))
     }
 
     return {
       // Pure decision helpers, exported for tests.
       archivedStore,
       chooseRepo,
+      SetupWizard,
       dayDividers,
       partitionByArchive,
       relativeWhen,
@@ -3533,6 +3835,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       // Exported for the visual harness (docs/preview) so the real component
       // renders against the real stylesheet. Not part of the plugin surface.
       CSS,
+      alertKeys,
+      InboxPanel,
+      FollowupRow,
       ThreadContextPanel,
       ThreadList,
       ThreadView,
@@ -3544,6 +3849,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       apply(ctx) {
         // Before any store reads: bring the former prefix's local state along.
         migrateStoragePrefix()
+        ctx.effect(() => watchAlerts(() => ctx.sidebarRight.openTab(INBOX_KIND)))
         // Scoped stylesheet for this plugin's UI (tokens from the host theme).
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}

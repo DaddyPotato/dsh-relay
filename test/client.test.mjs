@@ -4,6 +4,7 @@
 // tab body. No React runtime here — hooks are stubbed to check the initial tree.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { loadClientModule } from './load-client.mjs'
 
 let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
@@ -11,11 +12,8 @@ const t = async (m, fn) => { try { await fn(); ok(m) } catch (e) { console.error
 
 console.log('client module')
 
-let captured = null
-globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
-const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-// The browser loads it as a module-loader registration (classic script).
-new Function(src)()
+globalThis.window = { __ModuleLoader__: { load() {} } }
+const captured = loadClientModule()
 assert.ok(captured, 'window.__ModuleLoader__.load was called')
 
 await t('loader registration uses the package name as id', () => {
@@ -66,6 +64,45 @@ await t('factory returns a Cordis client plugin injecting the right-sidebar serv
   })
   assert.deepEqual([...mod.inject].sort(), ['sidebarRight', 'sidebarRightTabs', 'slots'])
   assert.equal(typeof mod.apply, 'function')
+})
+
+await t('a follow-up shows the exact public comment and distinguishes approval from a local snooze', () => {
+  const actions = []
+  const item = { id: 'a', repo: 'github:acme/api', number: '42', status: 'approval', title: '等接口',
+    kind: 'ask', at: Date.now() + 60000, peer: 'chen', login: 'alice', preview: '@chen 这条现在进展如何？' }
+  const render = row => mod.FollowupRow({ item: row, act: (id, action) => actions.push([id, action]) })
+  const nodes = tree => [tree, ...(tree?.children || []).flat(Infinity).flatMap(nodes)]
+  const tree = nodes(render(item))
+  const labels = tree.filter(x => typeof x === 'string').join(' ')
+  for (const label of ['@alice', 'acme/api', '#42', item.preview, '可见']) assert.ok(labels.includes(label), label)
+  tree.find(x => x?.type === 'button' && x.children.includes('允许一次')).props.onClick()
+  const local = nodes(render({ ...item, kind: 'remind', status: 'ready', reason: 'due', attention: true, preview: '' }))
+  assert.ok(!local.includes('允许一次'))
+  local.find(x => x?.type === 'button' && x.children.includes('1 小时后')).props.onClick()
+  assert.deepEqual(actions, [['a', 'approve'], ['a', 'snooze']])
+})
+
+await t('desktop alerts respect quiet hours and notify only once per reminder or snooze', () => {
+  const prefs = { enabled: true, quiet: true, start: '22:00', end: '08:00' }
+  const due = { id: '1', updated: 11, attention: true, title: 'private', status: 'ready' }
+  const check = (time, seen = [], row = due) => mod.alertKeys([row, { id: '2', attention: false }], prefs, time, seen)
+  assert.deepEqual(check('22:00'), []); assert.deepEqual(check('07:59'), [])
+  const shown = check('08:00')
+  assert.equal(shown.length, 1); assert.ok(!shown[0].includes('private'))
+  assert.deepEqual(check('10:00', shown), [])
+  assert.equal(check('11:00', shown, { ...due, snooze: 1000 }).length, 1)
+  prefs.start = '12:00'; prefs.end = '13:00'
+  assert.deepEqual(check('12:40'), [])
+  prefs.enabled = false; assert.deepEqual(check('09:00'), [])
+})
+
+await t('a handoff remains a request; changed files and project are shown after merge', () => {
+  const render = item => JSON.stringify(mod.FollowupRow({ item }))
+  const item = { status: 'ready', attention: true, updated: Date.now(), title: '联调', repo: 'github:a/b', number: '42', project: '登录系统' }
+  assert.match(render({ ...item, reason: 'published', kind: 'handoff', peer: 'chen' }), /已请求 @chen 接手/)
+  const result = render({ ...item, reason: 'merged', paths: ['src/'], affected: ['src/a.js'], affectedCount: 1 })
+  assert.match(result, /登录系统/); assert.match(result, /src\/a.js/)
+  assert.match(render({ ...item, reason: 'merged', paths: ['src/'], affected: null }), /未能核对/)
 })
 
 await t('registers a right-sidebar tab type with a guide entry', () => {
@@ -685,11 +722,23 @@ await t('repoStore: back() prefers the chat panel\'s registered handler', () => 
 
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
-  mod.apply(c.ctx)
-  assert.equal(c.effects.length, 14)
-  for (const d of c.effects) if (typeof d === 'function') d()
+  const listeners = new Set()
+  globalThis.Notification = class { static permission = 'default' }
+  window.addEventListener = (name, fn) => { if (name === 'relay-alerts') listeners.add(fn) }
+  window.removeEventListener = (_, fn) => listeners.delete(fn)
+  try {
+    mod.apply(c.ctx)
+    assert.equal(listeners.size, 1)
+  } finally {
+    for (const d of c.effects) if (typeof d === 'function') d()
+    delete globalThis.Notification
+    delete window.addEventListener
+    delete window.removeEventListener
+  }
+  assert.equal(listeners.size, 0)
 })
 
+console.log(`client module: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
 await t('migrateStoragePrefix: moves the former dsh-github-chat/ keys to dsh-relay/ once, then drops the old ones', () => {
   const store = {
     'dsh-github-chat/pinned': '["a#1"]',

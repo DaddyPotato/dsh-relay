@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give the github-chat Agent a local, layered, persistent memory (我的偏好 / 工作区 / 频道 / 线程) that is injected into wake context and editable by both Agent tools and humans.
+**Goal:** Give the relay Agent a local, layered, persistent memory (我的偏好 / 工作区 / 频道 / 线程) that is injected into wake context and editable by both Agent tools and humans.
 
-**Architecture:** A Host-side `MemoryStore` owns a 0600 JSON file with fixed slots + revisions; `MemoryContext` resolves scopes and renders a budgeted digest; index.js injects the digest in wake text and adds `gh_memory_read/write` tools; http-api exposes memory routes for a new right-sidebar "记忆" panel; memory writes appear in AgentActivity.
+**Architecture:** A Host-side `MemoryStore` owns a 0600 JSON file with fixed slots + revisions; `MemoryContext` resolves scopes and renders a budgeted digest; index.js injects the digest in wake text and adds `relay_memory_read/write` tools; http-api exposes memory routes for a new right-sidebar "记忆" panel; memory writes appear in AgentActivity.
 
 **Tech Stack:** Node ESM, no new dependencies, Electron-as-node test runner (`bash test/run.sh`), DSH plugin tools + web routes, React-less `h()` client.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Memory is local-only (`~/.dsh/github-chat/memory.json`, override `memoryFile`); never write memory to GitHub/Gitee.
+- Memory is local-only (`~/.dsh/relay/memory.json`, override `memoryFile`); never write memory to GitHub/Gitee.
 - Fixed slots only; each slot ≤ 4000 chars; 20 revisions per slot.
 - Digest budgets: personal 800, workspace 1200, channel 900, thread 1400 chars; truncate with `…（已截断）`.
 - Agent can write all four scopes; human edits marked `updatedBy:'human'`.
@@ -57,18 +57,18 @@
 
 **Interfaces:**
 - `threadFromIssue` returns `labels: string[]`; `threadSummary` includes `labels`.
-- Config adds `memoryFile: Schema.string().default('')` (empty → `join(homedir(),'.dsh','github-chat','memory.json')`).
+- Config adds `memoryFile: Schema.string().default('')` (empty → `join(homedir(),'.dsh','relay','memory.json')`).
 - `const memoryStore = new MemoryStore({ file: config.memoryFile || defaultMemoryFile() }); await memoryStore.load()` during startup (non-blocking? load before ready).
 - New tools registered:
-  - `gh_memory_read({ repo?, number?, rootCommentId?, scope?, slot? })` → `{ context:[{scope,key,slots:[{slot,label,content,updatedAt,updatedBy}]}], digest }`
-  - `gh_memory_write({ repo?, number?, rootCommentId?, scope, slot, content })` → `{ ok:true, scope, key, slot, label, updatedAt, updatedBy:'agent', chars }`; records `activity.record({kind:'memory', repo, number, scope, slot, body: content.slice(0,300), at})`.
+  - `relay_memory_read({ repo?, number?, rootCommentId?, scope?, slot? })` → `{ context:[{scope,key,slots:[{slot,label,content,updatedAt,updatedBy}]}], digest }`
+  - `relay_memory_write({ repo?, number?, rootCommentId?, scope, slot, content })` → `{ ok:true, scope, key, slot, label, updatedAt, updatedBy:'agent', chars }`; records `activity.record({kind:'memory', repo, number, scope, slot, body: content.slice(0,300), at})`.
 - Helper in index.js `memoryForEvent(ev)` resolves provider/repo/number/rootCommentId/login and returns digest; `eventText(ev)` appends it with action instruction to update thread memory after replying. `onEvent` enriches mention events with `channel`/`rootCommentId` from latest comment chain (`replyTo`) & thread labels; `/wake` route passes `rootCommentId`? (manual wake no root).
-- `gh_chat_read` output adds `memory: digest` (schema updated).
-- `AgentActivity.record` accepts `kind:'memory'`; expose `memoryStore` on `githubChat` provide object.
-- Tool descriptions tell Agent to use `gh_memory_read/write` and update thread `status/open_questions/next_steps` after replying.
+- `relay_read` output adds `memory: digest` (schema updated).
+- `AgentActivity.record` accepts `kind:'memory'`; expose `memoryStore` on `relay` provide object.
+- Tool descriptions tell Agent to use `relay_memory_read/write` and update thread `status/open_questions/next_steps` after replying.
 
 **Steps:**
-- [ ] Update tests: labels expectations; tool count 3→5; new memory tool tests (read empty, write thread/workspace/personal/channel, unknown slot error, gh_chat_read.memory contains written slot); wake test assert memory section in event text after writing memory; activity memory entry visible via `/agent-activity`.
+- [ ] Update tests: labels expectations; tool count 3→5; new memory tool tests (read empty, write thread/workspace/personal/channel, unknown slot error, relay_read.memory contains written slot); wake test assert memory section in event text after writing memory; activity memory entry visible via `/agent-activity`.
 - [ ] Run tests → fail.
 - [ ] Implement changes; run `bash test/run.sh` → pass; commit.
 
@@ -91,10 +91,10 @@
 **Files:** Modify `client.js`; tests `test/client.test.mjs`, `test/render.test.mjs`; possibly `test/verify-message-row-runtime.mjs` unaffected.
 
 **Interfaces:**
-- Constants `MEMORY_KIND='github-memory'`, `MEMORY_ID='@local/dsh-github-chat/memory'`; register tab + slot; ChatPanel `⋯` adds `记忆` item; injection `openMemory`.
+- Constants `MEMORY_KIND='github-memory'`, `MEMORY_ID='@local/dsh-relay/memory'`; register tab + slot; ChatPanel `⋯` adds `记忆` item; injection `openMemory`.
 - `MemoryPanel` component: scope selector (`我的偏好 / 工作区 / 频道 / 线程`), target selectors for channel/thread using `/channels` & `/threads`, slots as textarea + save + clear, char count `n/4000`, last updated meta, revision history (last 5, restore). Uses `repoStore` for repo facts. Poll/refresh not required; reload after save.
 - AgentActivityPanel renders `kind==='memory'` entries as `更新了记忆 · <scope> · <slot>` with body; no delete button.
-- CSS for `.ghc-memory…`; responsive single-column.
+- CSS for `.rl-memory…`; responsive single-column.
 - Update effects count test (10→12).
 
 **Steps:**

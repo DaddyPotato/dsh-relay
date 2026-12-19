@@ -3,11 +3,11 @@
 // for issues/PRs only once at least one slot has content.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { loadClientModule } from './load-client.mjs'
 
-let captured = null
-globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
+globalThis.window = { __ModuleLoader__: { load() {} } }
 globalThis.document = { createElement: () => ({ setAttribute() {}, remove() {}, style: {} }), head: { appendChild() {} }, addEventListener() {}, removeEventListener() {} }
-new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
+const captured = loadClientModule()
 
 function makeReact() {
   const root = { slots: [], cursor: 0 }
