@@ -1169,7 +1169,7 @@ window.__ModuleLoader__.load({
         if (!el) return
         if (typeof el.scrollTo === 'function') el.scrollTo(0, el.scrollHeight)
         else el.scrollTop = el.scrollHeight
-      }, [messageCount])
+      }, [messageCount, detail ? detail.number : null, repo])
       // Grow the composer textarea like Slack's.
       useEffect(() => {
         const el = draftRef.current
