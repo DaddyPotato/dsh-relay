@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Run the dsh-github-chat tests with the running DSH runtime as Node, so the
+# @deepseek-ai/* peer dependencies resolve exactly as they do in the Host.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [ -z "${DSH_NODE_EXECUTABLE:-}" ]; then
+  echo "DSH_NODE_EXECUTABLE is not set; run this from a DSH shell" >&2
+  exit 1
+fi
+
+fail=0
+for f in \
+  test/github-client.test.mjs \
+  test/watcher.test.mjs \
+  test/chat-service.test.mjs \
+  test/inbox-sessions.test.mjs \
+  test/plugin-entry.test.mjs \
+  test/client.test.mjs
+do
+  echo "=== $f"
+  if ! ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --import ./test/register-dsh-hook.mjs "$f"; then
+    fail=1
+  fi
+done
+
+if [ "$fail" -ne 0 ]; then
+  echo "some tests failed" >&2
+  exit 1
+fi
+echo "all tests passed"

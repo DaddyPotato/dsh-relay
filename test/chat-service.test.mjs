@@ -1,0 +1,86 @@
+// ChatService unit tests with a stub GitHub client.
+import assert from 'node:assert/strict'
+import { ChatService, threadSummary, MAX_COMMENT_CHARS } from '../lib/chat-service.js'
+
+let passed = 0
+const ok = (m) => { passed++; console.log('  ok  ', m) }
+const t = async (m, fn) => { try { await fn(); ok(m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
+
+const thread = {
+  number: 12, title: 'T', state: 'open', isPull: false, author: 'xiaoli',
+  updatedAt: 'u', createdAt: 'c', comments: 1, url: 'url', body: 'BODY',
+}
+
+function makeStub() {
+  const calls = []
+  const github = {
+    async viewer() { return { login: 'me', name: '', avatarUrl: '' } },
+    async listThreads(repo, opts) { calls.push(['listThreads', repo, opts]); return [thread] },
+    async getThread(repo, n) { calls.push(['getThread', repo, n]); return thread },
+    async listComments(repo, n) { calls.push(['listComments', repo, n]); return [{ id: 1, author: 'a', body: 'hi', createdAt: 'c', url: 'u' }] },
+    async postComment(repo, n, body) { calls.push(['postComment', repo, n, body]); return { id: 9, author: 'me', body, createdAt: 'c', url: 'u' } },
+  }
+  return { github, calls }
+}
+
+console.log('chat service')
+
+await t('threadSummary drops the body', () => {
+  const s = threadSummary(thread)
+  assert.equal(s.number, 12)
+  assert.equal('body' in s, false)
+  assert.deepEqual(Object.keys(s).sort(), ['author', 'comments', 'isPull', 'number', 'state', 'title', 'updatedAt', 'url'])
+})
+
+await t('listThreads uses the single configured repo and strips bodies', async () => {
+  const { github, calls } = makeStub()
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  const r = await svc.listThreads({})
+  assert.equal(r.repo, 'acme/pair-mesh')
+  assert.equal(r.threads.length, 1)
+  assert.equal('body' in r.threads[0], false)
+  assert.deepEqual(calls[0], ['listThreads', 'acme/pair-mesh', { state: 'all' }])
+})
+
+await t('repo validation: unconfigured rejected, multiple require explicit, empty allows any', async () => {
+  const { github } = makeStub()
+  const single = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  await assert.rejects(() => single.listThreads({ repo: 'other/repo' }), /not configured/)
+
+  const many = new ChatService({ github, config: { repos: ['a/b', 'c/d'] } })
+  await assert.rejects(() => many.listThreads({}), /repo is required/)
+
+  const any = new ChatService({ github, config: { repos: [] } })
+  const r = await any.listThreads({ repo: 'any/repo' })
+  assert.equal(r.repo, 'any/repo')
+  await assert.rejects(() => any.listThreads({ repo: 'bad' }), /invalid repository/)
+})
+
+await t('getThread combines thread and comments', async () => {
+  const { github, calls } = makeStub()
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  const r = await svc.getThread({ number: 12 })
+  assert.equal(r.repo, 'acme/pair-mesh')
+  assert.equal(r.number, 12)
+  assert.equal(r.thread.body, 'BODY')
+  assert.equal(r.comments.length, 1)
+  assert.deepEqual(calls.map((c) => c[0]), ['getThread', 'listComments'])
+})
+
+await t('postComment validates the body and returns {repo, number, comment}', async () => {
+  const { github, calls } = makeStub()
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  await assert.rejects(() => svc.postComment({ number: 12, body: '   ' }), /non-whitespace/)
+  await assert.rejects(() => svc.postComment({ number: 12, body: 'x'.repeat(MAX_COMMENT_CHARS + 1) }), /too long/)
+  const r = await svc.postComment({ number: 12, body: 'hello' })
+  assert.equal(r.comment.id, 9)
+  assert.deepEqual(calls[0], ['postComment', 'acme/pair-mesh', 12, 'hello'])
+})
+
+await t('viewer passes through', async () => {
+  const { github } = makeStub()
+  const svc = new ChatService({ github, config: { repos: [] } })
+  assert.equal((await svc.viewer()).login, 'me')
+})
+
+console.log(`chat service: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

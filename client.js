@@ -1,0 +1,330 @@
+/**
+ * Browser half of dsh-github-chat.
+ *
+ * Registers one left-sidebar entry (`sidebar.panellist` id `github-chat`) and
+ * the main panel with the same id (`main` key `github-chat`). The panel is a
+ * plain GitHub chat client: repository picker, issue/PR thread list, the
+ * conversation, and a composer that posts a comment directly as the signed-in
+ * user. Data comes from the Host's /api/github-chat routes; the token never
+ * reaches the browser.
+ *
+ * Plain browser JS (no build step): window.__ModuleLoader__.load with a lazy
+ * factory whose id equals the package name; React comes from the module table.
+ */
+window.__ModuleLoader__.load({
+  id: '@local/dsh-github-chat',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useState, useEffect, useCallback } = React
+
+    const API = '/api/github-chat'
+
+    async function api(path, { method = 'GET', body } = {}) {
+      const res = await fetch(API + path, {
+        method,
+        credentials: 'same-origin',
+        headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      })
+      let data = null
+      try { data = await res.json() } catch { /* non-JSON */ }
+      if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`)
+      return data
+    }
+
+    const C = {
+      base: 'var(--dsw-alias-bg-base)',
+      layer1: 'var(--dsw-alias-bg-layer-1)',
+      layer2: 'var(--dsw-alias-bg-layer-2)',
+      border: 'var(--dsw-alias-border-l1)',
+      border2: 'var(--dsw-alias-border-l2)',
+      text: 'var(--dsw-alias-label-primary)',
+      text2: 'var(--dsw-alias-label-secondary)',
+      brand: 'var(--dsw-alias-brand-primary)',
+      error: 'var(--dsw-alias-state-error-primary)',
+    }
+
+    function ChatIcon({ size }) {
+      const s = size || 18
+      return h('svg', {
+        width: s, height: s, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true,
+      },
+        h('path', {
+          d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7A2.5 2.5 0 0 1 17.5 15H12l-4 3.5V15H6.5A2.5 2.5 0 0 1 4 12.5z',
+          stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round',
+        }),
+        h('circle', { cx: 8.5, cy: 9, r: 1.2, fill: 'currentColor' }),
+        h('circle', { cx: 12, cy: 9, r: 1.2, fill: 'currentColor' }),
+        h('circle', { cx: 15.5, cy: 9, r: 1.2, fill: 'currentColor' }),
+      )
+    }
+
+    function when(iso) {
+      if (!iso) return ''
+      const d = new Date(iso)
+      if (Number.isNaN(d.getTime())) return String(iso)
+      return d.toLocaleString()
+    }
+
+    const S = {
+      root: { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, boxSizing: 'border-box', background: C.base, color: C.text, fontSize: 13 },
+      header: { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: '1px solid ' + C.border, flexShrink: 0 },
+      title: { fontSize: 15, fontWeight: 600, margin: 0 },
+      spacer: { flex: 1 },
+      subtle: { color: C.text2, fontSize: 12 },
+      body: { display: 'flex', flex: 1, minHeight: 0 },
+      sidebar: { width: 300, minWidth: 200, flexShrink: 0, display: 'flex', flexDirection: 'column', borderRight: '1px solid ' + C.border, minHeight: 0 },
+      sidebarTop: { padding: '10px 12px', borderBottom: '1px solid ' + C.border, display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 },
+      select: { width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13 },
+      input: { flex: 1, minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13 },
+      btn: { padding: '6px 12px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13, cursor: 'pointer' },
+      btnPrimary: { padding: '6px 14px', borderRadius: 6, border: 'none', background: C.brand, color: 'var(--dsw-alias-label-primary, #fff)', fontSize: 13, cursor: 'pointer', fontWeight: 500 },
+      list: { flex: 1, overflowY: 'auto', minHeight: 0 },
+      item: (active) => ({ display: 'block', width: '100%', textAlign: 'left', background: active ? C.layer2 : 'transparent', border: 'none', borderBottom: '1px solid ' + C.border, padding: '8px 12px', cursor: 'pointer', color: 'inherit', font: 'inherit' }),
+      itemTitle: { fontWeight: 500, marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      right: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 },
+      threadHead: { padding: '10px 16px', borderBottom: '1px solid ' + C.border, flexShrink: 0 },
+      scroll: { flex: 1, overflowY: 'auto', minHeight: 0, padding: '12px 16px' },
+      comment: { padding: '8px 10px', borderRadius: 8, background: C.layer1, marginBottom: 10, border: '1px solid ' + C.border },
+      commentBody: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: 4, lineHeight: 1.5 },
+      composer: { borderTop: '1px solid ' + C.border, padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 },
+      textarea: { width: '100%', minHeight: 64, boxSizing: 'border-box', resize: 'vertical', padding: '8px 10px', borderRadius: 8, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, font: 'inherit', lineHeight: 1.5 },
+      notice: { padding: '8px 16px', color: C.error, fontSize: 12, borderBottom: '1px solid ' + C.border },
+      empty: { padding: 24, color: C.text2, textAlign: 'center' },
+    }
+
+    function ThreadList({ threads, selected, onSelect, loading, error }) {
+      if (loading) return h('div', { style: S.empty }, '加载中…')
+      if (error) return h('div', { style: { ...S.empty, color: C.error } }, error)
+      if (!threads.length) return h('div', { style: S.empty }, '这个仓库还没有 issue 或 PR。')
+      return h('div', { style: S.list },
+        threads.map((t) => h('button', {
+          key: t.number, type: 'button', style: S.item(selected === t.number),
+          onClick: () => onSelect(t.number), title: t.title,
+        },
+          h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+            h('span', { style: { ...S.subtle, fontVariantNumeric: 'tabular-nums' } }, '#' + t.number),
+            t.isPull ? h('span', { style: { ...S.subtle, border: '1px solid ' + C.border2, borderRadius: 4, padding: '0 4px' } }, 'PR') : null,
+            h('span', { style: { fontStyle: t.isPull ? 'normal' : 'normal' } }, t.isPull ? '合并请求' : 'Issue'),
+          ),
+          h('div', { style: S.itemTitle }, t.title),
+          h('div', { style: S.subtle }, '@' + t.author + ' · ' + (t.comments || 0) + ' 条评论 · ' + when(t.updatedAt)),
+        )),
+      )
+    }
+
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote }) {
+      if (loading && !detail) return h('div', { style: S.empty }, '加载线程…')
+      if (error) return h('div', { style: { ...S.empty, color: C.error } }, error)
+      if (!detail) return h('div', { style: S.empty }, '从左边选一个 issue 或 PR，开始聊天。')
+      const t = detail.thread
+      return h('div', { style: S.right },
+        h('div', { style: S.threadHead },
+          h('div', { style: { fontWeight: 600, fontSize: 14, marginBottom: 4 } },
+            '#' + t.number + ' · ' + t.title,
+            t.state !== 'open' ? h('span', { style: { ...S.subtle, marginLeft: 8, border: '1px solid ' + C.border2, borderRadius: 4, padding: '0 4px' } }, t.state) : null,
+          ),
+          h('div', { style: S.subtle },
+            (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt) + ' 创建' +
+            (t.url ? ' · ' + t.url : ''),
+          ),
+          h('div', { style: { marginTop: 6, display: 'flex', gap: 8, alignItems: 'center' } },
+            h('button', { type: 'button', style: S.btn, onClick: onWake, disabled: !onWake }, '让我的 Agent 看这条'),
+            wakeNote ? h('span', { style: S.subtle }, wakeNote) : null,
+          ),
+        ),
+        h('div', { style: S.scroll },
+          t.body ? h('div', { style: S.comment },
+            h('div', { style: S.subtle }, '@' + t.author + ' · ' + when(t.createdAt) + ' · 描述'),
+            h('div', { style: S.commentBody }, t.body),
+          ) : null,
+          h('div', { style: { ...S.subtle, margin: '8px 0 10px' } }, '— ' + (detail.comments.length) + ' 条评论 —'),
+          detail.comments.map((c) => h('div', { key: c.id, style: S.comment },
+            h('div', { style: S.subtle }, '@' + c.author + ' · ' + when(c.createdAt)),
+            h('div', { style: S.commentBody }, c.body),
+          )),
+        ),
+        h('div', { style: S.composer },
+          h('textarea', {
+            style: S.textarea, value: draft, placeholder: '写评论…（⌘/Ctrl + Enter 发送）',
+            onChange: (e) => setDraft(e.target.value),
+            onKeyDown: (e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onSend() }
+            },
+          }),
+          h('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 } },
+            sending ? h('span', { style: S.subtle }, '发送中…') : null,
+            h('button', { type: 'button', style: S.btnPrimary, disabled: sending || !draft.trim(), onClick: onSend }, '发送'),
+          ),
+        ),
+      )
+    }
+
+    function ChatPanel() {
+      const [status, setStatus] = useState({ phase: 'loading' })
+      const [repo, setRepo] = useState('')
+      const [repoDraft, setRepoDraft] = useState('')
+
+      const [threads, setThreads] = useState([])
+      const [threadsLoading, setThreadsLoading] = useState(false)
+      const [threadsError, setThreadsError] = useState('')
+
+      const [selected, setSelected] = useState(null)
+      const [detail, setDetail] = useState(null)
+      const [detailLoading, setDetailLoading] = useState(false)
+      const [detailError, setDetailError] = useState('')
+
+      const [draft, setDraft] = useState('')
+      const [sending, setSending] = useState(false)
+      const [sendError, setSendError] = useState('')
+      const [wakeNote, setWakeNote] = useState('')
+
+      // Initial handshake: who am I, which repos.
+      useEffect(() => {
+        let cancelled = false
+        api('/me').then((d) => {
+          if (cancelled) return
+          setStatus({ phase: 'ready', ...d })
+          const first = (d.repos && d.repos[0]) || ''
+          if (first) setRepo(first)
+        }).catch((e) => {
+          if (!cancelled) setStatus({ phase: 'ready', connected: false, error: String((e && e.message) || e), repos: [] })
+        })
+        return () => { cancelled = true }
+      }, [])
+
+      // Thread list for the chosen repository; refresh every 15s while mounted.
+      useEffect(() => {
+        if (!repo) { setThreads([]); setThreadsError(''); return undefined }
+        let cancelled = false
+        const load = async (initial) => {
+          if (initial) { setThreadsLoading(true); setThreadsError('') }
+          try {
+            const d = await api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
+            if (!cancelled) { setThreads(d.threads || []); setThreadsLoading(false) }
+          } catch (e) {
+            if (!cancelled) { setThreadsError(String((e && e.message) || e)); setThreadsLoading(false) }
+          }
+        }
+        load(true)
+        const timer = setInterval(() => { load(false) }, 15000)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [repo])
+
+      // One thread + its comments; refresh every 7s while mounted.
+      useEffect(() => {
+        if (!repo || selected == null) { setDetail(null); return undefined }
+        let cancelled = false
+        const load = async (initial) => {
+          if (initial) { setDetailLoading(true); setDetailError('') }
+          try {
+            const d = await api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected)
+            if (!cancelled) { setDetail(d); setDetailLoading(false) }
+          } catch (e) {
+            if (!cancelled) { setDetailError(String((e && e.message) || e)); setDetailLoading(false) }
+          }
+        }
+        load(true)
+        const timer = setInterval(() => { load(false) }, 7000)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [repo, selected])
+
+      const selectThread = useCallback((num) => {
+        setSelected(num)
+        setDraft('')
+        setSendError('')
+        setWakeNote('')
+        setDetail(null)
+      }, [])
+
+      const send = useCallback(async () => {
+        if (sending || !detail || !draft.trim()) return
+        setSending(true); setSendError('')
+        try {
+          await api('/comment', { method: 'POST', body: { repo, number: detail.number, body: draft } })
+          setDraft('')
+          const d = await api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + detail.number)
+          setDetail(d)
+        } catch (e) {
+          setSendError(String((e && e.message) || e))
+        } finally {
+          setSending(false)
+        }
+      }, [sending, detail, draft, repo])
+
+      const wake = useCallback(async () => {
+        if (!detail) return
+        setWakeNote('')
+        try {
+          const r = await api('/wake', { method: 'POST', body: { repo, number: detail.number } })
+          setWakeNote(r && r.ok ? '已交给当前 Session 的 Agent' : '')
+        } catch (e) {
+          setWakeNote('失败：' + String((e && e.message) || e))
+        }
+      }, [detail, repo])
+
+      const openRepo = () => {
+        const r = repoDraft.trim()
+        if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
+        setRepo(r); setSelected(null); setDetail(null); setRepoDraft('')
+      }
+
+      if (status.phase === 'loading') return h('div', { style: S.root }, h('div', { style: S.empty }, '正在连接 GitHub…'))
+
+      const connected = status.connected
+      const repos = status.repos || []
+
+      return h('div', { style: S.root },
+        h('div', { style: S.header },
+          h(ChatIcon, { size: 20 }),
+          h('h2', { style: S.title }, 'GitHub 聊天'),
+          h('span', { style: S.spacer }),
+          connected && status.viewer ? h('span', { style: S.subtle }, '以 @' + status.viewer.login + ' 身份发言') : null,
+        ),
+        !connected ? h('div', { style: S.notice },
+          '未连接 GitHub' + (status.error ? '：' + status.error : '') + '。请在终端运行 gh auth login 后重载插件。',
+        ) : null,
+        h('div', { style: S.body },
+          h('div', { style: S.sidebar },
+            h('div', { style: S.sidebarTop },
+              repos.length
+                ? h('select', { style: S.select, value: repo, onChange: (e) => { setRepo(e.target.value); setSelected(null); setDetail(null) } },
+                    repos.map((r) => h('option', { key: r, value: r }, r)))
+                : h('div', { style: { display: 'flex', gap: 6 } },
+                    h('input', { style: S.input, placeholder: 'owner/name', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
+                    h('button', { type: 'button', style: S.btn, onClick: openRepo }, '打开'),
+                  ),
+              repo ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+                h('span', { style: S.subtle }, 'Issue / PR 线程'),
+              ) : null,
+            ),
+            h(ThreadList, { threads, selected, onSelect: selectThread, loading: threadsLoading, error: threadsError }),
+          ),
+          h('div', { style: S.right },
+            sendError ? h('div', { style: S.notice }, '发送失败：' + sendError) : null,
+            h(ThreadView, { detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote }),
+          ),
+        ),
+      )
+    }
+
+    return {
+      inject: ['slots'],
+      apply(ctx) {
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: 'github-chat',
+        }, ChatPanel))
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: 'github-chat',
+          order: 40,
+          label: 'GitHub 聊天',
+        }, function GitHubPanelIcon(props) {
+          return h(ChatIcon, { size: props && props.size })
+        }))
+      },
+    }
+  },
+})

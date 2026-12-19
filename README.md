@@ -1,0 +1,47 @@
+# dsh-github-chat
+
+GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
+
+- **Panel** — a left-sidebar entry (`GitHub 聊天`) opens a chat client for your
+  repositories: thread list, comment stream, composer. Sending posts a real
+  GitHub comment as the user signed in to `gh`.
+- **Wakeups** — the Host polls GitHub notifications; mentions, review requests
+  and assignments are parked in an inbox (default) and a human admits one into
+  a Session with `/gh-accept <n>` (or the panel's "让我的 Agent 看这条").
+- **Agent tools** — `gh_chat_list`, `gh_chat_read`, `gh_chat_reply`.
+- **No new server, no new identity.** GitHub holds the data and the permissions;
+  the plugin reuses the local `gh auth login` token. The browser never sees it.
+
+See [docs/DETAIL.md](docs/DETAIL.md) for usage, configuration and limits.
+
+## Install
+
+From the DSH app: Plugins → Add plugin → choose this directory, or via
+`plugin_manager` `install_bundle` with this directory as the target. Then
+enable the bundle and reload the page. Requires a `gh auth login` on the host
+with access to the repositories you want to chat in.
+
+## Layout
+
+```
+index.js            Host plugin: Config, tools, commands, inbox, /api routes
+client.js           Browser plugin: sidebar entry + main chat panel (React)
+lib/github.js       GitHub REST subset (fetch)
+lib/watcher.js      notification polling + dedupe -> events
+lib/chat-service.js single business implementation (panel + tools)
+lib/http-api.js     JSON API handler registered on ctx.webServer
+lib/inbox.js        parked notifications awaiting human approval
+lib/sessions.js     which DSH Sessions are addressable + delivery
+test/               Node test suite with a mock GitHub API server
+```
+
+## Tests
+
+```sh
+bash test/run.sh
+```
+
+Uses `DSH_NODE_EXECUTABLE` (the running Electron as Node) and the DSH runtime
+resolve hook for `@deepseek-ai/*` peer dependencies, exactly like the peer-mesh
+test suite. No real GitHub token is needed; a local mock server imitates the
+REST endpoints the plugin uses.
