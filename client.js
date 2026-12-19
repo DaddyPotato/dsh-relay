@@ -2317,6 +2317,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 /* Team group: the chat repo's channels, pinned above the project list. */
 .rl-team { display: flex; flex-direction: column; }
 .rl-team-head { padding-bottom: 0; }
+/* Unread inside the team group: bold name + small count, so a folded group still signals. */
+.rl-section-toggle.has-unread .rl-projects-title { font-weight: 800; color: var(--rl-ink); }
+.rl-team-unread { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; margin-left: 4px; border-radius: 999px; background: var(--rl-accent); color: var(--rl-on-accent, #fff); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rl-team-empty { appearance: none; border: 0; background: transparent; width: 100%; text-align: left; padding: 6px 14px 8px 22px; color: var(--rl-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .rl-team-empty:hover { color: var(--rl-ink); background: var(--rl-hover); }
 .rl-team-empty:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
@@ -2402,6 +2405,60 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-memory-budget { font-size: 10.5px; color: var(--rl-muted); line-height: 1.4; }
 @container ghc (max-width: 420px) {
   .rl-memory { padding: 12px 12px 26px; }
+}
+
+/* ---- sidebar redesign: quiet single-column navigation rail ---- */
+.rl-sidebar-scroll { padding: 8px 8px 22px; }
+.rl-sidebar-brand { padding: 4px 10px 8px; align-items: center; }
+.rl-sidebar-brand .rl-brand-mark { width: 28px; height: 28px; border-radius: 9px; box-shadow: 0 3px 8px rgba(28, 43, 74, 0.14); }
+.rl-sidebar-brand .rl-brand-mark svg { width: 28px; height: 28px; }
+.rl-sidebar .rl-inbox-entry { width: 100%; margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: transparent; color: var(--rl-ink); font-size: 12.5px; font-weight: 600; transition: background-color 140ms ease-out, color 140ms ease-out; }
+.rl-sidebar .rl-inbox-entry:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-sidebar .rl-inbox-entry svg { color: var(--rl-accent); }
+.rl-inbox-entry-label { flex: 1; min-width: 0; }
+.rl-team, .rl-projects { margin-top: 0; }
+.rl-team { gap: 0; }
+.rl-projects-head { padding: 4px 10px 4px; gap: 6px; min-height: 30px; }
+.rl-team-head { padding-bottom: 2px; }
+.rl-team + .rl-projects { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rl-rule); }
+.rl-projects-title { font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; color: var(--rl-muted); }
+.rl-section-toggle { gap: 5px; }
+.rl-section-toggle .rl-project-caret { width: 10px; flex: 0 0 10px; font-size: 9px; }
+.rl-team.is-active .rl-section-toggle .rl-projects-title { color: var(--rl-accent); }
+.rl-team.is-active .rl-section-toggle .rl-project-caret { color: var(--rl-accent); }
+.rl-projects-head .rl-btn.rl-icon-btn { width: 22px; height: 22px; border-radius: 7px; color: var(--rl-muted); }
+.rl-projects-head .rl-btn.rl-icon-btn:hover { color: var(--rl-accent); background: var(--rl-tint); }
+.rl-projects-head .rl-identity { max-width: 42%; padding: 1px 4px; border-radius: 0; background: transparent; font-size: 10.5px; font-weight: 500; color: var(--rl-muted); opacity: 0.85; }
+.rl-project-row { padding: 7px 10px; border-radius: 9px; gap: 6px; font-size: 12.5px; }
+.rl-project-row.is-active { background: var(--rl-tint); color: var(--rl-accent); font-weight: 700; }
+.rl-project-row.is-dragging { opacity: 0.4; }
+.rl-project-row.is-drop-target { background: var(--rl-tint-strong, var(--rl-tint)); box-shadow: inset 0 2px 0 var(--rl-accent); }
+.rl-project-children { margin: 0 0 8px 2px; padding-left: 4px; display: flex; flex-direction: column; gap: 2px; }
+.rl-project-children .rl-section { margin: 0; }
+.rl-project-children .rl-section-head { padding: 4px 8px 2px 8px; align-items: center; gap: 6px; }
+.rl-project-children .rl-section-title { font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--rl-muted); }
+.rl-project-children .rl-section-head .rl-btn.rl-icon-btn { width: 22px; height: 22px; border-radius: 7px; color: var(--rl-muted); }
+.rl-project-children .rl-section-head .rl-btn.rl-icon-btn:hover { background: var(--rl-tint); color: var(--rl-accent); }
+.rl-project-children .rl-section + .rl-section { margin-top: 4px; }
+.rl-project-children .rl-list { padding: 0; }
+.rl-project-children .rl-item { padding: 7px 8px; border-radius: 8px; }
+.rl-project-children .rl-show-closed { margin: 2px 8px 0; font-size: 10.5px; }
+.rl-team .rl-list { padding: 0; }
+.rl-team .rl-item { padding: 7px 10px; border-radius: 9px; }
+.rl-team-empty { padding: 6px 10px 8px 28px; margin: 0; border-radius: 8px; font-size: 11.5px; }
+.rl-project-add-wrap { margin-top: 2px; }
+.rl-project-add-btn { display: flex; width: calc(100% - 4px); margin: 4px 2px 0; padding: 7px 10px; border-radius: 9px; font-size: 11.5px; color: var(--rl-muted); }
+.rl-project-add-btn:hover { background: var(--rl-hover); color: var(--rl-accent); }
+.rl-project-add-btn:disabled { opacity: 0.55; cursor: default; }
+.rl-account-picker { margin: 4px 2px 2px; padding: 7px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); box-shadow: 0 6px 16px rgba(28, 43, 74, 0.08); gap: 5px; }
+.rl-account-picker-head .rl-input { height: 28px; border-radius: 8px; background: var(--rl-bg); border: 1px solid var(--rl-rule); }
+.rl-account-picker-tabs { padding: 0 2px; }
+.rl-account-picker-tab { padding: 3px 7px; }
+.rl-account-repo { padding: 6px 6px; border-radius: 8px; font-size: 11px; }
+@container ghc (max-width: 420px) {
+  .rl-sidebar-scroll { padding: 6px 6px 20px; }
+  .rl-sidebar-brand { padding: 3px 10px 7px; }
+  .rl-project-children { margin-left: 0; padding-left: 2px; }
 }
 `
 
@@ -4299,11 +4356,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [dropTarget, setDropTarget] = useState('')
       const [teamOpen, setTeamOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/team-open') !== '0' } catch { return true } })
       const [projectsOpen, setProjectsOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/projects-open') !== '0' } catch { return true } })
-      const toggleTeamOpen = () => setTeamOpen((v) => {
+      const toggleTeamOpen = useCallback(() => setTeamOpen((v) => {
         const next = !v
         try { localStorage.setItem('dsh-relay/team-open', next ? '1' : '0') } catch { /* private mode */ }
         return next
-      })
+      }), [])
       const toggleProjectsOpen = () => setProjectsOpen((v) => {
         const next = !v
         try { localStorage.setItem('dsh-relay/projects-open', next ? '1' : '0') } catch { /* private mode */ }
@@ -4544,10 +4601,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setOtherRepo(false)
         setCollapsedProject('')
         setMode('channels'); modeRef.current = 'channels'
+        if (!teamOpen) toggleTeamOpen()
         if (num == null) { selectThread(null); setNewChannelOpen(true); return }
         setNewChannelOpen(false)
         selectThread(num)
-      }, [teamRepo, selectThread])
+      }, [teamRepo, selectThread, teamOpen, toggleTeamOpen])
 
       const selectChannel = useCallback((num) => {
         modeRef.current = 'channels'
@@ -4858,6 +4916,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         .sort((a, b) => ((b.unread ? 1 : 0) - (a.unread ? 1 : 0)))
       const sortedChannels = sortForList(channelView, isPinnedKey, isArchivedKey)
 
+      const teamList = teamRepo && teamRepo === repo ? channels : teamChannels
+      const teamUnread = teamRepo ? teamUnreadCount(teamList || [], teamRepo, readMap) : 0
       const strip = repoStatus({ repo, repoSource, projectRepo, chatRepo: status.chatRepo })
       const hasMain = selected != null || newOpen || newChannelOpen || (editingChannel && !!detail)
       // Channels are issues too — keep them out of the Issue/PR section so the
@@ -4995,11 +5055,15 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               teamRepo ? h('div', { className: 'rl-team' + (repoSource === 'team' ? ' is-active' : '') },
                 h('div', { className: 'rl-projects-head rl-team-head' },
                   h('button', {
-                    type: 'button', className: 'rl-section-toggle', 'aria-expanded': teamOpen ? 'true' : 'false',
+                    type: 'button', className: 'rl-section-toggle' + (teamUnread ? ' has-unread' : ''), 'aria-expanded': teamOpen ? 'true' : 'false',
                     title: teamOpen ? '折叠团队' : '展开团队', onClick: toggleTeamOpen,
                   },
                     h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, teamOpen ? '▾' : '▸'),
                     h('h3', { className: 'rl-projects-title' }, '团队'),
+                    // A folded group still signals what happened inside: unread
+                    // channels bold the name and show their count (Feishu does
+                    // the same for its message groups).
+                    teamUnread ? h('span', { className: 'rl-team-unread', 'aria-label': teamUnread + ' 个未读', title: teamUnread + ' 个频道有新消息' }, teamUnread) : null,
                   ),
                   h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
                     onClick: () => openTeamChannel(null) }, '+'),
