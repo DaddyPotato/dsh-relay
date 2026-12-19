@@ -4,17 +4,17 @@
 // outside-press, Escape, and per-message action visibility.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { loadClientModule } from './load-client.mjs'
 
-let captured = null
 const listeners = {}
-globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
+globalThis.window = { __ModuleLoader__: { load() {} } }
 globalThis.document = {
   createElement: () => ({ setAttribute() {}, remove() {}, style: {} }),
   head: { appendChild() {} },
   addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn) },
   removeEventListener: (ev, fn) => { listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn) },
 }
-new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
+const captured = loadClientModule()
 
 // ---- stateful React: hook slots persist across renders -----------------------
 function makeReact() {
@@ -124,7 +124,7 @@ assert.equal(find(tree, byClass('rl-reaction-picker')), null, 'opening the menu 
 
 // ---- 4. own message: four actions --------------------------------------------
 const ownLabels = menuLabels(tree)
-assert.deepEqual(ownLabels, ['引用', '复制链接', '编辑', '删除'], 'own message shows all four')
+assert.deepEqual(ownLabels, ['复制链接', '编辑', '删除'], 'own message: copy link, then edit/delete behind a separator')
 
 // ---- 5. Escape closes ----------------------------------------------------------
 ;(listeners.keydown || []).forEach((fn) => fn({ key: 'Escape' }))
@@ -180,7 +180,7 @@ let t2 = R2.render(mod2.ThreadView, other)
 find(t2, byLabel('更多操作')).props.onClick()
 t2 = R2.render(mod2.ThreadView, other)
 const otherLabels = menuLabels(t2)
-assert.deepEqual(otherLabels, ['引用', '复制链接'], "someone else's message: no edit/delete, no separator")
+assert.deepEqual(otherLabels, ['复制链接'], "someone else's message: only copy link")
 
 
 // ---- 10. thread-head ⋯ menu: archive vs close --------------------------------------
@@ -236,6 +236,66 @@ assert.deepEqual(otherLabels, ['引用', '复制链接'], "someone else's messag
   labels = headLabels(t5)
   assert.ok(labels.includes('归档') && labels.includes('编辑频道') && labels.includes('置顶'), 'channel menu: archive, edit, pin')
   assert.ok(!labels.some((l) => l.includes('关闭')), 'channel menu never closes the underlying issue')
+}
+
+// ---- 11. reply: passes the answered author so the composer can notify them --
+// ThreadView itself does not prefix "@author" — the composer does, using the
+// second onSend argument. Here we only check ThreadView hands it over.
+{
+  const R5 = makeReact()
+  const mod5 = captured.factory((n) => { if (n === 'react') return R5.React; throw new Error(n) })
+  const sent = []
+  const fx = props([
+    { id: 1, author: 'sergey', body: 'huh', createdAt: iso(95) },
+    { id: 2, author: 'octocat', body: 'mine', createdAt: iso(50) },
+  ])
+  let t = R5.render(mod5.ThreadView, { ...fx, draft: '这个不对', onSend: async (rid, author) => { sent.push([rid, author]) } })
+  // Reply to sergey's message (the first 回复 button belongs to message 1).
+  find(t, byClass('rl-msg-act-reply')).props.onClick()
+  t = R5.render(mod5.ThreadView, { ...fx, draft: '这个不对', onSend: async (rid, author) => { sent.push([rid, author]) } })
+  assert.ok(find(t, byClass('rl-reply-banner')), 'reply banner appears')
+  assert.ok(JSON.stringify(find(t, byClass('rl-reply-banner'))).includes('sergey'), 'banner names the answered author')
+  // Send (⌘/Ctrl+Enter on the textarea).
+  find(t, (n) => n.type === 'textarea').props.onKeyDown({ key: 'Enter', metaKey: true, preventDefault() {} })
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(sent, [[1, 'sergey']], 'onSend receives (rootId, answeredAuthor)')
+  // A plain message (no reply target) passes no author.
+  t = R5.render(mod5.ThreadView, { ...fx, draft: 'plain', onSend: async (rid, author) => { sent.push([rid, author]) } })
+  find(t, (n) => n.type === 'textarea').props.onKeyDown({ key: 'Enter', metaKey: true, preventDefault() {} })
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(sent.at(-1), [undefined, undefined], 'a non-reply passes no target/author')
+}
+
+// ---- 12. "引用原文" toggle seeds the draft with a Markdown quote -------------
+{
+  const R6 = makeReact()
+  const mod6 = captured.factory((n) => { if (n === 'react') return R6.React; throw new Error(n) })
+  const fx = props([{ id: 1, author: 'sergey', body: 'line one\nline two', createdAt: iso(95) }])
+  let draft = ''
+  const setDraft = (v) => { draft = typeof v === 'function' ? v(draft) : v }
+  let t = R6.render(mod6.ThreadView, { ...fx, draft, setDraft })
+  find(t, byClass('rl-msg-act-reply')).props.onClick()
+  t = R6.render(mod6.ThreadView, { ...fx, draft, setDraft })
+  const toggle = find(t, byClass('rl-reply-quote-toggle'))
+  assert.ok(toggle, 'quote-original toggle is on the banner')
+  assert.equal(toggle.props['aria-pressed'], 'false', 'off by default')
+  assert.equal(draft, '', 'draft untouched until toggled')
+  toggle.props.onClick()
+  t = R6.render(mod6.ThreadView, { ...fx, draft, setDraft })
+  assert.equal(draft, '> line one\n> line two\n\n', 'toggling on seeds a Markdown quote of the answered message')
+  assert.equal(find(t, byClass('rl-reply-quote-toggle')).props['aria-pressed'], 'true', 'reports pressed')
+  // Toggling off does not strip what the user may already have edited around.
+  find(t, byClass('rl-reply-quote-toggle')).props.onClick()
+  assert.equal(draft, '> line one\n> line two\n\n', 'toggling off leaves the draft alone')
+  // Toggling on with a non-empty draft never clobbers it.
+  const R7 = makeReact()
+  const mod7 = captured.factory((n) => { if (n === 'react') return R7.React; throw new Error(n) })
+  let d2 = 'already typing'
+  let u = R7.render(mod7.ThreadView, { ...fx, draft: d2, setDraft: (v) => { d2 = typeof v === 'function' ? v(d2) : v } })
+  find(u, byClass('rl-msg-act-reply')).props.onClick()
+  u = R7.render(mod7.ThreadView, { ...fx, draft: d2, setDraft: (v) => { d2 = typeof v === 'function' ? v(d2) : v } })
+  find(u, byClass('rl-reply-quote-toggle')).props.onClick()
+  assert.equal(d2, 'already typing', 'non-empty draft is never overwritten')
 }
 
 console.log('popover interactions: ok')

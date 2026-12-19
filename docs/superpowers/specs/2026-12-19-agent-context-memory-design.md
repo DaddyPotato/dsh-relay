@@ -1,13 +1,13 @@
 # Agent 上下文与记忆槽设计
 
 - 日期：2026-12-19
-- 状态：待审阅
-- 范围：github-chat 插件的本地 Agent 记忆子系统（第一版）
+- 状态：已实现（第一版落地；槽位和预算在 `6b6711e` 改过一轮；Markdown 镜像与 `relay_memory_search` 在 `fafec02` 之后加入）
+- 范围：relay 插件的本地 Agent 记忆子系统（第一版）
 - 相关文档：`PRODUCT.md`、`DESIGN.md`、`docs/DETAIL.md`
 
 ## 1. 背景与问题
 
-现在 Agent 被 @ / 手动唤醒时，只会收到 issue 标题、链接和一句「用 `gh_chat_read` 读线程再回复」。它必须每次重读整条线程，而且：
+现在 Agent 被 @ / 手动唤醒时，只会收到 issue 标题、链接和一句「用 `relay_read` 读线程再回复」。它必须每次重读整条线程，而且：
 
 - DSH Session 的对话上下文，与 GitHub/Gitee 上的频道/线程之间没有共享的持久记忆；
 - 换 Session、重启、换一条线程后，Agent 不记得工作区的约定、频道里定过什么、上次聊到哪；
@@ -57,9 +57,9 @@
    - 根据 repo / number / rootCommentId 解析作用域（长期块 + 任务上下文）。
    - 把槽位渲染成带标题、预算和截断标记的摘要文本（digest）。
 3. **面板与工具适配层**
-   - Agent 工具：`gh_memory_read`、`gh_memory_write`。
+   - Agent 工具：`relay_memory_read`、`relay_memory_write`。
    - 唤醒注入：`index.js` 的 `eventText` 追加 digest，并提示 Agent 处理完后更新记忆。
-   - `gh_chat_read` 输出附带同一 digest（字符串字段 `memory`）。
+   - `relay_read` 输出附带同一 digest（字符串字段 `memory`）。
    - HTTP API 供「记忆」面板读写与恢复历史。
    - 写入记录同步进 `AgentActivity`（新增 `memory` kind），显示在「Agent 动态」。
 
@@ -99,7 +99,7 @@ scope key 由 provider 前缀 + repo + 可选编号构成；provider 缺省时�
 Host 侧本地 JSON 文件，默认路径：
 
 ```
-~/.dsh/github-chat/memory.json
+~/.dsh/relay/memory.json
 ```
 
 - 可通过插件配置项 `memoryFile` 覆盖（用于测试与多 profile 隔离；测试必须注入临时路径，不写用户 home）。
@@ -182,14 +182,14 @@ Host 侧本地 JSON 文件，默认路径：
   - 当事件来自某条具体评论且能解析出频道消息串根评论时，带上 `rootCommentId` 读取更细的线程记忆。
   - 若解析失败或记忆读取异常：记录警告但不阻塞唤醒；唤醒消息仍正常发送。
 - 唤醒文本的行动提示固定包含：
-  - 读线程（`gh_chat_read`）、回复（`gh_chat_reply`）；
+  - 读线程（`relay_read`）、回复（`relay_reply`）；
   - 处理完后更新线程记忆（至少 `status` / `open_questions` / `next_steps`），稳定事实可写入频道上下文 / 项目上下文 / 我的工作方式（Agent 可自由写四层）。
 
 ### 7.3 Agent 工具
 
 新增工具（由 `defineTool` 注册，`jsonOut` 输出）：
 
-**`gh_memory_read`**
+**`relay_memory_read`**
 
 参数：
 
@@ -202,7 +202,7 @@ Host 侧本地 JSON 文件，默认路径：
 输出：`{ context: [{ scope, scopeKey, slots: [{ slot, label, content, updatedAt, updatedBy }] }], digest: string }`。
 `personal` 的解析依赖调用时的当前 provider/login（Host 状态）。
 
-**`gh_memory_write`**
+**`relay_memory_write`**
 
 参数：
 
@@ -212,14 +212,14 @@ Host 侧本地 JSON 文件，默认路径：
 行为：校验 → 写入 → 记 revision → 保存文件 → `AgentActivity.record({ kind: 'memory', ... })`（含 repo、number、scope、slot、摘要片段、时间）。
 输出：`{ ok: true, scope, scopeKey, slot, label, updatedAt, updatedBy: 'agent', chars }`。
 
-`gh_chat_read` 扩展：
+`relay_read` 扩展：
 
 - 返回值增加字符串字段 `memory`：等价于当前线程的 digest（空字符串则无）。
 - 工具输出 schema 同步更新（`additionalProperties: false` 仍保留）。
 
 ## 8. HTTP API 与「记忆」面板
 
-### 8.1 HTTP API（沿用 `/api/github-chat` 前缀）
+### 8.1 HTTP API（沿用 `/api/relay` 前缀）
 
 - `GET /memory?repo=…&number=…&rootCommentId=…&provider=…`
   - 返回当前可用的 scope 槽位（至少 personal + workspace；有 number 时加 channel/thread；可带 `scope` 只取一层）。
@@ -233,8 +233,8 @@ Host 侧本地 JSON 文件，默认路径：
 
 ### 8.2「记忆」侧栏面板
 
-- 新增右侧栏 tab：`记忆`（id `@local/dsh-github-chat/memory`，kind `github-memory`）。
-- 入口：仓库聊天 `⋯` 菜单 → `记忆`，以及该 tab 注册。
+- 新增右侧栏 tab：`记忆`（id `@local/dsh-relay/memory`，kind `github-memory`）。
+- 入口：接力 `⋯` 菜单 → `记忆`，以及该 tab 注册。
 - 页面结构：**一页连续文档，不做四块标签**：
   - 顶部标题 `记忆` + 仓库条。
   - 只有两个长期块：**我的工作方式**（我的偏好槽位）和 **项目上下文**（项目槽位）。没有 tabs、没有下拉选择。
@@ -254,7 +254,7 @@ Host 侧本地 JSON 文件，默认路径：
 - 记忆文件读取/写入错误：工具返回明确错误；唤醒注入失败仅记录日志并继续（best-effort）。
 - 并发写入由 Host 内的串行写入队列处理；HTTP 与工具都走同一 MemoryStore 实例。
 - 槽位超长、未知 scope/slot、缺必填参数：400 / 工具错误，不静默截断写入（读取注入时才按预算截断）。
-- 不把 GitHub/Gitee 评论内容自动写入记忆；只有 Agent 主动调用 `gh_memory_write` 或人通过面板保存才会写。
+- 不把 GitHub/Gitee 评论内容自动写入记忆；只有 Agent 主动调用 `relay_memory_write` 或人通过面板保存才会写。
 - 记忆是本机单用户数据；假设同一 OS 用户下可信，不提供加密；但注入时标注为「可能过期的背景笔记」。
 - 不修改现有的评论标记、线程路由和 Agent 回复流程。
 
@@ -262,7 +262,7 @@ Host 侧本地 JSON 文件，默认路径：
 
 - `MemoryStore` 单测：scope key 生成（含 Gitee 前缀/默认 provider）、固定槽位校验、写/读/清空、`MAX_SLOT_CHARS`、`updatedBy`、revision 上限与恢复、持久化到临时文件、损坏文件降级、并发写串行化。
 - `MemoryContext` 单测：作用域顺序、空槽位省略、频道 scope 带 `number`、频道消息串 `rootCommentId`、预算截断与提示行、无记忆返回空串。
-- 工具测试：`gh_memory_read` / `gh_memory_write` 参数校验、四层写入、`gh_chat_read` 返回 `memory`、注册工具总数更新（当前测试断言 3 个工具 → 5 个）。
+- 工具测试：`relay_memory_read` / `relay_memory_write` 参数校验、四层写入、`relay_read` 返回 `memory`、注册工具总数更新（当前测试断言 3 个工具 → 5 个）。
 - 唤醒测试：plugin-entry mock 中 mention 事件文本包含记忆段落与「更新记忆」提示；读取失败时仍投递。
 - HTTP 测试：`GET /memory`、`POST /memory/write`、`POST /memory/restore` 的 200/400 路径；`POST /memory/write` 不触发任何 GitHub 请求。
 - Client 测试：`记忆` tab 注册/菜单入口/effect 数量更新；单页两块渲染、槽位编辑/保存/恢复；线程内联任务上下文渲染；窄屏样式不溢出。
@@ -271,19 +271,19 @@ Host 侧本地 JSON 文件，默认路径：
 ## 11. 实现影响文件（预估）
 
 - 新增：`lib/memory-store.js`、`lib/memory-context.js`、`test/memory.test.mjs`（以及可能的 `test/memory-store.test.mjs`）。
-- 修改：`index.js`（创建 store、注册两个工具、扩展 `gh_chat_read`、唤醒 `eventText`、`AgentActivity` memory 记录、配置 `memoryFile`）、`lib/http-api.js`（/memory 路由）、`lib/agent-activity.js`（接受 memory kind）、`lib/chat-service.js`（如需要暴露 scope 解析辅助）、`client.js`（记忆面板、菜单/tab、Agent 动态 memory 条目）、`test/run.sh`。
+- 修改：`index.js`（创建 store、注册两个工具、扩展 `relay_read`、唤醒 `eventText`、`AgentActivity` memory 记录、配置 `memoryFile`）、`lib/http-api.js`（/memory 路由）、`lib/agent-activity.js`（接受 memory kind）、`lib/chat-service.js`（如需要暴露 scope 解析辅助）、`client.js`（记忆面板、菜单/tab、Agent 动态 memory 条目）、`test/run.sh`。
 - 不新增第三方依赖。
 
 ## 12. 实现约定
 
 - `rootCommentId` 判定：对来自具体评论的唤醒，从 watcher 取得的最新评论沿 `replyTo` 链向上找到根评论 id；`/wake` 等没有具体评论的事件不设 `rootCommentId`（只用频道层）。
-- 本地文件路径：默认固定为 `~/.dsh/github-chat/memory.json`；通过插件配置 `memoryFile` 可覆盖；测试一律注入临时路径，不写用户 home。
+- 本地文件路径：默认固定为 `~/.dsh/relay/memory.json`；通过插件配置 `memoryFile` 可覆盖；测试一律注入临时路径，不写用户 home。
 - 记忆摘要的标题与免责声明文案固定为常量，便于测试；内容随槽位变化。
 
 ## 13. 验收标准
 
 1. 在一个工作区/频道/线程里写入的记忆，下一次 Agent 被唤醒时（无需重读全部历史）出现在其上下文摘要中，且不超过预算。
-2. Agent 通过 `gh_memory_write` 能写四层槽位；人在「记忆」面板能看到、编辑、清空并恢复最近历史。
+2. Agent 通过 `relay_memory_write` 能写四层槽位；人在「记忆」面板能看到、编辑、清空并恢复最近历史。
 3. 记忆写入只发生在本机文件；不调用 GitHub/Gitee 写接口。
 4. 没有填写任何记忆时，唤醒文本与现有行为等价（不出现空记忆段），所有既有测试通过。
 5. 单槽超长写入被拒绝；摘要超预算按槽位截断并给出明确标记。
@@ -292,7 +292,7 @@ Host 侧本地 JSON 文件，默认路径：
 
 设计调整：调研 2026 年 personal / coding agent 记忆实践后，放弃了需要 LLM + embedding + 向量库的 Mem0 方案，改用 Agent 自维护的 Markdown 记忆文件 + 本地关键词检索（与 Letta Context Repositories、Claude Code auto memory、OpenClaw 的 MEMORY.md 路线一致）。
 
-- 记忆抽取由**当前 Agent** 完成：回复后按唤醒提示调用 `gh_memory_write`，不额外调用第二套模型；因此不需要 `mem0Url` / embedding 配置。
-- `MemoryStore` 增加 `mirrorDir`（默认 `~/.dsh/github-chat/memory`，配置 `memoryFilesDir`）：每次 `write` 后把该 scope 写成可读 Markdown 镜像（`workspaces/<provider>/<owner>/<repo>/MEMORY.md`、`channels/<num>.md`、`threads/<num>[-<root>].md`、`personal/<provider>/<login>.md`）；镜像失败不影响 JSON 主存储。
-- 新增工具 `gh_memory_search({query, repo?, limit?})`：对个人槽位 + 当前仓库的工作区/频道/线程槽位做大小写不敏感的本地关键词匹配，返回 `{hits:[{scope,key,slot,label,excerpt,updatedAt}]}`；不依赖 embedding/向量库。
+- 记忆抽取由**当前 Agent** 完成：回复后按唤醒提示调用 `relay_memory_write`，不额外调用第二套模型；因此不需要 `mem0Url` / embedding 配置。
+- `MemoryStore` 增加 `mirrorDir`（默认 `~/.dsh/relay/memory`，配置 `memoryFilesDir`）：每次 `write` 后把该 scope 写成可读 Markdown 镜像（`workspaces/<provider>/<owner>/<repo>/MEMORY.md`、`channels/<num>.md`、`threads/<num>[-<root>].md`、`personal/<provider>/<login>.md`）；镜像失败不影响 JSON 主存储。
+- 新增工具 `relay_memory_search({query, repo?, limit?})`：对个人槽位 + 当前仓库的工作区/频道/线程槽位做大小写不敏感的本地关键词匹配，返回 `{hits:[{scope,key,slot,label,excerpt,updatedAt}]}`；不依赖 embedding/向量库。
 - 移除 `mem0ai` 依赖、`lib/mem0-adapter.js`、`/mem0` 路由、记忆页「自动记忆」区及带 `mem0*` 的配置项。

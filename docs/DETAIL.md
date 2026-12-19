@@ -1,4 +1,4 @@
-# GitHub 聊天
+# 接力（dsh-relay）
 
 把 GitHub 仓库的 issue / PR 线程当作聊天频道，在 DSH 里直接看、直接说。
 
@@ -14,17 +14,17 @@
    ```
 
    （留空也可以：面板会让你输入 `owner/name`。）
-3. 重载插件后，在任意会话的标题栏点 **GitHub 聊天** 按钮（或打开右侧栏的引导页
-   选「GitHub 聊天」），右侧栏会打开一个 **GitHub 聊天** 标签页——**不占用主对话区**，
+3. 重载插件后，在任意会话的标题栏点 **接力** 按钮（或打开右侧栏的引导页
+   选「接力」），右侧栏会打开一个 **接力** 标签页——**不占用主对话区**，
    对话和输入框始终在旁边。打开后：选仓库 → 左栏是 issue / PR 列表 → 点一条看评论串 →
    底部输入框写评论，⌘/Ctrl + Enter 或点「发送」，会以你的 GitHub 账号发一条真实的评论。
    **开新话题**：点左栏顶部的「＋ 新建 Issue」，填标题和正文（可选），创建成功后会自动选中这条新 issue。
 4. 有人 @ 你、请求你评审（review requested）或把你指派（assigned）时，
    通知会进入插件的收件箱（默认不直接塞给模型）：
 
-   - 在任意 DSH 会话里 `/gh-inbox` 查看待处理通知
-   - `/gh-accept <编号>` 把某条通知交给当前会话的 Agent
-   - `/gh-dismiss <编号>` 丢弃
+   - 在任意 DSH 会话里 `/relay-inbox` 查看待处理通知
+   - `/relay-accept <编号>` 把某条通知交给当前会话的 Agent
+   - `/relay-dismiss <编号>` 丢弃
    - 或在面板里打开这条线程，点「⋯ → 让 Agent 直接处理这条（不带审核）」，交给当前默认 Session 的 Agent
 
    把 `inbound` 设为 `steer` 可跳过收件箱直接投递——只建议在完全信任的环境用。
@@ -36,14 +36,14 @@
 
 ```
 帮我看一下 owner/repo#12「<标题>」，@对方 在这里问了一个问题。
-先用 gh_chat_read 读完整条线程，再结合我们这边讨论过的上下文和当前代码，起草一条回复。
-只起草，不要改任何文件，也不要直接发出去——我确认后再用 gh_chat_reply 发。
+先用 relay_read 读完整条线程，再结合我们这边讨论过的上下文和当前代码，起草一条回复。
+只起草，不要改任何文件，也不要直接发出去——我确认后再用 relay_reply 发。
 ```
 
 你按回车，Agent 才动。因为任务是在你当前会话里跑的，Agent 带着你们这边讨论过的全部上下文——
 对方在 GitHub 上看到的问题是孤立的，你的 Agent 不是。Agent 起草的回复先给你看，你决定发不发。
 
-这个路径适合"对方 @ 我问了一个问题，希望得到带着我这边上下文的回答"；`/gh-accept` 和「直接处理」
+这个路径适合"对方 @ 我问了一个问题，希望得到带着我这边上下文的回答"；`/relay-accept` 和「直接处理」
 适合"对方派了一个活，我同意让 Agent 去做"。
 
 ## 频道（Slack 式）
@@ -68,7 +68,7 @@
   - **归档**=「我这边看完了」：线程「⋯」菜单里的「归档」把它从列表收起，频道和 Issue 都能用，
     **不需要仓库写权限**（在别人的仓库里也能归档）。列表底部「已归档 · N」展开查看，归档行灰化，
     菜单里「取消归档」恢复。排序：置顶 › 订阅 › 普通 › 归档。
-  - localStorage 键：`dsh-github-chat/read`、`dsh-github-chat/muted`、`dsh-github-chat/pinned`、`dsh-github-chat/archived`。
+  - localStorage 键：`dsh-relay/read`、`dsh-relay/muted`、`dsh-relay/pinned`、`dsh-relay/archived`。
 - **关闭 ≠ 归档**：「关闭 Issue / PR」是 GitHub 上的真实状态，所有人可见，需要对仓库有 push 权限——
   所以这个菜单项只在你是协作者（admin/write）时出现。它和本地的「归档」是两件事，列表里也分开：
   「已关闭 · N」展开 GitHub 已关闭的 issue，「已归档 · N」展开你归档的。
@@ -88,7 +88,7 @@
 
 ## 分支视图（只读）
 
-在 GitHub 聊天面板标题栏点「分支」，或从右侧栏引导页选「GitHub 分支」：
+在 接力面板标题栏点「分支」，或从右侧栏引导页选「分支」：
 
 - 列出仓库的分支（按最近提交时间新→旧），显示默认分支标记、最近提交标题、
   作者、时间、短 SHA、对应的 open PR（若有），点击「在 GitHub 打开」。
@@ -99,7 +99,7 @@
 
 ## 与项目关联
 
-打开某个会话的「GitHub 聊天」标签页时，面板会带着当前 Session 的 id 问 Host：
+打开某个会话的「接力」标签页时，面板会带着当前 Session 的 id 问 Host：
 这个会话的工作目录是哪个 git 检出？它的 GitHub remote 是哪个仓库？
 
 - 有结果时，仓库下拉会**自动选中当前项目的仓库**（`origin` 优先，其次其他 GitHub remote；
@@ -122,24 +122,24 @@
 「分支」「成员」两个页签读同一份状态，在页签头部以单行形式显示同样的圆点与标签。
 没有项目仓库（工作目录不是 git 检出）时，切换后只弱化、不显示回到按钮——没有可回去的地方就不放死按钮。
 
-相关接口：`GET /api/github-chat/project?sessionId=<id>` → `{ sessionId, cwd, repo }`。
+相关接口：`GET /api/relay/project?sessionId=<id>` → `{ sessionId, cwd, repo }`。
 
 ## Agent 工具
 
 | 工具 | 作用 |
 |---|---|
-| `gh_chat_list` | 列出某个仓库的 issue / PR（编号、标题、状态、作者、评论数、链接） |
-| `gh_chat_read` | 读一个线程：描述 + 全部评论 + 该线程的本机记忆摘要（`memory`） |
-| `gh_chat_reply` | 以你的 GitHub 身份发一条评论（对外可见，需用户要求才用） |
-| `gh_memory_read` | 读本机记忆槽位：默认返回适用于当前线程的四层上下文与摘要；可按 `scope`/`slot` 读全文 |
-| `gh_memory_write` | 写本机记忆槽位（`scope` + `slot` + Markdown `content`，空串清空）；写入记入 Agent 动态 |
-| `gh_memory_search` | 对本机记忆槽位做关键词检索（无 embedding），返回命中的 scope/slot 与摘录 |
+| `relay_list` | 列出某个仓库的 issue / PR（编号、标题、状态、作者、评论数、链接） |
+| `relay_read` | 读一个线程：描述 + 全部评论 + 该线程的本机记忆摘要（`memory`） |
+| `relay_reply` | 以你的 GitHub 身份发一条评论（对外可见，需用户要求才用） |
+| `relay_memory_read` | 读本机记忆槽位：默认返回适用于当前线程的四层上下文与摘要；可按 `scope`/`slot` 读全文 |
+| `relay_memory_write` | 写本机记忆槽位（`scope` + `slot` + Markdown `content`，空串清空）；写入记入 Agent 动态 |
+| `relay_memory_search` | 对本机记忆槽位做关键词检索（无 embedding），返回命中的 scope/slot 与摘录 |
 
 ## 配置
 
 ```yaml
-- id: github-chat
-  name: '@local/dsh-github-chat'
+- id: relay
+  name: '@local/dsh-relay'
   config:
     repos: []              # 默认/常用仓库；可写 owner/name，也可写 github:owner/name / gitee:owner/name 混排
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
@@ -152,9 +152,9 @@
     apiBase: ''            # 仅作用于默认 provider；留空 = 官方 API 地址
     token: ''              # 留空。令牌放凭据存储/环境变量，不要写在这里
     giteeToken: ''         # 留空。Gitee 令牌存为凭据 GITEE_TOKEN（~/.dsh/.credentials.yaml refs）或环境变量
-    httpApi: true          # 在 DSH 自带 web server 上注册 /api/github-chat
-    memoryFile: ''         # 本机 Agent 记忆文件；留空 = ~/.dsh/github-chat/memory.json
-    memoryFilesDir: ''     # 槽位的人可读 Markdown 镜像目录；留空 = ~/.dsh/github-chat/memory
+    httpApi: true          # 在 DSH 自带 web server 上注册 /api/relay
+    memoryFile: ''         # 本机 Agent 记忆文件；留空 = ~/.dsh/relay/memory.json
+    memoryFilesDir: ''     # 槽位的人可读 Markdown 镜像目录；留空 = ~/.dsh/relay/memory
 ```
 
 `apiBase` 可指向 GitHub Enterprise 或测试用的 mock 服务。
@@ -202,7 +202,7 @@ refs:
 
 已知差异（v1 适配）：
 - 没有 GraphQL：分支列表只有分支名/短 SHA（没有最近提交标题、作者、时间，也不标默认分支）。
-- **通知轮询 watcher 在 Gitee 下关闭**：Gitee 通知载荷不同，`/gh-inbox` 的 @ 通知只对 GitHub 生效；聊天面板本身可用
+- **通知轮询 watcher 在 Gitee 下关闭**：Gitee 通知载荷不同，`/relay-inbox` 的 @ 通知只对 GitHub 生效；聊天面板本身可用
   （当前线程的 WatchHub 用内容的 SHA1 当 ETag 轮询，非 GitHub 的 304 免费配额）。
 - 搜索走仓库级 `GET /repos/{owner}/{repo}/issues?q=…&state=all`（Gitee 全局 `/search/issues` 需要额外令牌权限，实测 403）；
   已用真实令牌验证 q 搜索能返回匹配的 issue。
@@ -212,31 +212,33 @@ refs:
 
 ## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
 
-- `GET /api/github-chat/me` → 当前登录用户 + `viewers`（各 provider 的登录用户）+ 仓库列表（可带前缀）+ provider / chatRepo / channelLabel
-- `GET /api/github-chat/channels[?repo=…]` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`（不传 repo 时用 chatRepo）
-- `POST /api/github-chat/channel` `{repo?, title, topic}` → 在指定仓库（省略则 chatRepo）新建带 channel 标签的 issue，标签不存在时自动创建
-- `POST /api/github-chat/channel/update` `{repo?, number, title?, topic?, state?}` → 改名 / 改 topic / 关闭底层 issue(closed) / 重开(open)（省略 repo 用 chatRepo）。注意这是 GitHub 状态，不是本地归档。
-- `POST /api/github-chat/subscribe` `{repo?, number, on: true|false}` → 把当前登录用户加进 / 移出该 issue 的 assignees（订阅 / 取消订阅频道），不动其他 assignee；返回 `{repo, number, subscribed, thread}`
-- `GET /api/github-chat/members?repo=…[&number=…]` → `{repo, members:[{login,avatarUrl,role,url}], participants:[{login,messages}]|null}`
-- `GET /api/github-chat/search?repo=…&q=…` → GitHub Search API 在仓库内的 issue 结果 `{repo, query, threads}`
-- `GET /api/github-chat/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库
-- `GET /api/github-chat/threads?repo=owner/name&state=all`
-- `GET /api/github-chat/thread?repo=…&number=12`
-- `GET /api/github-chat/branches?repo=…` → `{repo, defaultBranch, branches:[{name, sha, message, author, date, url, isDefault, pr}]}`
-- `POST /api/github-chat/comment` `{repo, number, body}`
-- `POST /api/github-chat/issue` `{repo, title, body}` → 新建 issue，返回 `{repo, issue}`
-- `GET /api/github-chat/inbox`
-- `GET /api/github-chat/agent-activity` → 最近的 Agent 回复 / 唤醒 / 记忆写入记录（进程内，最多 200 条）
-- `POST /api/github-chat/agent-activity/forget` `{id}` → 从动态列表移除一条记录（不删除评论）
-- `POST /api/github-chat/wake` `{repo, number}`
-- `GET /api/github-chat/memory?scope=…&repo=…&number=…&rootCommentId=…` → 记忆槽位（含 revisions）与摘要；`scope` 省略时返回当前可用的四层
-- `POST /api/github-chat/memory/write` `{repo?, number?, rootCommentId?, scope, slot, content}` → 人编辑记忆（`updatedBy: human`）
-- `POST /api/github-chat/memory/restore` `{repo?, number?, rootCommentId?, scope, slot, index}` → 恢复该槽位的一条历史修订
-- `GET /api/github-chat/events?repo=…&number=12` → `text/event-stream`：当前线程变了就推一条 `event: thread`
+- `GET /api/relay/me` → 当前登录用户 + `viewers`（各 provider 的登录用户）+ 仓库列表（可带前缀）+ provider / chatRepo / channelLabel
+- `GET /api/relay/channels[?repo=…]` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`（不传 repo 时用 chatRepo）
+- `POST /api/relay/channel` `{repo?, title, topic}` → 在指定仓库（省略则 chatRepo）新建带 channel 标签的 issue，标签不存在时自动创建
+- `POST /api/relay/channel/update` `{repo?, number, title?, topic?, state?}` → 改名 / 改 topic / 关闭底层 issue(closed) / 重开(open)（省略 repo 用 chatRepo）。注意这是 GitHub 状态，不是本地归档。
+- `POST /api/relay/subscribe` `{repo?, number, on: true|false}` → 把当前登录用户加进 / 移出该 issue 的 assignees（订阅 / 取消订阅频道），不动其他 assignee；返回 `{repo, number, subscribed, thread}`
+- `GET /api/relay/members?repo=…[&number=…]` → `{repo, members:[{login,avatarUrl,role,url}], participants:[{login,messages}]|null}`
+- `GET /api/relay/repo?repo=…` → `{repo, private, url, viewerCanWrite}`。面板用它给「在 GitHub 打开」链接加提示
+  （私有仓库在未登录的浏览器里是 404），以及决定是否显示「关闭 Issue」（需要 push）。省略 repo 回落到 chatRepo。走读缓存。
+- `GET /api/relay/search?repo=…&q=…` → GitHub Search API 在仓库内的 issue 结果 `{repo, query, threads}`
+- `GET /api/relay/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库
+- `GET /api/relay/threads?repo=owner/name&state=all`
+- `GET /api/relay/thread?repo=…&number=12`
+- `GET /api/relay/branches?repo=…` → `{repo, defaultBranch, branches:[{name, sha, message, author, date, url, isDefault, pr}]}`
+- `POST /api/relay/comment` `{repo, number, body}`
+- `POST /api/relay/issue` `{repo, title, body}` → 新建 issue，返回 `{repo, issue}`
+- `GET /api/relay/inbox`
+- `GET /api/relay/agent-activity` → 最近的 Agent 回复 / 唤醒 / 记忆写入记录（进程内，最多 200 条）
+- `POST /api/relay/agent-activity/forget` `{id}` → 从动态列表移除一条记录（不删除评论）
+- `POST /api/relay/wake` `{repo, number}`
+- `GET /api/relay/memory?scope=…&repo=…&number=…&rootCommentId=…` → 记忆槽位（含 revisions）与摘要；`scope` 省略时返回当前可用的四层
+- `POST /api/relay/memory/write` `{repo?, number?, rootCommentId?, scope, slot, content}` → 人编辑记忆（`updatedBy: human`）
+- `POST /api/relay/memory/restore` `{repo?, number?, rootCommentId?, scope, slot, index}` → 恢复该槽位的一条历史修订
+- `GET /api/relay/events?repo=…&number=12` → `text/event-stream`：当前线程变了就推一条 `event: thread`
 
 ## Agent 记忆（本机）
 
-Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆摘要注入唤醒消息；`gh_chat_read` 也返回同一摘要。Agent 处理完线程后被要求用 `gh_memory_write` 更新线程槽位，也可以把稳定内容写到频道上下文 / 项目上下文 / 我的工作方式。人在右侧栏「记忆」页签（聊天 `⋯` 菜单 →「记忆」）看到一页两块（**我的工作方式 / 项目上下文**），可编辑、清空并恢复历史修订；当前线程的**任务上下文**在聊天线程标题下的可折叠区里原地编辑。Agent 的记忆写入显示在「Agent 动态」。
+Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆摘要注入唤醒消息；`relay_read` 也返回同一摘要。Agent 处理完线程后被要求用 `relay_memory_write` 更新线程槽位，也可以把稳定内容写到频道上下文 / 项目上下文 / 我的工作方式。人在右侧栏「记忆」页签（聊天 `⋯` 菜单 →「记忆」）看到一页两块（**我的工作方式 / 项目上下文**），可编辑、清空并恢复历史修订；当前线程的**任务上下文**在聊天线程标题下的可折叠区里原地编辑。Agent 的记忆写入显示在「Agent 动态」。
 
 | 层级 | 固定槽位 |
 |---|---|
@@ -245,7 +247,7 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 | 频道上下文（channel issue，任务上下文） | 频道职责 / 常驻背景 / 已定决议 |
 | 任务上下文（Issue/PR；频道消息串再加根评论 id） | 目标 / 当前状态 / 未决问题 / 下一步 |
 
-- 存储：本机 `~/.dsh/github-chat/memory.json`（可用配置 `memoryFile` 覆盖），权限 0600，原子写入；每槽位最多 4000 字符，保留最近 20 条修订。
+- 存储：本机 `~/.dsh/relay/memory.json`（可用配置 `memoryFile` 覆盖），权限 0600，原子写入；每槽位最多 4000 字符，保留最近 20 条修订。
 - 摘要预算：我的工作方式 800 / 项目上下文 2000 / 频道上下文 600 / 任务上下文 1000 字符；超预算截断并标记「…（已截断）」；空槽位不注入。
 - 不向 GitHub/Gitee 写任何记忆内容；仅本机 Agent 与面板可见。不同机器/用户之间不同步。
 - `@你` 是给人，`@你 🤖`（或 `:robot:` / 旧 `/agent`）才是叫 Agent；自己 @ 自己的 Agent 从面板发送会直接唤醒默认 Session。
@@ -254,15 +256,15 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 
 2026 年 personal / coding agent 的主流做法已转向 Agent 自己维护可读的 Markdown 记忆文件（Letta Context Repositories、Claude Code auto memory、OpenClaw 的 `MEMORY.md` + 每日笔记），不依赖 embedding。本插件采用同一路线：
 
-- **抽取由同一个 Agent 完成**：Agent 在回复后调用 `gh_memory_write` 更新「我的工作方式 / 项目上下文 / 任务上下文」，不额外调用第二套 LLM。
-- **Markdown 镜像**：每次写入槽位时同步生成可读文件，默认在 `~/.dsh/github-chat/memory/` 下：
+- **抽取由同一个 Agent 完成**：Agent 在回复后调用 `relay_memory_write` 更新「我的工作方式 / 项目上下文 / 任务上下文」，不额外调用第二套 LLM。
+- **Markdown 镜像**：每次写入槽位时同步生成可读文件，默认在 `~/.dsh/relay/memory/` 下：
   - `personal/<provider>/<login>.md` → 我的工作方式
   - `workspaces/<provider>/<owner>/<repo>/MEMORY.md` → 项目上下文
   - `workspaces/<provider>/<owner>/<repo>/channels/<number>.md` → 频道上下文
   - `workspaces/<provider>/<owner>/<repo>/threads/<number>[-<root>].md` → 任务上下文
   - 目录可用配置 `memoryFilesDir` 覆盖；镜像失败不影响 JSON 主存储。
-- **关键词检索**：`gh_memory_search({query, repo?, limit?})` 在当前登录者的个人槽位 + 当前仓库的工作区/频道/线程槽位里做大小写不敏感的全词匹配（所有词都要出现），返回短摘录；不需要 embedding 或向量库。
-- 数据源仍是 `~/.dsh/github-chat/memory.json`（含修订历史）；Markdown 文件是给人和 git 看的镜像，修改请用面板或 `gh_memory_write`。
+- **关键词检索**：`relay_memory_search({query, repo?, limit?})` 在当前登录者的个人槽位 + 当前仓库的工作区/频道/线程槽位里做大小写不敏感的全词匹配（所有词都要出现），返回短摘录；不需要 embedding 或向量库。
+- 数据源仍是 `~/.dsh/relay/memory.json`（含修订历史）；Markdown 文件是给人和 git 看的镜像，修改请用面板或 `relay_memory_write`。
 - 已移除 `mem0ai` 依赖与相关配置/路由/界面区块。
 
 ## 边界与已知限制
@@ -286,8 +288,8 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
   收到最近的未读通知。收件箱上限 50 条，旧的先掉。
 - 只监听当前 gh 账号能看到的通知；切换账号需要重新登录 gh。
 
-## 配套原生能力（随 github-chat 一起安装）
+## 配套原生能力（随 relay 一起安装）
 
-- **Search / read earlier sessions**：github-chat 的 bundle patch 已并入官方 `@deepseek-ai/dsh-experimental-session-search` 的插件行（`optional-session-search` 组：隔离的 sessionQuery + `@deepseek-ai/dsh-tool-session-query`）。这些模块随 DSH 安装提供，安装 github-chat 后即可使用；**不要再单独安装/启用 `@deepseek-ai/dsh-experimental-session-search`**，否则会重复注册工具。
+- **Search / read earlier sessions**：relay 的 bundle patch 已并入官方 `@deepseek-ai/dsh-experimental-session-search` 的插件行（`optional-session-search` 组：隔离的 sessionQuery + `@deepseek-ai/dsh-tool-session-query`）。这些模块随 DSH 安装提供，安装 relay 后即可使用；**不要再单独安装/启用 `@deepseek-ai/dsh-experimental-session-search`**，否则会重复注册工具。
 - **AGENTS.md / CLAUDE.md**：由 DSH 标准 agent preset 内置的 `@deepseek-ai/dsh-agent-instructions` 加载（不需要额外安装；profile 层的 `include:agent-instructions` 行被 preset 覆盖是正常的）。
 - **Gitee 支持**：已内置在本插件的 `lib/gitee.js` / ProviderRouter 中，通过配置 `giteeToken`（或 `GITEE_TOKEN`）和 `gitee:owner/repo` 使用，没有单独的 Gitee 插件。

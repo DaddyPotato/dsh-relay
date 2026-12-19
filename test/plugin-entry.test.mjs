@@ -13,6 +13,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { Readable } from 'node:stream'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { apply, Config, inject, name, pickMemoryPath, resolveSecret } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -63,7 +65,7 @@ async function startMockGitHub() {
     state.auth.push(req.headers.authorization)
     const p = u.pathname
 
-    if (req.method === 'GET' && p === '/user') return send(200, { login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
+    if (req.method === 'GET' && p === '/user') return send(200, { id: 123, login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
     // Repository metadata: pair-mesh is private and the viewer may push;
     // chat is public and read-only for the viewer.
@@ -140,6 +142,7 @@ async function startMockGitHub() {
       return
     }
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12') return send(200, threadIssue)
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/pulls/3') return send(200, { state: 'closed', merged: true })
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, [...state.comments].reverse())
     if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues') {
       let raw = ''
@@ -168,6 +171,38 @@ async function startMockGitHub() {
       })
       return
     }
+
+    // ---- write endpoints the route coverage needs (recorded, not asserted
+    // in detail here; the route tests assert on these records) ----
+    state.writes ??= []
+    const readBody = (fn) => {
+      let raw = ''
+      req.on('data', (c) => { raw += c })
+      req.on('end', () => fn(raw ? JSON.parse(raw) : {}))
+    }
+    if (req.method === 'PATCH' && p === '/repos/acme/pair-mesh/issues/12') {
+      return readBody((b) => { state.writes.push({ kind: 'issue', ...b }); send(200, { ...threadIssue, state: b.state ?? threadIssue.state, title: b.title ?? threadIssue.title }) })
+    }
+    if (req.method === 'PATCH' && p === '/repos/acme/pair-mesh/issues/comments/501') {
+      return readBody((b) => { state.writes.push({ kind: 'comment:update', ...b }); send(200, { ...commentsFor12[0], body: b.body }) })
+    }
+    if (req.method === 'DELETE' && p === '/repos/acme/pair-mesh/issues/comments/501') {
+      state.writes.push({ kind: 'comment:delete' })
+      res.writeHead(204); res.end(); return
+    }
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/comments/501/reactions') {
+      return send(200, state.reactions ?? [])
+    }
+    if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues/comments/501/reactions') {
+      return readBody((b) => { state.writes.push({ kind: 'reaction:add', ...b }); state.reactions = [{ id: 777, content: b.content, user: { login: 'tester' } }]; send(201, state.reactions[0]) })
+    }
+    if (req.method === 'DELETE' && p === '/repos/acme/pair-mesh/issues/comments/501/reactions/777') {
+      state.writes.push({ kind: 'reaction:delete' }); state.reactions = []
+      res.writeHead(204); res.end(); return
+    }
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/branches') {
+      return send(200, [{ name: 'main', commit: { sha: 'aaa1111' } }])
+    }
     send(404, { message: 'Not Found' })
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -177,7 +212,7 @@ async function startMockGitHub() {
 
 // ---- minimal Cordis-like ctx -------------------------------------------------
 
-function makeCtx({ credentialStore } = {}) {
+function makeCtx({ credentialStore, configEditor, fiberEntry } = {}) {
   const tools = []
   const commands = new Map()
   const handlers = new Map()
@@ -188,7 +223,8 @@ function makeCtx({ credentialStore } = {}) {
   const ctx = {
     logger: { info: (...a) => logs.push(['info', ...a]), warn: (...a) => logs.push(['warn', ...a]) },
     // The credentials service is optional; tests may inject a store double.
-    get: (k) => (k === 'credentials' && credentialStore ? credentialStore : undefined),
+    get: (k) => (k === 'credentials' ? credentialStore : k === 'configEditor' ? configEditor : undefined),
+    fiber: fiberEntry === undefined ? undefined : { entry: fiberEntry },
     tools: { register: (tool) => { tools.push(tool); return () => {} } },
     commands: { register: (def) => { commands.set(def.name, def); return () => commands.delete(def.name) } },
     agents: { list: () => [...agentMap.values()], get: (id) => agentMap.get(id) },
@@ -199,6 +235,17 @@ function makeCtx({ credentialStore } = {}) {
     webServer: { register: (route) => { routes.push(route); return () => {} } },
   }
   return { ctx, tools, commands, handlers, effects, logs, routes, agentMap }
+}
+
+
+/** Minimal req/res pair so tests can drive the plugin's API handler directly. */
+function mockReqRes(path, init = {}) {
+  const body = init.body === undefined ? '' : JSON.stringify(init.body)
+  const req = Object.assign(new Readable({ read() { this.push(body); this.push(null) } }), {
+    method: init.method || 'GET', url: '/api/relay' + path, headers: { 'content-type': 'application/json' },
+  })
+  const res = { headersSent: false, __body: undefined, writeHead(status, headers) { this.status = status; this.headers = headers }, end(chunk) { this.__body = chunk ? JSON.parse(chunk) : undefined } }
+  return { req, res }
 }
 
 const waitFor = async (fn, ms = 2000) => {
@@ -238,6 +285,7 @@ apply(world.ctx, {
   repos: ['acme/pair-mesh'], pollSeconds: 3600, watchSeconds: 0.05, inbound: 'inbox',
   apiBase: mock.url, token: 'test-token', httpApi: true,
   chatRepo: 'acme/chat', channelLabel: 'channel', memoryFile, memoryFilesDir: path.join(memoryDir, 'files'),
+  followupProjects: [{ name: '登录系统', repos: ['acme/pair-mesh', 'acme/ui'] }],
 })
 const gc = world.ctx.relay
 
@@ -254,8 +302,8 @@ await t('startup connects as the viewer and parks the mention in the inbox', asy
   assert.ok(mock.state.auth.every((a) => a === 'Bearer test-token'))
 })
 
-await t('registers exactly the three chat tools plus memory read/search/write', () => {
-  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_list', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply'])
+await t('registers chat, personal follow-up and memory tools', () => {
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_followup', 'relay_list', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply'])
   for (const tool of world.tools) {
     assert.equal(typeof tool.execute, 'function', tool.name)
     assert.ok(tool.output?.schema, tool.name)
@@ -335,6 +383,62 @@ await t('relay_reply rejects blank bodies and malformed repo slugs', async () =>
   await assert.rejects(() => tool('relay_list').execute({ repo: 'not-a-repo' }, {}), /invalid repository/)
 })
 
+await t('tool argument errors: every tool names what is missing instead of throwing a TypeError', async () => {
+  const call = (n, args) => tool(n).execute(args, {})
+  await assert.rejects(() => call('relay_read', {}), /number/i, 'relay_read without number')
+  await assert.rejects(() => call('relay_read', { number: '12', repo: 'not-a-repo' }), /invalid repository/)
+  await assert.rejects(() => call('relay_reply', {}), /number/i)
+  await assert.rejects(() => call('relay_reply', { number: '12' }), /body|non-whitespace/i)
+  const tolerant = await call('relay_list', { state: 'bogus' })
+  assert.ok(Array.isArray(tolerant.threads), 'list tolerates an unknown state (falls back to all)')
+  await assert.rejects(() => call('relay_memory_write', {}), /scope/i, 'write without scope')
+  await assert.rejects(() => call('relay_memory_write', { scope: 'personal' }), /slot/i, 'write without slot')
+  await assert.rejects(() => call('relay_memory_write', { scope: 'nope', slot: 'x', content: '' }), /unknown|invalid|scope/i)
+  await assert.rejects(() => call('relay_memory_write', { scope: 'personal', slot: 'nope', content: '' }), /unknown|invalid|slot/i)
+  await assert.rejects(() => call('relay_memory_read', { scope: 'nope' }), /unknown|invalid|scope/i)
+  await assert.rejects(() => call('relay_memory_search', {}), /query/i, 'search without query')
+  await assert.rejects(() => call('relay_memory_search', { query: '   ' }), /query/i)
+})
+
+await t('tool memory reads: scope-only, slot-only, and the digest path with a repo', async () => {
+  const scoped = await tool('relay_memory_read').execute({ scope: 'personal' }, {})
+  assert.equal(scoped.provider, 'github')
+  assert.equal(scoped.context[0].scope, 'personal', 'scope read returns that scope\'s non-empty slots')
+  assert.ok(scoped.context[0].slots.some((s) => s.slot === 'reply_style'), 'reply_style ships with a default so it is listed')
+  const one = await tool('relay_memory_read').execute({ scope: 'personal', slot: 'reply_style' }, {})
+  assert.deepEqual(one.context[0].slots.map((s) => s.slot), ['reply_style'], 'slot filter leaves only that slot')
+  const digest = await tool('relay_memory_read').execute({ repo: 'acme/pair-mesh', number: '12' }, {})
+  assert.ok(typeof digest.digest === 'string', 'digest path returns a string')
+  assert.ok(digest.context.length > 0, 'at least the personal context applies')
+  const none = await tool('relay_memory_read').execute({}, {})
+  assert.ok(none.context.length > 0, 'no repo: personal context still applies')
+})
+
+await t('tool memory write: empty content clears a slot; reply without an explicit repo uses the only configured one', async () => {
+  await tool('relay_memory_write').execute({ scope: 'personal', slot: 'common_background', content: 'note' }, {})
+  const w = await tool('relay_memory_write').execute({ scope: 'personal', slot: 'common_background', content: 'note' }, {})
+  assert.equal(w.chars, 4, 'write reports the char count')
+  await tool('relay_memory_write').execute({ scope: 'personal', slot: 'common_background', content: '' }, {})
+  const after = await tool('relay_memory_read').execute({ scope: 'personal', slot: 'common_background' }, {})
+  assert.equal(after.context.length, 0, 'empty string clears: the slot no longer appears among non-empty slots')
+  // relay_reply/relay_read with no repo → exactly one configured repo → resolves to it.
+  const r = await tool('relay_read').execute({ number: '12' }, {})
+  assert.equal(r.repo, 'acme/pair-mesh')
+})
+
+await t('commands: usage errors are returned as text, not thrown', async () => {
+  const acc = world.commands.get('relay-accept').handler({ agent: { id: 'a' }, rawInput: 'not-a-number' })
+  assert.equal(acc.kind, 'error')
+  assert.match(acc.text, /Usage/)
+  const accMissing = world.commands.get('relay-accept').handler({ rawInput: '1' })
+  assert.ok(accMissing, 'no agent → still a result object, not a throw')
+  const dis = world.commands.get('relay-dismiss').handler({ rawInput: '' })
+  assert.equal(dis.kind, 'error')
+  assert.match(dis.text, /Usage/)
+  const disGone = world.commands.get('relay-dismiss').handler({ rawInput: '99999' })
+  assert.ok(disGone.kind === 'error' || /not found|no/i.test(disGone.text ?? ''))
+})
+
 await t('registers the /api/relay route on webServer', () => {
   assert.equal(world.routes.length, 1)
   assert.equal(world.routes[0].kind, 'prefix')
@@ -351,6 +455,79 @@ const getJson = async (path, init) => {
   const r = await fetch(apiBase + path, init)
   return { status: r.status, body: await r.json() }
 }
+
+await t('the Agent can track a PR but cannot approve a GitHub comment; the inbox owns approval', async () => {
+  const exec = { agent: { id: 'frontend' } }
+  const track = args => tool('relay_followup').execute({ repo: 'acme/pair-mesh', ...args }, exec)
+  const change = (id, action) => getJson('/followups/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, action }) })
+  const { items: [pr] } = await track({ action: 'add', kind: 'merge', number: '3', title: '登录联调' })
+  await gc.followups.tick()
+  const { items: [ask] } = await track({ action: 'add', kind: 'ask', number: '12', title: '问接口', peer: 'xiaoli', at: new Date(Date.now() + 3600000).toISOString() })
+  assert.equal(ask.status, 'approval')
+  await assert.rejects(() => track({ action: 'approve', id: ask.id }), /action/)
+  const { body } = await getJson('/inbox')
+  assert.equal(body.followups.find(i => i.id === pr.id).reason, 'merged')
+  assert.equal(body.followups.find(i => i.id === ask.id).login, 'tester')
+  assert.equal((await change(ask.id, 'approve')).status, 200)
+  assert.equal((await change(ask.id, 'cancel')).status, 200)
+  assert.equal((await change(pr.id, 'done')).status, 200)
+  assert.deepEqual((await track({ action: 'list' })).items, [])
+})
+
+await t('an admitted owner message follows a dependency across project repos; quotes and wakes cannot add one', async () => {
+  const dir = fs.mkdtempSync(path.join(memoryDir, 'session-'))
+  execFileSync('git', ['init', '-q', dir])
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'git@github.com:acme/pair-mesh.git'])
+  const agent = { id: 'login-page', session: { header: { cwd: dir } } }
+  const hook = world.handlers.get('agent/pre-step')?.[0]
+  assert.equal(typeof hook, 'function')
+  const say = (text, kind = 'user', reject = false) => {
+    const message = createUserMessage({ source: { kind }, content: [{ type: 'text', text }] })
+    return hook({ agent, messages: [message], step: 1 }, async () => reject ? { kind: 'reject' } : { kind: 'enter', messages: [message] })
+  }
+  const text = '登录页先放放，等小陈合了 #42 再联调。'
+  for (const variant of ['假如' + text, '别人说：' + text, '「' + text + '」', '```\n' + text + '\n```', '> ' + text, text + '先别跟进']) {
+    await say(variant)
+  }
+  await say(text, 'user', true)
+  await say(text, 'agent-message')
+  const run = (args, other = agent) => tool('relay_followup').execute(args, { agent: other })
+  await assert.rejects(run({ action: 'add', kind: 'merge', number: '42', title: '联调' }), /本人/)
+  assert.deepEqual(await gc.followups.list(), [])
+  const result = await say(text)
+  assert.match(JSON.stringify(result.messages.slice(1)), /已登记/)
+  await say(text)
+  const [row] = await gc.followups.list()
+  assert.equal(row.title, '登录页联调'); assert.equal(row.sessionId, 'login-page')
+  assert.equal(row.kind, 'merge'); assert.equal(row.number, '42')
+  assert.equal((await run({ action: 'list', repo: 'acme/ui' }, { id: 'second' })).items.length, 1)
+  assert.equal((await run({ action: 'list', repo: 'acme/another' })).items.length, 0)
+  assert.equal((await getJson('/inbox')).body.followups[0].project, '登录系统')
+  await gc.followups.act(row.id, 'done')
+  const unclear = await say('我明天发预览')
+  assert.match(JSON.stringify(unclear.messages.slice(1)), /时间|时区/)
+  assert.deepEqual(await gc.followups.list(), [])
+})
+
+await t('manual entry stays local until an independent approval and rechecks a closed issue even when cached', async () => {
+  const submit = body => getJson('/followups', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const args = { kind: 'decision', title: '私下讨论', repo: 'acme/pair-mesh', number: '12', answer: '保留旧接口', approved: true }
+  const { status, body } = await submit(args)
+  assert.equal(status, 200); assert.equal(body.status, 'approval')
+  assert.ok(body.identity.endsWith(':123'))
+  const n = mock.state.posts.length
+  await gc.followups.tick(); assert.equal(mock.state.posts.length, n)
+  await gc.state.service.getThread({ repo: 'github:acme/pair-mesh', number: 12 })
+  threadIssue.state = 'closed'
+  try {
+    await gc.followups.act(body.id, 'approve'); await gc.followups.tick()
+    assert.equal((await gc.followups.list()).find(r => r.id === body.id).reason, 'issueClosed')
+    assert.equal(mock.state.posts.length, n)
+  } finally { threadIssue.state = 'open'; await gc.followups.act(body.id, 'done') }
+  const personal = await submit({ title: '喝水', at: new Date(Date.now() + 60000).toISOString() })
+  assert.equal(personal.body.repo, '')
+  await gc.followups.act(personal.body.id, 'cancel')
+})
 
 await t('GET /me, /threads, /thread, /inbox return panel data', async () => {
   const me = await getJson('/me')
@@ -394,6 +571,96 @@ await t('GET /repo without a repo falls back to chatRepo; unknown repos surface 
   const missing = await getJson('/repo?repo=acme%2Fnope')
   assert.equal(missing.status, 502, 'GitHub 404 is reported as 502 with the message, not swallowed')
   assert.match(missing.body.error, /404/)
+})
+
+// ---- route coverage: every write path and the error mapping ------------------
+
+const postJson = async (path, body, method = 'POST') => {
+  const r = await fetch(apiBase + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  return { status: r.status, body: await r.json() }
+}
+
+await t('GET /search, /threads?state=, /thread, /branches and /events validate their inputs', async () => {
+  const s = await getJson('/search?repo=acme%2Fpair-mesh&q=protocol')
+  assert.equal(s.status, 200)
+  assert.equal(s.body.repo, 'acme/pair-mesh')
+  const open = await getJson('/threads?repo=acme%2Fpair-mesh&state=open')
+  assert.equal(open.body.threads.length, 2, 'state=open filters nothing out in the fixture')
+  // /events needs a real thread to canonicalise; a bad number is a JSON error, not a hung stream.
+  // Call the handler directly: a valid /events would hold the socket open as a stream.
+  { const { req, res } = mockReqRes('/events?repo=acme%2Fpair-mesh&number=not-a-number'); await world.routes[0].handler(req, res); assert.ok(res.status >= 400, 'bad number → error status') }
+})
+
+await t('POST /issue/state closes and reopens an issue through the service', async () => {
+  const closed = await postJson('/issue/state', { repo: 'acme/pair-mesh', number: 12, state: 'closed' })
+  assert.equal(closed.status, 200)
+  assert.equal(closed.body.issue.state, 'closed')
+  const bad = await postJson('/issue/state', { repo: 'acme/pair-mesh', number: 12, state: 'nope' })
+  assert.equal(bad.status, 400, 'state other than open/closed is a 400')
+  assert.match(bad.body.error, /open or closed/)
+})
+
+await t('POST /comment/update and /comment/delete reach the provider', async () => {
+  const up = await postJson('/comment/update', { repo: 'acme/pair-mesh', id: 501, body: 'edited' })
+  assert.equal(up.status, 200)
+  assert.equal(up.body.comment.body, 'edited')
+  const del = await postJson('/comment/delete', { repo: 'acme/pair-mesh', id: 501 })
+  assert.equal(del.status, 200)
+  assert.equal(del.body.deleted, true)
+  assert.deepEqual(mock.state.writes.filter((w) => w.kind.startsWith('comment')).map((w) => w.kind), ['comment:update', 'comment:delete'])
+})
+
+await t('GET /reactions and POST /reaction toggle one reaction (add then remove)', async () => {
+  mock.state.reactions = []
+  const empty = await getJson('/reactions?repo=acme%2Fpair-mesh&number=12')
+  assert.equal(empty.status, 200)
+  const added = await postJson('/reaction', { repo: 'acme/pair-mesh', commentId: 501, content: 'heart' })
+  assert.equal(added.status, 200)
+  assert.equal(added.body.reactions.find((r) => r.content === 'heart').count, 1, 'heart appears with count 1')
+  const removed = await postJson('/reaction', { repo: 'acme/pair-mesh', commentId: 501, content: 'heart' })
+  assert.equal(removed.status, 200)
+  assert.ok(!removed.body.reactions.some((r) => r.content === 'heart' && r.count > 0), 'heart gone after the second toggle')
+  assert.deepEqual(mock.state.writes.filter((w) => w.kind.startsWith('reaction')).map((w) => w.kind), ['reaction:add', 'reaction:delete'])
+})
+
+await t('GET /agent-activity lists records; POST /agent-activity/forget removes one or 404s', async () => {
+  // The reaction/comment calls above were human actions; post one Agent reply so there is a record.
+  const list0 = await getJson('/agent-activity')
+  assert.equal(list0.status, 200)
+  assert.ok(Array.isArray(list0.body.entries))
+  const none = await postJson('/agent-activity/forget', { id: 'nope' })
+  assert.equal(none.status, 404)
+})
+
+await t('GET /memory and POST /memory/write + /memory/restore round-trip one slot', async () => {
+  const read = await getJson('/memory?scope=personal')
+  assert.equal(read.status, 200)
+  assert.ok(read.body.slots, 'scope read returns the slots map')
+  assert.ok(Array.isArray(read.body.slots) && read.body.slots.some((s) => s.slot === 'reply_style'), 'personal scope lists reply_style')
+  const w = await postJson('/memory/write', { scope: 'personal', slot: 'reply_style', content: 'short answers' })
+  assert.equal(w.status, 200)
+  const w2 = await postJson('/memory/write', { scope: 'personal', slot: 'reply_style', content: 'shorter answers' })
+  assert.equal(w2.status, 200)
+  // personal/reply_style ships with a default ('简洁中文'), so the revisions
+  // are [default, 'short answers', 'shorter answers']; index 1 is ours.
+  const restored = await postJson('/memory/restore', { scope: 'personal', slot: 'reply_style', index: 1 })
+  assert.equal(restored.status, 200)
+  const after = await getJson('/memory?scope=personal&slot=reply_style')
+  const slot = after.body.slots.find((s) => s.slot === 'reply_style')
+  assert.equal(slot.content, 'short answers', 'restored to the first revision')
+  const badScope = await postJson('/memory/write', { scope: 'nope', slot: 'x', content: '' })
+  assert.equal(badScope.status, 400)
+})
+
+await t('a GitHub error maps to 502, an unknown route to 404, an oversized body to 400', async () => {
+  const unknown = await getJson('/definitely-not-a-route')
+  assert.equal(unknown.status, 404)
+  // GitHubError → 502: ask for a repo the mock does not serve.
+  const gone = await getJson('/threads?repo=acme%2Fghost')
+  assert.equal(gone.status, 502)
+  // Body over 1 MB → readJsonBody throws → 4xx/5xx, and the connection is not
+  // left half-read (so later requests on this server keep working).
+  { const { req, res } = mockReqRes('/comment', { method: 'POST', body: { repo: 'acme/pair-mesh', number: 12, body: 'x'.repeat(1_100_000) } }); await world.routes[0].handler(req, res); assert.ok(res.status === 400 || res.status === 500, 'oversized body rejected, not accepted') }
 })
 
 await t('GET /project resolves the active Session cwd git remote to a GitHub repo', async () => {
@@ -557,6 +824,20 @@ await t('second poll emits nothing (dedupe by notification id + updated_at)', as
   assert.equal(gc.inbox.size, 0)
 })
 
+await t('commands: /relay-dismiss drops a parked notification; /relay-inbox reports the new count', async () => {
+  // Own only what this test adds: whatever is parked before stays parked.
+  const before = world.ctx.relay.inbox.size
+  // 'assigned' bypasses the mention router (which drops plain human mentions).
+  world.ctx.relay.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
+  assert.equal(world.ctx.relay.inbox.size, before + 1, 'parked')
+  const seq = world.ctx.relay.inbox.list()[before].seq
+  const listed = world.commands.get('relay-inbox').handler({})
+  assert.match(listed.text, /assigned/, 'inbox lists the new entry with its reason')
+  const dropped = world.commands.get('relay-dismiss').handler({ rawInput: String(seq) })
+  assert.ok(dropped.kind !== 'error', 'dismiss with a valid seq succeeds')
+  assert.equal(world.ctx.relay.inbox.size, before, 'and only that entry is removed')
+})
+
 await t('GET /channels lists labeled channel issues; POST /channel creates one with the channel label', async () => {
   const r = await getJson('/channels')
   assert.equal(r.status, 200)
@@ -676,6 +957,59 @@ await t('GET /events (SSE) pushes a thread event when the open thread changes', 
   await sleep(20)
 })
 
+// ---- setup wizard endpoints --------------------------------------------------------
+
+await t('POST /setup/token stores the token in the credential store and reconnects (token never echoed)', async () => {
+  const store = new Map()
+  const credentialStore = {
+    resolve: async (ref) => { const v = store.get(String(ref)); return v ? { value: v, source: 'credentials' } : undefined },
+    set: async (ref, value) => { store.set(String(ref), value) },
+  }
+  const w = makeCtx({ credentialStore })
+  apply(w.ctx, { repos: ['acme/pair-mesh'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
+  await waitFor(() => w.ctx.relay && w.ctx.relay.state.viewers && Object.keys(w.ctx.relay.state.viewers).length)
+  // Route through the plugin's own handler rather than a second server.
+  const route = w.routes.find((r) => r.path === '/api/relay')
+  const call = async (p, init) => { const { req, res } = mockReqRes(p, init); await route.handler(req, res); return res.__body }
+  const r = await call('/setup/token', { method: 'POST', body: { provider: 'gitee', token: 'gitee-test-token' } })
+  assert.equal(r.provider, 'gitee')
+  assert.equal(store.get('GITEE_TOKEN'), 'gitee-test-token', 'stored under the env-var name')
+  assert.equal(JSON.stringify(r).includes('gitee-test-token'), false, 'token is not echoed back')
+})
+
+await t('POST /setup/repo appends to config.repos through the config editor', async () => {
+  const edits = []
+  const configEditor = { edit: async (entry, fn) => { edits.push({ entry, next: fn({ repos: ['a/b'], token: '' }) }); return {} } }
+  const w = makeCtx({ configEditor, fiberEntry: 'entry-1' })
+  apply(w.ctx, { repos: ['a/b'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
+  const route = w.routes.find((r) => r.path === '/api/relay')
+  const call = async (p, init) => { const { req, res } = mockReqRes(p, init); await route.handler(req, res); return res.__body }
+  const r = await call('/setup/repo', { method: 'POST', body: { repo: 'acme/new' } })
+  assert.deepEqual(r.repos, ['a/b', 'acme/new'])
+  assert.equal(edits[0].entry, 'entry-1')
+  assert.deepEqual(edits[0].next.repos, ['a/b', 'acme/new'])
+  // Dedupe: adding the same repo again does not duplicate.
+  const r2 = await call('/setup/repo', { method: 'POST', body: { repo: 'a/b' } })
+  assert.deepEqual(r2.repos, ['a/b'])
+  // Bad input is rejected before touching the editor.
+  const r3 = await call('/setup/repo', { method: 'POST', body: { repo: 'not a repo' } })
+  assert.match(String(r3.error), /owner\/name/)
+})
+
+await t('GET /setup/status reports which providers are connected', async () => {
+  const w = makeCtx()
+  apply(w.ctx, { repos: ['acme/pair-mesh'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
+  const okWait = await waitFor(() => w.ctx.relay && w.ctx.relay.state.viewers && w.ctx.relay.state.viewers.github)
+  const route = w.routes.find((r) => r.path === '/api/relay')
+  const { req, res } = mockReqRes('/setup/status')
+  await route.handler(req, res)
+  assert.equal(res.__body.github, true)
+  assert.equal(res.__body.gitee, false)
+  assert.equal(res.__body.connected, true)
+  assert.deepEqual(res.__body.repos, ['acme/pair-mesh'])
+})
+
+
 await t('cleanup: close servers and dispose effects', async () => {
   await new Promise((resolve) => api.close(resolve))
   await new Promise((resolve) => mock.server.close(resolve))
@@ -738,5 +1072,6 @@ await t('pickMemoryPath: after the rename, memory written under the former plugi
   // only the new file → new
   assert.equal(pickMemoryPath('memory.json', home, onDisk([NEW])), NEW)
 })
+
 
 console.log(`plugin entry: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

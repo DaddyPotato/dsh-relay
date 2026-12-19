@@ -4,11 +4,11 @@
 // runtime error that a blank panel body would hide in the host.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { loadClientModule } from './load-client.mjs'
 
-let captured = null
-globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
+globalThis.window = { __ModuleLoader__: { load() {} } }
 globalThis.document = { createElement: () => ({ setAttribute() {}, remove() {}, style: {} }), head: { appendChild() {} }, addEventListener() {}, removeEventListener() {} }
-new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
+const captured = loadClientModule()
 
 // In the browser `reactions` is filled by a fetch in useEffect, which this
 // harness stubs out. Seed the FIRST useState whose initial value is `{}` —
@@ -40,7 +40,8 @@ assert.ok(mod.CSS.includes('.rl-msg-actions'))
 
 // A thread with: a root with a heart reaction, a grouped follow-up (same author <5min),
 // a reply from someone else, and a bot.
-const now = Date.now()
+// Keep the single-day fixture on one local date even just after midnight.
+const now = new Date().setHours(12, 0, 0, 0)
 const iso = (m) => new Date(now - m * 60000).toISOString()
 const detail = {
   number: 7,

@@ -32,6 +32,40 @@ const issue = (over = {}) => ({
 
 console.log('github client')
 
+await t('follow-ups read all pages since approval and verify the current issue, not its cached state', async () => {
+  const { client, calls } = makeClient((url) => {
+    const { pathname, searchParams } = new URL(url)
+    if (pathname === '/user') return json({ login: 'alice', id: 81 })
+    if (pathname.endsWith('/12')) return json(issue({ state: 'closed' }))
+    assert.equal(pathname, '/repos/acme/pair-mesh/issues/12/comments')
+    assert.ok(searchParams.get('since').startsWith('2026-12-19T'))
+    const page = Number(searchParams.get('page'))
+    return json([{ id: page, user: { login: 'chen' }, body: 'comment ' + page }],
+      page === 1 ? { headers: { link: '<https://api.example/x?page=2>; rel="next"' } } : {})
+  })
+  assert.equal((await client.viewer()).id, 81)
+  const result = await client.followupThread('acme/pair-mesh', 12, { comments: true, since: Date.parse('2026-12-19T10:00:00Z') })
+  assert.equal(result.thread.state, 'closed')
+  assert.deepEqual(result.comments.map(x => x.id), [1, 2])
+  assert.equal(calls.length, 4)
+})
+
+await t('never assumes missing issue state is open and never follows a transferred issue', async () => {
+  for (const data of [issue({ state: undefined }), issue({ number: 9 }), issue({ repository_url: 'https://api.example/repos/other/name' })]) {
+    const { client } = makeClient(() => json(data))
+    await assert.rejects(client.followupThread('acme/pair-mesh', 12, {}))
+  }
+})
+
+await t('impact includes renamed paths from every page and never returns patches', async () => {
+  const { client } = makeClient((url, _, count) => {
+    assert.ok(url.includes('/repos/acme/api/pulls/42/files?'))
+    return count === 1 ? json([{ filename: 'src/new', previous_filename: 'src/old', patch: 'secret' }], { headers: { link: '<https://api.example/x?page=2>; rel="next"' } })
+      : json([{ filename: 'docs/api' }])
+  })
+  assert.deepEqual(await client.pullFiles('acme/api', 42), ['src/new', 'src/old', 'docs/api'])
+})
+
 // ---- reaction content names (GraphQL vs REST) -----------------------------
 // GitHub's GraphQL `ReactionContent` enum is UPPERCASE (`HEART`, `THUMBS_UP`)
 // while REST uses lowercase / symbol names (`heart`, `+1`). The UI keys its

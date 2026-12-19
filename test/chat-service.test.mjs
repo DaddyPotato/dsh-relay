@@ -265,4 +265,26 @@ await t('thread replies: postComment appends a hidden reply marker and getThread
   assert.equal(parseReplyMarker({ body: 'plain' }).replyTo, undefined)
 })
 
+await t('parseReplyMarker strips the leading "@author" a reply carries for GitHub notification', () => {
+  // The panel prefixes a reply with @author so GitHub notifies them; the
+  // thread tree already shows who is being answered, so reading must drop it.
+  const a = parseReplyMarker({ id: 1, body: '@sergey 我觉得不对\n\n<!-- dsh-reply-to:9 -->' })
+  assert.equal(a.replyTo, 9)
+  assert.equal(a.body, '我觉得不对', 'leading mention removed')
+  // Agent marker + mention + reply marker all stack in that order.
+  const b = parseReplyMarker({ id: 2, body: '<!-- dsh-agent -->\n@octocat 收到\n\n<!-- dsh-reply-to:4 -->' })
+  assert.equal(b.agent, true)
+  assert.equal(b.replyTo, 4)
+  assert.equal(b.body, '收到')
+  // Only a mention that is the FIRST token of a reply is stripped — a mention
+  // in the middle of the text, or any mention on a non-reply, is the user's.
+  const c = parseReplyMarker({ id: 3, body: 'cc @mira 看这个\n\n<!-- dsh-reply-to:9 -->' })
+  assert.equal(c.body, 'cc @mira 看这个', 'mid-text mention kept')
+  const d = parseReplyMarker({ id: 4, body: '@mira 这不是回复' })
+  assert.equal(d.body, '@mira 这不是回复', 'non-reply keeps its leading mention')
+  // The mention may be the whole reply ("@sergey 👍").
+  const e = parseReplyMarker({ id: 5, body: '@sergey 👍\n\n<!-- dsh-reply-to:9 -->' })
+  assert.equal(e.body, '👍')
+})
+
 console.log(`chat service: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
