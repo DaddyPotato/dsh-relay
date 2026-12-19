@@ -42,6 +42,9 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   `inputActions`. Nothing is woken; you press Enter. The other side's question
   on GitHub is isolated — your Agent, carrying this conversation, is not.
 - **Agent tools** — `gh_chat_list`, `gh_chat_read`, `gh_chat_reply`.
+- **Optional Mem0 auto-memory** — set `mem0Url` (OpenAI-compatible LLM/embedding endpoint) to let
+  Mem0 OSS extract semantic memories from thread comments and surface them in wakes / the 记忆 page;
+  off by default, with per-entry delete.
 - **Agent memory & review** — a local long-term memory (**我的工作方式 / 项目上下文**)
   plus inline task context in each thread, injected into wakes and editable in the
   记忆 panel / thread header; agent replies carry an AGENT badge and are listed in

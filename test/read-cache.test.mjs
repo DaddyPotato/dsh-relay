@@ -174,6 +174,29 @@ await t('invalidate() clears everything on demand', async () => {
   assert.equal(c.calls.length, 4)
 })
 
+await t('primeThread seeds the cache from a poll that already fetched the data', async () => {
+  const c = countingClient('gh')
+  const r = cached(c)
+  r.primeThread('o/r', 4, { thread: { number: 4, title: 'primed' }, comments: [{ id: 1 }] })
+  const th = await r.getThread('o/r', 4)
+  const cs = await r.listComments('o/r', 4)
+  assert.equal(th.title, 'primed')
+  assert.equal(cs.length, 1)
+  assert.equal(c.calls.length, 0, 'no upstream call for primed data')
+})
+
+await t('primeThread respects a disabled cache and partial input', async () => {
+  const c = countingClient('gh')
+  const off = new ProviderRouter({ clients: { github: c }, defaultProvider: 'github' })
+  off.primeThread('o/r', 4, { thread: { number: 4 }, comments: [] })
+  await off.getThread('o/r', 4)
+  assert.equal(c.calls.length, 1, 'no cache, so the read goes upstream')
+  const on = cached(c)
+  on.primeThread('o/r', 5, { comments: [] })
+  await on.getThread('o/r', 5)
+  assert.equal(c.calls.filter((x) => x === 'getThread:o/r:5').length, 1, 'no thread given: nothing primed')
+})
+
 await t('cache stats expose hits/misses for diagnostics', async () => {
   const c = countingClient('gh')
   const r = cached(c)

@@ -137,6 +137,7 @@
     repos: []              # 默认/常用仓库；可写 owner/name，也可写 github:owner/name / gitee:owner/name 混排
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
     watchSeconds: 2        # 当前打开的线程的轮询间隔（SSE 推送，ETag 条件请求，未变化时 304 不耗配额）
+    cacheSeconds: 30       # 读缓存 TTL：线程/频道列表、线程详情在 Host 内存里复用这么久；写操作和检测到的变更立即失效。0 关闭
     chatRepo: octocat/team-chat   # 没有当前项目 remote 的会话的兜底默认仓库；任何仓库都可以有自己的频道
     channelLabel: channel      # 聊天仓库里标记「这条 issue 是一个频道」的 label
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
@@ -146,6 +147,11 @@
     giteeToken: ''         # 留空。Gitee 令牌存为凭据 GITEE_TOKEN（~/.dsh/.credentials.yaml refs）或环境变量
     httpApi: true          # 在 DSH 自带 web server 上注册 /api/github-chat
     memoryFile: ''         # 本机 Agent 记忆文件；留空 = ~/.dsh/github-chat/memory.json
+    mem0Url: ''            # 可选：Mem0 OSS 自动记忆层的 OpenAI 兼容 LLM/embedding 地址；留空 = 关闭
+    mem0ApiKey: ''         # 可选：mem0Url 的密钥；留空时读 MEM0_API_KEY / OPENAI_API_KEY 环境变量
+    mem0Model: gpt-4o-mini # Mem0 事实抽取用的对话模型
+    mem0EmbedModel: text-embedding-3-small
+    mem0DbPath: ''         # Mem0 向量库 SQLite；留空 = ~/.dsh/github-chat/mem0/memories.db
 ```
 
 `apiBase` 可指向 GitHub Enterprise 或测试用的 mock 服务。
@@ -223,6 +229,8 @@ refs:
 - `GET /api/github-chat/memory?scope=…&repo=…&number=…&rootCommentId=…` → 记忆槽位（含 revisions）与摘要；`scope` 省略时返回当前可用的四层
 - `POST /api/github-chat/memory/write` `{repo?, number?, rootCommentId?, scope, slot, content}` → 人编辑记忆（`updatedBy: human`）
 - `POST /api/github-chat/memory/restore` `{repo?, number?, rootCommentId?, scope, slot, index}` → 恢复该槽位的一条历史修订
+- `GET /api/github-chat/mem0?repo=…` → Mem0 自动记忆 `{enabled, memories:[{id,memory,updatedAt,score,metadata}]}`；未配置时 `enabled:false`
+- `POST /api/github-chat/mem0/delete` `{repo, id}` → 删除一条自动记忆（必须先属于该工作区）
 - `GET /api/github-chat/events?repo=…&number=12` → `text/event-stream`：当前线程变了就推一条 `event: thread`
 
 ## Agent 记忆（本机）
@@ -240,6 +248,16 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 - 摘要预算：我的工作方式 800 / 项目上下文 2000 / 频道上下文 600 / 任务上下文 1000 字符；超预算截断并标记「…（已截断）」；空槽位不注入。
 - 不向 GitHub/Gitee 写任何记忆内容；仅本机 Agent 与面板可见。不同机器/用户之间不同步。
 - `@你` 是给人，`@你 🤖`（或 `:robot:` / 旧 `/agent`）才是叫 Agent；自己 @ 自己的 Agent 从面板发送会直接唤醒默认 Session。
+
+### 可选自动记忆层 Mem0
+
+配置 `mem0Url`（OpenAI 兼容端点，如 OpenAI 或本地 Ollama 的 `/v1`）后启用；未配置时完全关闭，行为与上面的槽位模型一致。
+
+- 评论发出后（面板评论 / Agent 的 `gh_chat_reply`），异步把最近 8 条评论交给 `mem0ai/oss` 抽取语义记忆（失败只记日志，不影响评论）。
+- 唤醒时用线程标题检索该工作区的相关自动记忆（最多 5 条），以「相关自动记忆（Mem0，可能不准确，仅作参考）」附在唤醒消息里。
+- 作用域按工作区隔离（Mem0 `user_id = github-chat:<provider>:<login>`，`agent_id = github-chat:<provider>:<repo>`，`run_id = thread:<number>`）。
+- 「记忆」页会在两个长期块下面显示 **自动记忆** 列表，可逐条删除；它们与手工槽位分开，不会覆盖「我的工作方式 / 项目上下文」。
+- 需要本机 `mem0ai` 依赖（已写入 `package.json`）以及可用的 LLM + embedding 端点。
 
 ## 边界与已知限制
 

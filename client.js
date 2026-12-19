@@ -476,6 +476,29 @@ window.__ModuleLoader__.load({
      * date are skipped (no pill) rather than crashing the timeline.
      */
     /**
+     * What the user card shows for one author. Pure. A collaborator resolves
+     * to their profile (avatar, display name, URL) from the members list; a
+     * non-collaborator gets a profile URL from the provider base and no
+     * avatar — the UI falls back to the initial disc.
+     */
+    function userCardFacts(login, comments, members, providerBase) {
+      const who = String(login || '').trim()
+      if (!who) return null
+      const list = Array.isArray(comments) ? comments : []
+      const messageCount = list.filter((c) => c && c.author === who).length
+      const m = (Array.isArray(members) ? members : []).find((x) => x && x.login === who)
+      const base = String(providerBase || 'https://github.com').replace(/\/+$/, '')
+      return {
+        login: who,
+        displayName: (m && m.name) || who,
+        avatarUrl: (m && m.avatarUrl) || '',
+        profileUrl: (m && m.url) || base + '/' + who,
+        isMember: Boolean(m),
+        messageCount,
+      }
+    }
+
+    /**
      * Which per-thread actions a ThreadView gets. Pure: the mode and the
      * thread decide, the panel only supplies the handlers.
      *
@@ -1086,6 +1109,10 @@ window.__ModuleLoader__.load({
 .ghc-thread-context-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .ghc-thread-context .ghc-memory-slot { padding: 10px 12px; border-radius: 12px; }
 
+.ghc-memory-auto-list { display: flex; flex-direction: column; gap: 6px; }
+.ghc-memory-auto { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--ghc-rule); border-radius: 12px; background: var(--ghc-surface); }
+.ghc-memory-auto-text { flex: 1; min-width: 0; font-size: 12px; line-height: 1.5; color: var(--ghc-ink); overflow-wrap: anywhere; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -1170,7 +1197,57 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh }) {
+    /**
+     * Hover card for a message author. Shows what the panel itself knows:
+     * avatar (collaborators only), @login, message count in this thread, and
+     * two actions — mention them here, or open their profile on the provider.
+     * No bio, no follow: that is the provider's job, not a chat panel's.
+     */
+    function UserCard({ facts, onMention }) {
+      const [imgFailed, setImgFailed] = useState(false)
+      const tone = avatarTone(facts.login)
+      const avatar = facts.avatarUrl && !imgFailed
+        ? h('img', { className: 'ghc-usercard-avatar', src: facts.avatarUrl, alt: '', onError: () => setImgFailed(true) })
+        : h('span', { className: 'ghc-usercard-avatar ghc-usercard-avatar-fallback', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, facts.login.slice(0, 1).toUpperCase())
+      return h('div', { className: 'ghc-usercard', role: 'dialog', 'aria-label': '@' + facts.login },
+        h('div', { className: 'ghc-usercard-head' },
+          avatar,
+          h('div', { className: 'ghc-usercard-id', minWidth: 0 },
+            h('div', { className: 'ghc-usercard-name' }, facts.displayName),
+            h('div', { className: 'ghc-meta' }, '@' + facts.login),
+          ),
+        ),
+        h('div', { className: 'ghc-meta' }, facts.messageCount + ' 条消息' + (facts.isMember ? ' · 成员' : '')),
+        h('div', { className: 'ghc-usercard-actions' },
+          h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini', onClick: () => onMention(facts.login) }, '@ 提及'),
+          h('a', { className: 'ghc-btn ghc-btn-mini', href: facts.profileUrl, target: '_blank', rel: 'noopener noreferrer' }, '主页 ↗'),
+        ),
+      )
+    }
+
+    /**
+     * An author name that reveals its UserCard on hover (300 ms in, 200 ms
+     * out) and on keyboard focus. Escape or an outside press closes it.
+     */
+    function AuthorButton({ login, facts, onMention, cardId, setCardId }) {
+      const open = cardId === 'a:' + login
+      const enterTimer = useRef(null)
+      const leaveTimer = useRef(null)
+      const show = () => { clearTimeout(leaveTimer.current); clearTimeout(enterTimer.current); enterTimer.current = setTimeout(() => setCardId('a:' + login), 300) }
+      const hide = () => { clearTimeout(enterTimer.current); leaveTimer.current = setTimeout(() => setCardId(null), 200) }
+      useEffect(() => () => { clearTimeout(enterTimer.current); clearTimeout(leaveTimer.current) }, [])
+      return h('span', { className: 'ghc-author-wrap', onMouseEnter: show, onMouseLeave: hide },
+        h('button', {
+          type: 'button', className: 'ghc-author', 'aria-expanded': open ? 'true' : 'false',
+          'data-ghc-popover-toggle': '',
+          onFocus: show,
+          onClick: () => setCardId(open ? null : 'a:' + login),
+        }, '@' + login),
+        open && facts ? h(UserCard, { facts, onMention }) : null,
+      )
+    }
+
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const menuRef = useRef(null)
@@ -1190,15 +1267,16 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (menuId === null && pickerId === null) return undefined
         const onDown = (e) => {
-          if (e.target && e.target.closest && e.target.closest('.ghc-msg-menu, .ghc-reaction-picker, [data-ghc-popover-toggle]')) return
+          if (e.target && e.target.closest && e.target.closest('.ghc-msg-menu, .ghc-reaction-picker, .ghc-usercard, [data-ghc-popover-toggle]')) return
           setMenuId(null)
           setPickerId(null)
         }
-        const onKey = (e) => { if (e.key === 'Escape') { setMenuId(null); setPickerId(null) } }
+        const onKey = (e) => { if (e.key === 'Escape') { setMenuId(null); setPickerId(null); setCardId(null) } }
         document.addEventListener('mousedown', onDown)
         document.addEventListener('keydown', onKey)
         return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
       }, [menuId, pickerId])
+      const [cardId, setCardId] = useState(null)
       const [channelMenuOpen, setChannelMenuOpen] = useState(false)
       // Close the channel menu on outside click or Escape, like a native menu.
       useEffect(() => {
@@ -1376,7 +1454,12 @@ window.__ModuleLoader__.load({
             : h('span', { className: 'ghc-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
           h('div', { className: 'ghc-msg-body' },
             grouped ? null : h('div', { className: 'ghc-msg-head' },
-              h('span', { className: 'ghc-author' }, '@' + c.author),
+              h(AuthorButton, {
+                login: c.author,
+                facts: userCardFacts(c.author, detail.comments, members, providerBase),
+                cardId, setCardId,
+                onMention: (login) => { setCardId(null); setDraft((draft || '').replace(/@[A-Za-z0-9_.-]*$/, '') + '@' + login + ' '); if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus() },
+              }),
               c.agent ? h('span', { className: 'ghc-agent-badge' }, 'AGENT') : null,
               /\[bot\]$/.test(c.author) ? h('span', { className: 'ghc-bot-badge' }, 'BOT') : null,
               c.createdAt ? h('time', { className: 'ghc-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
@@ -1983,6 +2066,8 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [busyKey, setBusyKey] = useState('')
       const [maxChars, setMaxChars] = useState(4000)
+      const [mem0, setMem0] = useState({ enabled: false, memories: [] })
+      const [mem0Busy, setMem0Busy] = useState('')
       const repo = facts.repo || meRepo
 
       useEffect(() => {
@@ -1992,6 +2077,15 @@ window.__ModuleLoader__.load({
         }).catch(() => {})
         return () => { cancelled = true }
       }, [])
+
+      useEffect(() => {
+        if (!repo) { setMem0({ enabled: false, memories: [] }); return undefined }
+        let cancelled = false
+        api('/mem0?repo=' + encodeURIComponent(repo)).then((d) => {
+          if (!cancelled) setMem0({ enabled: Boolean(d && d.enabled), memories: (d && Array.isArray(d.memories) && d.memories) || [] })
+        }).catch(() => { if (!cancelled) setMem0({ enabled: false, memories: [] }) })
+        return () => { cancelled = true }
+      }, [repo])
 
       useEffect(() => {
         let cancelled = false
@@ -2038,6 +2132,14 @@ window.__ModuleLoader__.load({
           .then((d) => applyResult(scope, d))
           .catch((e) => setError(String((e && e.message) || e)))
           .finally(() => setBusyKey(''))
+      }
+      const removeMem0 = (id) => {
+        if (mem0Busy) return
+        setMem0Busy(id); setError('')
+        api('/mem0/delete', { method: 'POST', body: { repo, id } })
+          .then(() => setMem0((prev) => ({ ...prev, memories: prev.memories.filter((m) => String(m.id) !== String(id)) })))
+          .catch((e) => setError(String((e && e.message) || e)))
+          .finally(() => setMem0Busy(''))
       }
       const strip = repoStatus(facts)
 
@@ -2097,6 +2199,20 @@ window.__ModuleLoader__.load({
               )
             }),
           )),
+          mem0.enabled ? h('section', { className: 'ghc-memory-scope' },
+            h('h3', { className: 'ghc-section-title' }, '自动记忆'),
+            mem0.memories.length === 0
+              ? h('div', { className: 'ghc-empty' }, '还没有自动提炼的记忆。')
+              : h('div', { className: 'ghc-memory-auto-list' },
+                  mem0.memories.map((m) => h('div', { key: m.id, className: 'ghc-memory-auto' },
+                    h('span', { className: 'ghc-memory-auto-text' }, m.memory),
+                    h('button', {
+                      type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', disabled: mem0Busy === m.id,
+                      onClick: () => removeMem0(m.id),
+                    }, mem0Busy === m.id ? '删除中…' : '删除'),
+                  )),
+                ),
+          ) : null,
         ),
       )
     }
@@ -3006,6 +3122,7 @@ window.__ModuleLoader__.load({
       togglePinned,
       replyBannerLabel,
       threadActions,
+      userCardFacts,
       // Exported for the visual harness (docs/preview) so the real component
       // renders against the real stylesheet. Not part of the plugin surface.
       CSS,

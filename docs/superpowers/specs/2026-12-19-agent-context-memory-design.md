@@ -287,3 +287,15 @@ Host 侧本地 JSON 文件，默认路径：
 3. 记忆写入只发生在本机文件；不调用 GitHub/Gitee 写接口。
 4. 没有填写任何记忆时，唤醒文本与现有行为等价（不出现空记忆段），所有既有测试通过。
 5. 单槽超长写入被拒绝；摘要超预算按槽位截断并给出明确标记。
+
+## 14. 可选自动记忆层 Mem0（已实现）
+
+在上述固定槽位之外，提供可选的 Mem0 OSS 自动记忆层；配置 `mem0Url` 后启用，否则完全关闭。
+
+- `lib/mem0-adapter.js`：`Mem0Memory`（懒加载 `mem0ai/oss`；OpenAI 兼容 LLM/embedding + 内置 SQLite 向量库）
+- 配置：`mem0Url`、`mem0ApiKey`、`mem0Model`、`mem0EmbedModel`、`mem0DbPath`
+- 评论发出后异步把线程尾部评论交给 Mem0 抽取事实；唤醒时用标题检索相关记忆（≤5 条）附在唤醒文本中
+- 作用域：`user_id=github-chat:<provider>:<login>`，`agent_id=github-chat:<provider>:<repo>`，`run_id=thread:<number>`
+- 「记忆」页显示「自动记忆」列表，可逐条删除；不会覆盖固定槽位
+- HTTP：`GET /mem0?repo=`、`POST /mem0/delete`
+- 未配置或调用失败时自动退回现有槽位/摘要能力，不影响评论与唤醒
