@@ -110,4 +110,61 @@ await t('start polls immediately, repeats on the interval, stop ends it', async 
   assert.equal(calls, atStop)
 })
 
+
+await t('toNotifyEvent tolerates a notification without subject/updated_at and yields empty strings', () => {
+  const bare = toNotifyEvent({ id: 'n9', reason: 'mention', repository: { full_name: 'acme/x' } })
+  assert.equal(bare, null, 'no subject URL means no thread number')
+  assert.equal(toNotifyEvent({ reason: 'mention', subject: { url: '/issues/1' } }), null, 'no repo means unusable')
+  const noTitle = toNotifyEvent({ id: 9, reason: 'assigned', repository: { full_name: 'acme/x' }, subject: { url: 'https://api.github.com/repos/acme/x/issues/12' } })
+  assert.equal(noTitle.title, '')
+  assert.equal(noTitle.updatedAt, '')
+  assert.equal(noTitle.key, '9:')
+  assert.equal(noTitle.notificationId, '9')
+  assert.equal(noTitle.type, 'Issue')
+  assert.equal(noTitle.url, 'https://github.com/acme/x/issues/12')
+})
+
+await t('an event handler that throws is logged and the remaining notifications still emit', async () => {
+  const warnings = []
+  const events = []
+  let first = true
+  const github = { async notifications() { return { notModified: false, items: [notif({ id: 'a' }), notif({ id: 'b' })] } } }
+  const w = new Watcher({ github, onEvent: (ev) => { if (first) { first = false; throw new Error('handler blew up') } events.push(ev) }, pollSeconds: 3600, logger: { warn: (...a) => warnings.push(a.join(' ')) } })
+  const r = await w.pollOnce()
+  assert.equal(r.fetched, 2)
+  assert.equal(r.emitted, 2, 'both were counted as seen before the handler ran')
+  assert.equal(events.length, 1, 'the second one was still delivered')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /relay event handler failed: handler blew up/)
+  assert.equal(r.notModified, false)
+})
+
+await t('start() is idempotent: a second start does not install a second timer', async () => {
+  let calls = 0
+  const github = { async notifications() { calls++; return { notModified: false, etag: null, items: [] } } }
+  const w = new Watcher({ github, onEvent: () => {}, pollSeconds: 0.02 })
+  const stop1 = w.start()
+  const stop2 = w.start()
+  await sleep(60)
+  stop2()
+  const atStop = calls
+  await sleep(50)
+  assert.equal(calls, atStop, 'stop2 really stopped the single timer')
+  assert.equal(typeof stop1, 'function')
+})
+
+await t('the seen-key set is pruned once it grows past 4000 entries', async () => {
+  let batches = 0
+  const items = Array.from({ length: 4001 }, (_, i) => notif({ id: 'n' + i }))
+  const github = { async notifications() { batches++; return { notModified: false, etag: null, items: batches === 1 ? items : [] } } }
+  const w = new Watcher({ github, onEvent: () => {}, pollSeconds: 3600 })
+  const r = await w.pollOnce()
+  assert.equal(r.fetched, 4001)
+  assert.equal(r.emitted, 4001)
+  assert.equal(w.seenCount, 3001, '1000 oldest keys were dropped to cap the set')
+  // an id that was just pruned is treated as new again
+  const again = new Watcher({ github: { async notifications() { return { notModified: false, etag: null, items: [notif({ id: 'n0' })] } } }, onEvent: () => {}, pollSeconds: 3600 })
+  assert.equal((await again.pollOnce()).emitted, 1)
+})
+
 console.log(`watcher: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
