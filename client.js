@@ -1954,6 +1954,19 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-reply-banner .rl-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; flex: 0 0 auto; }
 .rl-reply-banner .rl-msg-act:hover { background: var(--rl-bg); color: var(--rl-accent); }
 
+/* ---- invite into a channel ---- */
+.rl-invite { margin: 8px 20px 0; padding: 10px 12px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.rl-invite-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-invite-row > svg { flex: 0 0 auto; color: var(--rl-muted); }
+.rl-invite-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.rl-invite-chip { appearance: none; border: 0; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 600; padding: 3px 9px; cursor: pointer; transition: background-color 120ms ease-out; }
+.rl-invite-chip:hover:not(:disabled) { background: var(--rl-tint-strong); }
+.rl-invite-chip:disabled { opacity: 0.5; cursor: default; }
+.rl-invite-chip:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-invite-hint { font-size: 11.5px; color: var(--rl-muted); }
+.rl-invite-form { display: flex; gap: 6px; }
+.rl-invite-input { flex: 1 1 auto; min-width: 0; }
+.rl-invite-note { font-size: 11.5px; line-height: 1.5; color: var(--rl-muted); }
 /* ---- day dividers (Slack-style floating pill) ---- */
 .rl-day { position: sticky; top: 0; z-index: 4; display: flex; justify-content: center; margin: 14px 0 6px; pointer-events: none; }
 .rl-day-pill { pointer-events: auto; padding: 3px 12px; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-bg); color: var(--rl-ink); font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
@@ -2485,6 +2498,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-team .rl-item-title { font-size: 12.5px; font-weight: 500; }
 .rl-team .rl-item:hover .rl-item-title { font-weight: 600; }
 .rl-team .rl-item.is-active .rl-item-title { color: var(--rl-accent); font-weight: 600; }
+
+/* Team channels read as children of the Team heading. */
+.rl-team .rl-list { padding-left: 15px; }
+.rl-team .rl-item { padding-left: 10px; padding-right: 10px; }
 `
 
     const S = {
