@@ -350,6 +350,36 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Shared svg shell for the 1.8-stroke linear set (SendIcon's family). */
+    function LineIcon({ size, children }) {
+      return h('svg', {
+        width: size || 15, height: size || 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false',
+      }, children)
+    }
+    /** Thread/replies glyph: a speech bubble with a nested reply tail. */
+    function ThreadIcon({ size }) {
+      return h(LineIcon, { size: size || 14 },
+        h('path', { d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h8A2.5 2.5 0 0 1 17 5.5v5a2.5 2.5 0 0 1-2.5 2.5H10l-3.5 3v-3h0A2.5 2.5 0 0 1 4 10.5z' }),
+        h('path', { d: 'M20.5 9.5v4a2.5 2.5 0 0 1-2.5 2.5h-1.5l-2.5 2v-2' }),
+      )
+    }
+    function BoldIcon() {
+      return h(LineIcon, null, h('path', { d: 'M7 4h6a3.5 3.5 0 0 1 0 7H7zM7 11h7a3.5 3.5 0 0 1 0 7H7z' }))
+    }
+    function ItalicIcon() {
+      return h(LineIcon, null, h('path', { d: 'M10 4h8M6 20h8M14 4l-4 16' }))
+    }
+    function CodeIcon() {
+      return h(LineIcon, null, h('path', { d: 'M8 6l-5 6 5 6M16 6l5 6-5 6' }))
+    }
+    function AtIcon() {
+      return h(LineIcon, null,
+        h('circle', { cx: 12, cy: 12, r: 3.5 }),
+        h('path', { d: 'M15.5 12v1.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.3 6.7' }),
+      )
+    }
+
     function when(iso) {
       if (!iso) return ''
       const d = new Date(iso)
@@ -743,9 +773,7 @@ window.__ModuleLoader__.load({
 .ghc-tool { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ghc-muted); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
 .ghc-tool:hover { background: var(--ghc-hover); color: var(--ghc-ink); }
 .ghc-tool:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-tool-b { font-weight: 800; }
-.ghc-tool-i { font-style: italic; font-weight: 600; }
-.ghc-tool-code { font-size: 10px; font-weight: 600; letter-spacing: -0.04em; }
+.ghc-tool svg { display: block; }
 .ghc-composer-actions { display: inline-flex; align-items: center; gap: 8px; }
 .ghc-send { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--ghc-accent); color: #fff; cursor: pointer; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.3); transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .ghc-send:hover:not(:disabled) { background: var(--ghc-accent-hover); }
@@ -820,6 +848,55 @@ window.__ModuleLoader__.load({
 .ghc-reply-banner .ghc-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; }
 .ghc-reply-banner .ghc-msg-act:hover { background: var(--ghc-bg); color: var(--ghc-accent); }
 
+/* ---- day dividers (Slack-style floating pill) ---- */
+.ghc-day { position: sticky; top: 0; z-index: 4; display: flex; justify-content: center; margin: 14px 0 6px; pointer-events: none; }
+.ghc-day-pill { pointer-events: auto; padding: 3px 12px; border: 1px solid var(--ghc-rule); border-radius: 999px; background: var(--ghc-bg); color: var(--ghc-ink); font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
+.ghc-scroll > .ghc-day:first-child { margin-top: -6px; }
+.ghc-scroll > .ghc-topic + .ghc-day { margin-top: 10px; }
+
+/* ---- thread reply link: icon + count + last replier ---- */
+.ghc-thread-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 6px; border-radius: 8px; font-size: 12px; font-weight: 600; }
+.ghc-thread-toggle:hover { background: var(--ghc-tint); }
+.ghc-thread-icon { flex: 0 0 auto; }
+.ghc-thread-label { line-height: 1; }
+.ghc-thread-last { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--ghc-rule); }
+.ghc-thread-avatar { width: 16px; height: 16px; flex-basis: 16px; font-size: 9px; font-weight: 700; }
+.ghc-thread-when { color: var(--ghc-muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ghc-thread-caret { margin-left: 2px; color: var(--ghc-muted); font-size: 10px; line-height: 1; }
+
+/* ---- reaction row: standing "＋" entry + picker ---- */
+.ghc-reactions.is-empty { margin-top: 4px; }
+.ghc-reaction-add { border-style: dashed; border-color: var(--ghc-rule-strong); color: var(--ghc-muted); background: transparent; padding: 1px 6px; }
+.ghc-reaction-add:hover, .ghc-reaction-add[aria-expanded="true"] { border-style: solid; border-color: var(--ghc-accent); background: var(--ghc-tint); color: var(--ghc-accent); }
+.ghc-reaction-add .ghc-reaction-emoji { font-size: 12px; font-weight: 700; line-height: 1; }
+.ghc-reaction-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex-basis: 100%; margin-top: 4px; padding: 4px; border: 1px solid var(--ghc-rule-strong); border-radius: 10px; background: var(--ghc-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); }
+.ghc-reaction-option { appearance: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; font-size: 16px; line-height: 1; cursor: pointer; transition: background-color 120ms ease-out, transform 120ms ease-out; }
+.ghc-reaction-option:hover { background: var(--ghc-hover); transform: scale(1.12); }
+.ghc-reaction-option:active { background: var(--ghc-active); transform: scale(0.96); }
+.ghc-reaction-option:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.ghc-reaction-option-close { margin-left: auto; color: var(--ghc-muted); font-size: 14px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .ghc-reaction-option, .ghc-day-pill { transition: none; } }
+
+/* ---- centered form card (new issue / channel / edit) ---- */
+.ghc-form-screen { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; align-items: flex-start; padding: 28px 24px 32px; background: var(--ghc-bg); }
+.ghc-form-card { width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: 20px; padding: 24px 26px; border: 1px solid var(--ghc-rule); border-radius: 18px; background: var(--ghc-surface); box-shadow: 0 8px 24px rgba(25, 32, 60, 0.06); }
+.ghc-form-head { display: flex; flex-direction: column; gap: 6px; }
+.ghc-form-kicker { font-size: 11.5px; color: var(--ghc-muted); overflow-wrap: anywhere; }
+.ghc-form-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.015em; color: var(--ghc-ink); }
+.ghc-form-sub { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--ghc-muted); }
+.ghc-form-body { display: flex; flex-direction: column; gap: 16px; }
+.ghc-form-body .ghc-field { gap: 6px; }
+.ghc-form-body .ghc-label { font-size: 11.5px; font-weight: 600; }
+.ghc-optional { margin-left: 4px; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 11px; color: var(--ghc-muted); }
+.ghc-form-body .ghc-input, .ghc-form-body .ghc-textarea { background: var(--ghc-bg); border: 1px solid var(--ghc-rule); border-radius: 12px; }
+.ghc-input-title { padding: 11px 12px; font-size: 16px !important; font-weight: 600; }
+.ghc-form-textarea { min-height: 180px; resize: vertical; padding: 12px; line-height: 1.55; }
+.ghc-form-textarea-sm { min-height: 96px; resize: vertical; padding: 12px; line-height: 1.55; }
+.ghc-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
+.ghc-form-hint { font-size: 11px; color: var(--ghc-muted); }
+.ghc-form-card .ghc-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.ghc-form-card .ghc-btn { min-height: 34px; padding: 7px 18px; border-radius: 999px; }
+
 @container ghc (max-width: 560px) {
   .ghc-body { flex-direction: column; }
   .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
@@ -835,6 +912,9 @@ window.__ModuleLoader__.load({
   .ghc-thread-head { padding: 10px 12px 10px; }
   .ghc-members { padding: 12px; }
   .ghc-branch { padding: 10px 12px; }
+  .ghc-form-screen { padding: 16px 12px 20px; }
+  .ghc-form-card { padding: 18px 16px; border-radius: 14px; gap: 16px; }
+  .ghc-form-foot { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ghc-root *, .ghc-root *::before, .ghc-root *::after { transition: none !important; animation: none !important; }
@@ -1062,10 +1142,11 @@ window.__ModuleLoader__.load({
         rootIdOf.set(c.id, cur.id)
         if (cur.id === c.id) roots.push(c)
         else {
-          if (!childrenOf.has(cur.id)) childrenOf.set(cur.id, [])
-          childrenOf.get(cur.id).push(c)
-        }
-      }
+         if (!childrenOf.has(cur.id)) childrenOf.set(cur.id, [])
+         childrenOf.get(cur.id).push(c)
+       }
+     }
+      const dividers = dayDividers(roots)
 
       const renderMessage = (c, idx, depth = 0) => {
         // Group against the previous ROOT, looked up by roots index. Reading
@@ -1243,10 +1324,10 @@ window.__ModuleLoader__.load({
             ) : null,
             h('div', { className: 'ghc-composer-toolbar' },
               h('div', { className: 'ghc-composer-tools' },
-                h('button', { type: 'button', className: 'ghc-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => setDraft((draft || '') + '@') }, '@'),
-                h('button', { type: 'button', className: 'ghc-tool', title: '加粗', 'aria-label': '加粗', onClick: () => wrapSelection('**') }, h('span', { className: 'ghc-tool-b' }, 'B')),
-                h('button', { type: 'button', className: 'ghc-tool', title: '斜体', 'aria-label': '斜体', onClick: () => wrapSelection('*') }, h('span', { className: 'ghc-tool-i' }, 'I')),
-                h('button', { type: 'button', className: 'ghc-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h('span', { className: 'ghc-tool-code' }, '</>')),
+                h('button', { type: 'button', className: 'ghc-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => setDraft((draft || '') + '@') }, h(AtIcon)),
+                h('button', { type: 'button', className: 'ghc-tool', title: '加粗', 'aria-label': '加粗', onClick: () => wrapSelection('**') }, h(BoldIcon)),
+                h('button', { type: 'button', className: 'ghc-tool', title: '斜体', 'aria-label': '斜体', onClick: () => wrapSelection('*') }, h(ItalicIcon)),
+                h('button', { type: 'button', className: 'ghc-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h(CodeIcon)),
               ),
               h('div', { className: 'ghc-composer-actions' },
                 sending ? h('span', { className: 'ghc-meta' }, '发送中…') : null,
@@ -1281,30 +1362,38 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'ghc-main' },
-        h('div', { className: 'ghc-thread-head' },
-          h('div', { className: 'ghc-thread-title' }, '新建 Issue'),
-          h('div', { className: 'ghc-meta' }, repo),
-        ),
-        h('div', { className: 'ghc-form' },
-          h('label', { className: 'ghc-field' },
-            h('span', { className: 'ghc-label' }, '标题'),
-            h('input', { className: 'ghc-input', placeholder: '标题', value: title, onChange: (e) => setTitle(e.target.value) }),
-          ),
-          h('label', { className: 'ghc-field' },
-            h('span', { className: 'ghc-label' }, '正文（可选）'),
-            h('textarea', { className: 'ghc-textarea', style: { minHeight: 140 }, placeholder: '正文', value: body, onChange: (e) => setBody(e.target.value) }),
-          ),
-          err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
-          h('div', { className: 'ghc-form-actions' },
-            h('button', { type: 'button', className: 'ghc-btn', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建 Issue'),
+        h('div', { className: 'ghc-form-screen' },
+          h('div', { className: 'ghc-form-card' },
+            h('div', { className: 'ghc-form-head' },
+              h('div', { className: 'ghc-form-kicker' }, repo),
+              h('h2', { className: 'ghc-form-title' }, '新建 Issue'),
+              h('p', { className: 'ghc-form-sub' }, '用 Markdown 写下标题和描述，创建后会出现在 Issue / PR 线程里。'),
+            ),
+            h('div', { className: 'ghc-form-body' },
+              h('label', { className: 'ghc-field' },
+                h('span', { className: 'ghc-label' }, '标题'),
+                h('input', { className: 'ghc-input ghc-input-title', placeholder: '一句话说明要讨论或解决的事', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
+              ),
+              h('label', { className: 'ghc-field' },
+                h('span', { className: 'ghc-label' }, '正文 ', h('span', { className: 'ghc-optional' }, '可选 · 支持 Markdown')),
+                h('textarea', { className: 'ghc-textarea ghc-form-textarea', placeholder: '补充背景、复现步骤或验收标准…', value: body, onChange: (e) => setBody(e.target.value) }),
+              ),
+              err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
+            ),
+            h('div', { className: 'ghc-form-foot' },
+              h('span', { className: 'ghc-form-hint' }, '创建后自动打开这条线程'),
+              h('div', { className: 'ghc-form-actions' },
+                h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+                h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建 Issue'),
+              ),
+            ),
           ),
         ),
       )
     }
 
     /** Slack-style channel list: each row is a channel issue in the chat repo. */
-    function ChannelList({ channels, selected, onSelect, loading, error }) {
+    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub }) {
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'ghc-empty ghc-error' }, error)
       if (!channels.length) return h('div', { className: 'ghc-empty' }, '还没有频道')
@@ -1313,7 +1402,7 @@ window.__ModuleLoader__.load({
           key: c.number, type: 'button',
           className: 'ghc-item'
             + (selected === c.number ? ' is-active' : '')
-            + (onToggleSub && !c.subscribed ? ' is-unsubscribed' : ''),
+            + (c.subscribed === false ? ' is-unsubscribed' : ''),
           'aria-current': selected === c.number ? 'true' : undefined,
           onClick: () => onSelect(c.number), title: c.title,
         },
@@ -1323,6 +1412,17 @@ window.__ModuleLoader__.load({
               c.title,
               c.unread ? h('span', { className: 'ghc-dot', title: '有未读' }) : null,
             ),
+            // Subscription shortcut on the row; the same action also lives in
+            // the channel's ⋯ menu.
+            onToggleSub && c.subscribed !== undefined ? h('span', {
+              role: 'button', tabIndex: 0,
+              className: 'ghc-sub ' + (c.subscribed ? 'is-on' : ''),
+              title: c.subscribed ? '取消订阅这个频道' : '订阅这个频道',
+              'aria-label': (c.subscribed ? '取消订阅 ' : '订阅 ') + c.title,
+              'aria-pressed': c.subscribed ? 'true' : 'false',
+              onClick: (e) => { e.stopPropagation(); onToggleSub(c) },
+              onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onToggleSub(c) } },
+            }, c.subscribed ? '★' : '☆') : null,
           ),
         )),
       )
@@ -1350,22 +1450,31 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'ghc-main' },
-        h('div', { className: 'ghc-thread-head' },
-          h('div', { className: 'ghc-thread-title' }, '新建频道'),
-        ),
-        h('div', { className: 'ghc-form' },
-          h('label', { className: 'ghc-field' },
-            h('span', { className: 'ghc-label' }, '频道名'),
-            h('input', { className: 'ghc-input', placeholder: '#后端', value: title, onChange: (e) => setTitle(e.target.value) }),
-          ),
-          h('label', { className: 'ghc-field' },
-            h('span', { className: 'ghc-label' }, 'Topic'),
-            h('textarea', { className: 'ghc-textarea', style: { minHeight: 90 }, placeholder: '可选', value: topic, onChange: (e) => setTopic(e.target.value) }),
-          ),
-          err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
-          h('div', { className: 'ghc-form-actions' },
-            h('button', { type: 'button', className: 'ghc-btn', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建频道'),
+        h('div', { className: 'ghc-form-screen' },
+          h('div', { className: 'ghc-form-card' },
+            h('div', { className: 'ghc-form-head' },
+              h('div', { className: 'ghc-form-kicker' }, repo),
+              h('h2', { className: 'ghc-form-title' }, '新建频道'),
+              h('p', { className: 'ghc-form-sub' }, '频道是工作区里带 channel 标签的 issue，它的评论区就是消息时间线。'),
+            ),
+            h('div', { className: 'ghc-form-body' },
+              h('label', { className: 'ghc-field' },
+                h('span', { className: 'ghc-label' }, '频道名'),
+                h('input', { className: 'ghc-input ghc-input-title', placeholder: '如：后端、产品', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
+              ),
+              h('label', { className: 'ghc-field' },
+                h('span', { className: 'ghc-label' }, 'Topic ', h('span', { className: 'ghc-optional' }, '可选')),
+                h('textarea', { className: 'ghc-textarea ghc-form-textarea-sm', placeholder: '一句话说明这个频道聊什么', value: topic, onChange: (e) => setTopic(e.target.value) }),
+              ),
+              err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
+            ),
+            h('div', { className: 'ghc-form-foot' },
+              h('span', { className: 'ghc-form-hint' }, '创建后会自动订阅这个频道'),
+              h('div', { className: 'ghc-form-actions' },
+                h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+                h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建频道'),
+              ),
+            ),
           ),
         ),
       )
@@ -1392,23 +1501,31 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'ghc-main' },
-        h('div', { className: 'ghc-thread-head' },
-          h('div', { className: 'ghc-thread-title' }, '编辑频道'),
-          h('div', { className: 'ghc-meta' }, '#' + detail.number),
-        ),
-        h('div', { className: 'ghc-form' },
-          h('label', { className: 'ghc-field' },
-            h('span', { className: 'ghc-label' }, '频道名'),
-            h('input', { className: 'ghc-input', value: title, onChange: (e) => setTitle(e.target.value) }),
-          ),
-          h('label', { className: 'ghc-field' },
-            h('span', { className: 'ghc-label' }, 'Topic'),
-            h('textarea', { className: 'ghc-textarea', style: { minHeight: 90 }, value: topic, onChange: (e) => setTopic(e.target.value) }),
-          ),
-          err ? h('div', { className: 'ghc-form-error' }, '保存失败：' + err) : null,
-          h('div', { className: 'ghc-form-actions' },
-            h('button', { type: 'button', className: 'ghc-btn', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存'),
+        h('div', { className: 'ghc-form-screen' },
+          h('div', { className: 'ghc-form-card' },
+            h('div', { className: 'ghc-form-head' },
+              h('div', { className: 'ghc-form-kicker' }, '#' + detail.number),
+              h('h2', { className: 'ghc-form-title' }, '编辑频道'),
+              h('p', { className: 'ghc-form-sub' }, '修改频道名和 topic，不会影响已有消息。'),
+            ),
+            h('div', { className: 'ghc-form-body' },
+              h('label', { className: 'ghc-field' },
+                h('span', { className: 'ghc-label' }, '频道名'),
+                h('input', { className: 'ghc-input ghc-input-title', value: title, onChange: (e) => setTitle(e.target.value) }),
+              ),
+              h('label', { className: 'ghc-field' },
+                h('span', { className: 'ghc-label' }, 'Topic'),
+                h('textarea', { className: 'ghc-textarea ghc-form-textarea-sm', value: topic, onChange: (e) => setTopic(e.target.value) }),
+              ),
+              err ? h('div', { className: 'ghc-form-error' }, '保存失败：' + err) : null,
+            ),
+            h('div', { className: 'ghc-form-foot' },
+              h('span', { className: 'ghc-form-hint' }, '保存后立即生效'),
+              h('div', { className: 'ghc-form-actions' },
+                h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+                h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存'),
+              ),
+            ),
           ),
         ),
       )
@@ -2107,7 +2224,7 @@ window.__ModuleLoader__.load({
                       h('h3', { className: 'ghc-section-title' }, '频道' + (channels.length ? ' · ' + channels.length : '')),
                       h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
                     ),
-                    h(ChannelList, { channels: channelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError, onToggleSub: myLogin ? toggleSubscription : null }),
+                    h(ChannelList, { channels: channelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError }),
                   ),
                   h('section', { className: 'ghc-section' },
                     h('div', { className: 'ghc-section-head' },
