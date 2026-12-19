@@ -2133,6 +2133,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-settings-body .rl-follow-fields { gap: 8px; }
 .rl-settings-body .rl-check { font-size: 12px; color: var(--rl-ink); }
 .rl-usage-list { display: flex; flex-direction: column; gap: 8px; border: 0; background: transparent; padding: 0; }
+.rl-settings-collapse { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rl-settings-collapse:hover .rl-wizard-section-title { color: var(--rl-ink); }
+.rl-settings-collapse:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 3px; border-radius: 4px; }
+.rl-settings-chevron { font-size: 10px; color: var(--rl-muted); flex: 0 0 auto; }
 .rl-usage-total { font-size: 11px; color: var(--rl-muted); white-space: nowrap; }
 .rl-usage-row { display: flex; align-items: center; gap: 10px; border: 0; padding: 0; font-size: 11.5px; }
 .rl-usage-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -3714,6 +3718,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [busy, setBusy] = useState(false)
       const [note, setNote] = useState('')
       const [error, setError] = useState('')
+      const [usageOpen, setUsageOpen] = useState(false)
       const loadStatus = () => api('/setup/status').then((d) => { setStatus(d); return d }).catch((e) => { setError(String((e && e.message) || e)) })
       const loadUsage = () => api('/usage').then((d) => setUsage(d)).catch(() => {})
       useEffect(() => {
@@ -3804,23 +3809,31 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             ),
           ),
           h('section', { className: 'rl-settings-card' },
-            h('div', { className: 'rl-settings-section-head' },
+            h('button', {
+              type: 'button', className: 'rl-settings-collapse',
+              'aria-expanded': usageOpen ? 'true' : 'false',
+              onClick: () => setUsageOpen((v) => !v),
+            },
               h('h3', { className: 'rl-wizard-section-title' }, '使用统计'),
+              h('span', { className: 'rl-grow' }),
               usage && usage.total ? h('span', { className: 'rl-usage-total' }, '总点击 ' + usage.total + ' 次') : null,
+              h('span', { className: 'rl-settings-chevron', 'aria-hidden': 'true' }, usageOpen ? '▾' : '▸'),
             ),
-            usage && usage.total
-              ? h('div', { className: 'rl-usage-list' }, actions.slice(0, 8).map((a) => {
-                  const max = actions.length ? (actions[0].count || 1) : 1
-                  const width = Math.max(4, Math.round((a.count / max) * 100)) + '%'
-                  return h('div', { key: a.action, className: 'rl-usage-row' },
-                    h('div', { className: 'rl-usage-main' },
-                      h('span', { className: 'rl-usage-label' }, USAGE_LABELS[a.action] || a.action),
-                      h('span', { className: 'rl-usage-bar' }, h('span', { className: 'rl-usage-fill', style: { width } })),
-                    ),
-                    h('span', { className: 'rl-usage-count' }, a.count),
-                  )
-                }))
-              : h('div', { className: 'rl-empty' }, usage ? '还没有使用统计。' : '正在读取…'),
+            usageOpen
+              ? (usage && usage.total
+                ? h('div', { className: 'rl-usage-list' }, actions.slice(0, 8).map((a) => {
+                    const max = actions.length ? (actions[0].count || 1) : 1
+                    const width = Math.max(4, Math.round((a.count / max) * 100)) + '%'
+                    return h('div', { key: a.action, className: 'rl-usage-row' },
+                      h('div', { className: 'rl-usage-main' },
+                        h('span', { className: 'rl-usage-label' }, USAGE_LABELS[a.action] || a.action),
+                        h('span', { className: 'rl-usage-bar' }, h('span', { className: 'rl-usage-fill', style: { width } })),
+                      ),
+                      h('span', { className: 'rl-usage-count' }, a.count),
+                    )
+                  }))
+                : h('div', { className: 'rl-empty' }, usage ? '还没有使用统计。' : '正在读取…'))
+              : null,
           ),
           h('section', { className: 'rl-settings-card' },
             h('h3', { className: 'rl-wizard-section-title' }, '通知'),
