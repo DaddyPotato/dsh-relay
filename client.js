@@ -590,6 +590,7 @@ window.__ModuleLoader__.load({
           ) : null,
           h('section', { className: 'ghc-col' },
             h('h3', { className: 'ghc-section-title' }, '仓库成员' + (data ? ' · ' + data.members.length : '')),
+            h('div', { className: 'ghc-meta' }, '来自仓库协作者（collaborators）；与企业/组织成员不是同一份名单'),
             !data
               ? h(SkeletonList)
               : data.members.length === 0
@@ -597,7 +598,7 @@ window.__ModuleLoader__.load({
                 : h('div', { className: 'ghc-member-list' },
                     data.members.map((m) => h('div', { key: m.login, className: 'ghc-member' },
                       m.avatarUrl ? h('img', { className: 'ghc-avatar', src: m.avatarUrl, alt: '' }) : h('span', { className: 'ghc-avatar' }),
-                      h('span', { className: 'ghc-member-name' }, '@' + m.login),
+                      h('span', { className: 'ghc-member-name' }, '@' + m.login + (m.name && m.name !== m.login ? ' · ' + m.name : '')),
                       h('span', { className: 'ghc-grow' }),
                       h('span', { className: 'ghc-badge' }, m.role),
                     )),
