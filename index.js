@@ -21,13 +21,13 @@ import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { createClient, defaultApiBase } from './lib/provider.js'
+import { createClient, defaultApiBase, ProviderRouter, qualifyRepo } from './lib/provider.js'
 import { Watcher } from './lib/watcher.js'
 import { ChatService, MAX_COMMENT_CHARS } from './lib/chat-service.js'
 import { SessionRegistry } from './lib/sessions.js'
 import { Inbox, formatEntry } from './lib/inbox.js'
 import { createApiHandler } from './lib/http-api.js'
-import { detectGitHubRepo, detectGiteeRepo } from './lib/project.js'
+import { detectRepoRef } from './lib/project.js'
 import { WatchHub } from './lib/watch-hub.js'
 
 const execFileAsync = promisify(execFile)
@@ -36,7 +36,11 @@ export const name = 'github-chat'
 export const inject = ['tools', 'agents']
 
 export const Config = Schema.object({
-  /** GitHub repositories to chat in, as `owner/name`. Empty lets the panel ask for one. */
+  /**
+   * Repositories to chat in: `owner/name` (uses the default provider) or
+   * provider-qualified `github:owner/name` / `gitee:owner/name` so GitHub and
+   * Gitee repos can be listed side by side. Empty lets the panel ask for one.
+   */
   repos: Schema.array(Schema.string()).default([]),
   /** How often the Host polls GitHub notifications, in seconds. */
   pollSeconds: Schema.number().default(15),
@@ -52,15 +56,18 @@ export const Config = Schema.object({
    * default Session and wakes the Agent.
    */
   inbound: Schema.union(['inbox', 'steer']).default('inbox'),
-  /** Issue provider: github (REST+GraphQL) or gitee (OpenAPI v5). */
+  /** Default provider for unprefixed `owner/name` repo refs: github or gitee. */
   provider: Schema.union(['github', 'gitee']).default('github'),
-  /** API base URL. Empty = https://api.github.com (github) or https://gitee.com/api/v5 (gitee). */
+  /** API base URL for the default provider. Empty = provider's public default. */
   apiBase: Schema.string().default(''),
   /**
-   * Optional token override. Leave empty to read the token from the local
-   * `gh auth login` session (`gh auth token`); that is the normal setup.
+   * Optional GitHub token override. Empty = use `gh auth login` (`gh auth token`).
+   * (When `provider: gitee`, this field is kept as a legacy fallback for the
+   * Gitee token too; prefer `giteeToken`.)
    */
   token: Schema.string().default(''),
+  /** Gitee personal access token for Gitee (also used for `gitee:` repo refs). Empty = env GITEE_TOKEN. */
+  giteeToken: Schema.string().default(''),
   /** Register the panel's JSON API on DSH's web server. */
   httpApi: Schema.boolean().default(true),
 })
@@ -96,8 +103,8 @@ export async function readGhToken() {
 /** Validate the config's repo list at start so a typo fails loudly. */
 function checkRepos(repos) {
   for (const r of repos) {
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) {
-      throw new Error(`invalid repository "${r}" in config.repos — expected owner/name`)
+    if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) {
+      throw new Error(`invalid repository "${r}" in config.repos — expected owner/name or github:owner/name / gitee:owner/name`)
     }
   }
 }
@@ -247,7 +254,7 @@ export function apply(ctx, config) {
     host: 'independent',
     description: 'List issues and pull requests of a configured repository as chat threads, newest activity first. Returns number, title, state, author, comment count and URL. Use gh_chat_read for one thread.',
     parameters: {
-      repo: { type: 'string', description: 'Repository as owner/name. May be omitted when exactly one repository is configured.' },
+      repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified (github:owner/name or gitee:owner/name). May be omitted when exactly one repository is configured.' },
       state: { type: 'string', description: 'Filter by state: open, closed or all (default all).' },
     },
     output: jsonOut({
@@ -277,7 +284,7 @@ export function apply(ctx, config) {
     host: 'independent',
     description: 'Read one issue or pull request thread: its description and every conversation comment (author, body, time, URL).',
     parameters: {
-      repo: { type: 'string', description: 'Repository as owner/name. May be omitted when exactly one repository is configured.' },
+      repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified (github:owner/name or gitee:owner/name). May be omitted when exactly one repository is configured.' },
       number: { type: 'string', required: true, description: 'Issue or pull request number/key (GitHub: digits; Gitee: alphanumeric like I9ABCD).' },
     },
     output: jsonOut({
@@ -322,7 +329,7 @@ export function apply(ctx, config) {
     host: 'independent',
     description: 'Post a comment on an issue or pull request as the signed-in account. This publishes a real comment visible to everyone with access to the repository — use it only when the user asks you to reply.',
     parameters: {
-      repo: { type: 'string', description: 'Repository as owner/name. May be omitted when exactly one repository is configured.' },
+      repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified (github:owner/name or gitee:owner/name). May be omitted when exactly one repository is configured.' },
       number: { type: 'string', required: true, description: 'Issue or pull request number/key (GitHub: digits; Gitee: alphanumeric like I9ABCD).' },
       body: { type: 'string', required: true, description: 'Comment text (Markdown).' },
     },
@@ -360,7 +367,7 @@ export function apply(ctx, config) {
     if (!agent) throw new Error('unknown or inactive Session')
     const cwd = agent.session?.header?.cwd ?? null
     if (!cwd) return { sessionId, cwd: null, repo: null }
-    const repo = state.provider === 'gitee' ? await detectGiteeRepo(cwd) : await detectGitHubRepo(cwd)
+    const repo = await detectRepoRef(cwd, state.provider || 'github')
     return { sessionId, cwd, repo }
   }
 
@@ -385,7 +392,7 @@ export function apply(ctx, config) {
       deliverEvent,
       getProject: resolveProject,
       watchHub,
-      getChatConfig: () => ({ chatRepo: String(config.chatRepo ?? '').trim(), channelLabel: String(config.channelLabel ?? 'channel').trim() || 'channel', provider: state.provider || 'github' }),
+      getChatConfig: () => ({ chatRepo: String(config.chatRepo ?? '').trim(), channelLabel: String(config.channelLabel ?? 'channel').trim() || 'channel', provider: state.provider || 'github', viewers: state.viewers || {} }),
     })
     ctx.inject(['webServer'], (scope) => {
       scope.effect(() => scope.webServer.register({
@@ -415,42 +422,71 @@ export function apply(ctx, config) {
     if (adopted) log('github-chat: adopted', adopted, 'existing session(s)')
 
     const provider = config.provider === 'gitee' ? 'gitee' : 'github'
-    let token = typeof config.token === 'string' ? config.token.trim() : ''
-    if (!token) {
-      if (provider === 'gitee') token = String(process.env.GITEE_TOKEN ?? '').trim()
-      if (!token) {
-        if (provider === 'gitee') {
-          throw new Error('Gitee access token is required: set config.token or the GITEE_TOKEN environment variable')
-        }
-        token = await readGhToken()
+    const configToken = typeof config.token === 'string' ? config.token.trim() : ''
+    const giteeToken = String(config.giteeToken ?? '').trim()
+      || String(process.env.GITEE_TOKEN ?? '').trim()
+      || (provider === 'gitee' ? configToken : '')
+    let githubToken = provider === 'github' ? configToken : ''
+    if (!githubToken) {
+      try {
+        githubToken = await readGhToken()
+      } catch (err) {
+        warn(`github-chat: GitHub not connected: ${err?.message ?? err}`)
       }
     }
-    const apiBase = config.apiBase || defaultApiBase(provider)
-    const github = createClient({ provider, token, apiBase })
-    state.provider = provider
-    state.apiBase = apiBase
-    state.github = github
-    state.service = new ChatService({ github, config })
 
-    try {
-      state.viewer = await state.service.viewer()
-      log(`github-chat: connected to ${provider} as`, state.viewer.login)
-    } catch (err) {
-      warn(`github-chat: ${provider} connection check failed: ${err?.message ?? err}`)
+    // Both providers may be configured at once. Repo refs route per-provider;
+    // unprefixed owner/name uses `provider` (state.provider).
+    const clients = {}
+    if (githubToken) {
+      clients.github = createClient({
+        provider: 'github',
+        token: githubToken,
+        apiBase: provider === 'github' ? (config.apiBase || defaultApiBase('github')) : defaultApiBase('github'),
+      })
+    }
+    if (giteeToken) {
+      clients.gitee = createClient({
+        provider: 'gitee',
+        token: giteeToken,
+        apiBase: provider === 'gitee' ? (config.apiBase || defaultApiBase('gitee')) : defaultApiBase('gitee'),
+      })
+    }
+    if (!clients.github && !clients.gitee) {
+      throw new Error('no provider credentials: log in with `gh` for GitHub and/or set a Gitee token (config.giteeToken or GITEE_TOKEN)')
     }
 
-    if (provider === 'github') {
+    state.provider = provider
+    state.clients = clients
+    state.github = clients.github || null
+    state.service = new ChatService({ github: new ProviderRouter({ clients, defaultProvider: provider }), config })
+
+    state.viewers = {}
+    for (const [name, client] of Object.entries(clients)) {
+      try {
+        state.viewers[name] = await client.viewer()
+        log(`github-chat: connected to ${name} as`, state.viewers[name].login)
+      } catch (err) {
+        warn(`github-chat: ${name} connection check failed: ${err?.message ?? err}`)
+      }
+    }
+    state.viewer = state.viewers[provider] || Object.values(state.viewers)[0] || null
+
+    if (clients.github) {
       const watcher = new Watcher({
-        github,
-        onEvent,
+        github: clients.github,
+        // GitHub notifications carry a bare owner/name; qualify so tools route
+        // to GitHub even when the default provider is gitee.
+        onEvent: (ev) => onEvent({ ...ev, repo: qualifyRepo('github', ev.repo, provider) }),
         logger: ctx.logger,
         pollSeconds: config.pollSeconds,
       })
       state.watcher = watcher
       const stop = watcher.start()
       ctx.effect(() => () => stop())
+      if (provider !== 'github' && clients.gitee) log('github-chat: GitHub watcher active alongside Gitee (default provider is Gitee)')
     } else {
-      log('github-chat: Gitee provider — notification polling watcher is disabled (use the panel)')
+      log('github-chat: no GitHub client — notification watcher is disabled')
     }
   }
 

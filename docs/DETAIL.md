@@ -91,25 +91,51 @@
 - id: github-chat
   name: '@local/dsh-github-chat'
   config:
-    repos: []              # 默认/常用仓库（owner/name）；打开会话时会优先跟随该会话项目的 git remote
+    repos: []              # 默认/常用仓库；可写 owner/name，也可写 github:owner/name / gitee:owner/name 混排
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
     watchSeconds: 2        # 当前打开的线程的轮询间隔（SSE 推送，ETag 条件请求，未变化时 304 不耗配额）
     chatRepo: octocat/team-chat   # 专用聊天仓库（Slack 式频道的容器）；留空 = 不启用频道模式
     channelLabel: channel      # 聊天仓库里标记「这条 issue 是一个频道」的 label
     inbound: inbox         # inbox（默认，人工放行）| steer（直接投递并唤醒）
-    provider: github       # github（REST+GraphQL）| gitee（OpenAPI v5）
-    apiBase: ''            # 留空 = 按 provider 取默认（GitHub: https://api.github.com；Gitee: https://gitee.com/api/v5）
-    token: ''              # GitHub：留空用 gh auth token；Gitee：填 Gitee 私人令牌，或设 GITEE_TOKEN 环境变量
+    provider: github       # 未带前缀的 owner/name 用哪个 provider：github（REST+GraphQL）| gitee（OpenAPI v5）
+    apiBase: ''            # 仅作用于默认 provider；留空 = 官方 API 地址
+    token: ''              # GitHub 令牌覆盖；留空用 gh auth token（provider: gitee 时作旧的 Gitee 令牌回退）
+    giteeToken: ''         # Gitee 私人令牌，或设 GITEE_TOKEN 环境变量
     httpApi: true          # 在 DSH 自带 web server 上注册 /api/github-chat
 ```
 
 `apiBase` 可指向 GitHub Enterprise 或测试用的 mock 服务。
 
+### 同时使用 GitHub 和 Gitee（多 provider）
+
+一个安装里可以同时连两个平台：GitHub 令牌来自 `gh auth token`（或 `token`），Gitee 令牌来自 `giteeToken` / `GITEE_TOKEN`。
+仓库引用用前缀决定走哪个平台：
+
+- `octocat/team-chat` → 默认 provider（`provider: github`）
+- `gitee:example-org/project` → Gitee
+- `github:octocat/team-chat` → 显式 GitHub（默认 provider 是 gitee 时也可靠）
+
+`repos` 可以混排，例如：
+
+```yaml
+provider: github
+giteeToken: '...'          # 或环境变量 GITEE_TOKEN
+repos:
+  - octocat/hello-world
+  - octocat/team-chat
+  - gitee:example-org/project
+chatRepo: octocat/team-chat   # 频道工作区仍然是单个仓库
+```
+
+面板仓库下拉框会同时列出两边；当前仓库属于哪个 provider，就用该 provider 的登录身份（`/me` 返回 `viewers` 映射）。
+项目关联会同时探测 github.com 与 gitee.com 的 git remote，并按默认 provider 决定是否加前缀。
+`chatRepo` 仍只属于一个 provider；跨平台的频道合并暂未做。
+
 ### Gitee 适配
 
-把 `provider` 设为 `gitee`，并给一个有仓库/issue 权限的 Gitee 私人令牌（`token` 或 `GITEE_TOKEN`），
-再把 `chatRepo` / `repos` / `channelLabel` 指到 Gitee 的组织仓库即可。认证走 `access_token` 查询参数，
-不用 `gh`。Gitee issue 编号是字符串（如 `I9ABCD`），面板与 ChatService 已按字符串兼容。
+给一个有仓库/issue 权限的 Gitee 私人令牌（`giteeToken` 或 `GITEE_TOKEN`）即可启用 Gitee：
+在 `repos` 里用 `gitee:owner/name` 引用（或者把 `provider` 设为 `gitee` 让未带前缀的引用默认走 Gitee）。
+认证走 `access_token` 查询参数，不用 `gh`。Gitee issue 编号是字符串（如 `I9ABCD`），面板与 ChatService 已按字符串兼容。
 
 已知差异（v1 适配）：
 - 没有 GraphQL：分支列表只有分支名/短 SHA（没有最近提交标题、作者、时间，也不标默认分支）。
@@ -117,13 +143,13 @@
   （当前线程的 WatchHub 用内容的 SHA1 当 ETag 轮询，非 GitHub 的 304 免费配额）。
 - 搜索走仓库级 `GET /repos/{owner}/{repo}/issues?q=…&state=all`（Gitee 全局 `/search/issues` 需要额外令牌权限，实测 403）；
   已用真实令牌验证 q 搜索能返回匹配的 issue。
-- 项目关联支持 gitee.com remote（https / git@ / ssh），按 provider 选择 GitHub 或 Gitee 的 remote 解析。
+- 项目关联支持 gitee.com 与 github.com remote（https / git@ / ssh），同时探测并返回带 provider 前缀的引用（与默认 provider 不同时加前缀）。
 - 表情回应没有做（Gitee 也没接）；成员/参与者、频道编辑、评论、新建 issue 已按同一套方法映射到 Gitee 接口。
 - Gitee 的 state 还可能是 progressing/rejected，面板按原样显示。
 
 ## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
 
-- `GET /api/github-chat/me` → 当前登录用户 + 默认仓库列表 + chatRepo / channelLabel
+- `GET /api/github-chat/me` → 当前登录用户 + `viewers`（各 provider 的登录用户）+ 仓库列表（可带前缀）+ provider / chatRepo / channelLabel
 - `GET /api/github-chat/channels` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`
 - `POST /api/github-chat/channel` `{title, topic}` → 在 chatRepo 里新建带 channel 标签的 issue
 - `POST /api/github-chat/channel/update` `{number, title?, topic?, state?}` → 改名 / 改 topic / 归档(closed) / 重开(open)

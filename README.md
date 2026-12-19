@@ -37,10 +37,11 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   without hanging off a code repository; an empty repo is enough.
 - **No new server, no new identity.** GitHub holds the data and the permissions;
   the plugin reuses the local `gh auth login` token. The browser never sees it.
-- **Gitee adapter** — `provider: gitee` swaps the client for an OpenAPI v5 adapter
-  (`lib/gitee.js`, `access_token` via config.token or `GITEE_TOKEN`). Issue keys are
-  strings like `I9ABCD`. Adapter-level tests use a fake fetch; not yet verified against
-  a live Gitee token. Gitee: no GraphQL branch details, notification watcher disabled.
+- **GitHub + Gitee at once** — set `giteeToken` (or `GITEE_TOKEN`) and use provider-prefixed
+  repo refs in `repos` (`gitee:owner/name`, `github:owner/name`, or bare for the default
+  provider). `ProviderRouter` dispatches per repo; a live check routed `gitee:example-org/project`
+  to Gitee and `octocat/team-chat` / `octocat/hello-world` to GitHub in the same install.
+  `chatRepo` is still a single repo. Gitee: no GraphQL branch details, notification watcher disabled.
 
 See [docs/DETAIL.md](docs/DETAIL.md) for usage, configuration and limits.
 
@@ -61,7 +62,7 @@ lib/watcher.js      notification polling + dedupe -> events
 lib/chat-service.js single business implementation (panel + tools)
 lib/http-api.js     JSON API handler registered on ctx.webServer
 lib/project.js      Session cwd -> git remote -> GitHub owner/name
-lib/provider.js     provider factory (github | gitee) + default API bases
+lib/provider.js     provider factory + ProviderRouter (per-repo github:/gitee: routing) + default API bases
 lib/gitee.js        Gitee OpenAPI v5 adapter (duck-types GitHubClient)
 lib/watch-hub.js    shared per-thread poller feeding the SSE stream
 lib/inbox.js        parked notifications awaiting human approval
