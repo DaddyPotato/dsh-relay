@@ -102,19 +102,25 @@ await t('get/listComments/postComment/createIssue/updateIssue use the issue key 
 })
 
 await t('collaborators / search / branches map to the shared shapes', async () => {
-  const { client } = makeGitee((u) => {
+  const { client, calls } = makeGitee((u) => {
     if (u.pathname.endsWith('/collaborators')) return json([{ ...user, permission: 'admin' }])
-    if (u.pathname.endsWith('/search/issues')) return json([{ ...issue, repository: { full_name: 'o/r' } }, { ...issue, number: 'OTHER', repository: { full_name: 'x/y' } }])
+    if (u.pathname.endsWith('/repos/o/r/issues')) return json([issue])
     if (u.pathname.endsWith('/branches')) return json([{ name: 'master', commit: { sha: 'aaa' } }])
     return json(issue)
   })
   const ms = await client.listCollaborators('o/r')
   assert.equal(ms[0].login, 'giteeuser')
   assert.equal(ms[0].role, 'admin')
+  assert.equal(calls[0].query.get('per_page'), '100')
 
   const sr = await client.searchIssues('o/r', '部署')
   assert.equal(sr.length, 1)
   assert.equal(sr[0].number, 'I9ABCD')
+  const sc = calls[1]
+  assert.equal(sc.path, '/repos/o/r/issues')
+  assert.equal(sc.query.get('q'), '部署')
+  assert.equal(sc.query.get('state'), 'all')
+  assert.equal(sc.query.get('per_page'), '20')
 
   const br = await client.repoBranches('o/r')
   assert.equal(br.branches[0].name, 'master')

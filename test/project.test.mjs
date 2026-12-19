@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { parseGitHubRemote, detectGitHubRepo } from '../lib/project.js'
+import { parseGitHubRemote, detectGitHubRepo, parseGiteeRemote, detectGiteeRepo } from '../lib/project.js'
 
 let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
@@ -77,6 +77,20 @@ await t('detectGitHubRepo returns null for a non-git dir or no GitHub remote', a
     git(dir, 'remote', 'add', 'origin', 'https://gitlab.com/acme/pair-mesh.git')
     assert.equal(await detectGitHubRepo(dir), null)
     assert.equal(await detectGitHubRepo(''), null)
+  } finally { cleanup(dir) }
+})
+
+await t('parseGiteeRemote and detectGiteeRepo resolve gitee.com remotes', async () => {
+  assert.equal(parseGiteeRemote('https://gitee.com/example-org/project.git'), 'example-org/project')
+  assert.equal(parseGiteeRemote('git@gitee.com:example-org/project.git'), 'example-org/project')
+  assert.equal(parseGiteeRemote('ssh://git@gitee.com/example-org/project.git'), 'example-org/project')
+  assert.equal(parseGiteeRemote('https://github.com/a/b.git'), null)
+  const dir = tmp()
+  try {
+    git(dir, 'init', '-q')
+    git(dir, 'remote', 'add', 'origin', 'https://gitee.com/example-org/project.git')
+    assert.equal(await detectGiteeRepo(dir), 'example-org/project')
+    assert.equal(await detectGitHubRepo(dir), null)
   } finally { cleanup(dir) }
 })
 
