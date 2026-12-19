@@ -101,19 +101,28 @@ const walk = (n, d = 0, out = []) => {
   for (const c of n.children ?? []) walk(c, d + 1, out)
   return out
 }
-// Assertions: the ready-state tree renders, shows the channel list, the
-// subscription toggle and the show-all switch. This is the regression for
-// the blank panel (TDZ on currentViewer + an orphan .sort after useCallback).
+// Assertions: the ready-state tree renders and shows the channel list with
+// one line per row. The subscription ★ lives on the thread page beside the
+// title, not on list rows, so it must be absent here. Regression for the
+// blank panel (TDZ on currentViewer + an orphan .sort after useCallback).
 const flat = JSON.stringify(tree, (k, v) => typeof v === 'function' ? '[fn]' : v)
 let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
 const assert = (c, m) => { if (!c) { console.error('  FAIL', m); process.exitCode = 1 } else ok(m) }
 assert(/频道/.test(flat), 'channel section renders in the ready state')
-assert(/ghc-sub/.test(flat), 'subscription ★ toggle is present on channel rows')
+assert(!/ghc-sub/.test(flat), 'no subscription ★ on channel rows (it lives on the thread page)')
+assert(!/条消息/.test(flat), 'no message-count / time meta line on channel rows')
 assert(!/全部/.test(flat), 'no show-all switch: every visible channel is listed, subscription only orders/tones it')
 assert(/#设计/.test(flat), 'an unsubscribed channel stays in the list')
 assert(/is-unsubscribed/.test(flat), 'unsubscribed rows are toned down, not hidden')
 { const iSub = flat.indexOf('#大厅'), iUnsub = flat.indexOf('#设计'); assert(iSub !== -1 && iUnsub !== -1 && iSub < iUnsub, 'subscribed channels sort before unsubscribed ones') }
 assert(!/正在连接/.test(flat), 'panel left the loading state')
+// The workspace switcher is merged into one control in the sidebar head.
+{ const n = (flat.match(/aria-label":"工作区"/g) || []).length
+  assert(n === 1, `exactly one workspace switcher (found ${n})`)
+  assert(/ghc-workspace"/.test(flat) && !/ghc-workspace-note/.test(flat), 'picker has no extra status note (removed by request)')
+  const header = flat.slice(0, flat.indexOf('ghc-body'))
+  assert(!/aria-label":"工作区"/.test(header), 'the header no longer carries a switcher') }
+{ const m = flat.match(/ghc-workspace[^"]*"/g) || []; console.log('DEBUG workspace classes:', m.slice(0,6)); const n = flat.match(/ghc-workspace-note[^}]*}/g); console.log('DEBUG note:', n && n[0]) }
 console.log(`client render: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
 process.exit(process.exitCode ?? 0)
