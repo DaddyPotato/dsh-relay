@@ -1,4 +1,6 @@
 - insert:
     - id: github-chat
       name: '@local/dsh-github-chat'
-      config: {}
+      config:
+        repos:
+          - octocat/hello-world
