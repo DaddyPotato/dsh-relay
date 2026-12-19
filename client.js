@@ -42,6 +42,14 @@ window.__ModuleLoader__.load({
       return { repo: '', source: '' }
     }
 
+    /** Provider of a repo ref: explicit prefix wins, otherwise the configured default. */
+    function repoProvider(repo, fallback) {
+      const s = String(repo || '')
+      if (s.startsWith('gitee:')) return 'gitee'
+      if (s.startsWith('github:')) return 'github'
+      return fallback === 'gitee' ? 'gitee' : 'github'
+    }
+
     async function api(path, { method = 'GET', body } = {}) {
       const res = await fetch(API + path, {
         method,
@@ -986,6 +994,10 @@ window.__ModuleLoader__.load({
         }))
         .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))
 
+      const currentProvider = repoProvider(repo, status.provider)
+      const currentViewer = (status.viewers && status.viewers[currentProvider])
+        || (currentProvider === (status.provider || 'github') ? status.viewer : null)
+
       return h('div', { className: 'ghc-root' },
         h('div', { className: 'ghc-header' },
           h(ChatIcon, { size: 20 }),
@@ -997,7 +1009,7 @@ window.__ModuleLoader__.load({
           ) : null,
           h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', title: '查看仓库分支（只读）', onClick: () => { if (props && typeof props.openBranches === 'function') props.openBranches() } }, '分支'),
           h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', title: '查看仓库成员与频道参与者', onClick: () => { if (props && typeof props.openMembers === 'function') props.openMembers() } }, '成员'),
-          connected && status.viewer ? h('span', { className: 'ghc-meta ghc-viewer', title: '以这个账号发言' }, '以 @' + status.viewer.login + ' 身份') : null,
+          connected && currentViewer ? h('span', { className: 'ghc-meta ghc-viewer', title: '以这个账号发言' }, '以 @' + currentViewer.login + ' 身份') : null,
         ),
         !connected ? h('div', { className: 'ghc-notice' },
           '未连接代码托管账号' + (status.error ? '：' + status.error : '') + '。请检查插件配置的访问令牌或登录状态后重载插件。',
@@ -1032,11 +1044,11 @@ window.__ModuleLoader__.load({
                           // The project repo may not be in config.repos; keep it selectable.
                           repo && !repos.includes(repo) ? h('option', { key: repo, value: repo }, repo + '（当前项目）') : null,
                           repos.map((r) => h('option', { key: r, value: r }, r)),
-                          // repos is a default list, not an allow-list: any owner/name works.
+                          // repos is a default list, not an allow-list: any owner/name works (prefix to pick provider).
                           h('option', { key: '__other__', value: '__other__' }, '其他仓库…'),
                         )
                       : h('div', { className: 'ghc-row' },
-                          h('input', { className: 'ghc-input', placeholder: 'owner/name', 'aria-label': '仓库', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
+                          h('input', { className: 'ghc-input', placeholder: 'owner/name 或 gitee:owner/name', 'aria-label': '仓库', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
                           h('button', { type: 'button', className: 'ghc-btn', onClick: openRepo }, '打开'),
                           repos.length ? h('button', { type: 'button', className: 'ghc-btn', onClick: () => { setOtherRepo(false); setRepoDraft('') } }, '取消') : null,
                         ),
