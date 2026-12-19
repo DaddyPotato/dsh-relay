@@ -26,7 +26,8 @@ function makeStub() {
     ] } },
     async listOpenPulls(repo) { calls.push(['listOpenPulls', repo]); return [{ number: 5, title: 'feat PR', head: 'feat', url: 'pu5' }] },
     async listCollaborators(repo) { calls.push(['listCollaborators', repo]); return [{ login: 'alice', avatarUrl: '', role: 'admin', url: '' }, { login: 'bob', avatarUrl: '', role: 'write', url: '' }] },
-    async updateIssue(repo, n, patch) { calls.push(['updateIssue', repo, n, patch]); return { ...thread, number: n, ...('title' in patch ? { title: patch.title } : {}), ...('body' in patch ? { body: patch.body } : {}), ...('state' in patch ? { state: patch.state } : {}) } },
+    async updateIssue(repo, n, patch) { calls.push(['updateIssue', repo, n, patch]); return { ...thread, number: n, ...('title' in patch ? { title: patch.title } : {}), ...('body' in patch ? { body: patch.body } : {}), ...('state' in patch ? { state: patch.state } : {}), ...('assignees' in patch ? { assignees: patch.assignees } : {}) } },
+    async setAssignees(repo, n, logins) { calls.push(['setAssignees', repo, n, logins]); return { ...thread, number: n, assignees: logins } },
   }
   return { github, calls }
 }
@@ -37,7 +38,7 @@ await t('threadSummary drops the body', () => {
   const s = threadSummary(thread)
   assert.equal(s.number, 12)
   assert.equal('body' in s, false)
-  assert.deepEqual(Object.keys(s).sort(), ['author', 'comments', 'isPull', 'number', 'state', 'title', 'updatedAt', 'url'])
+  assert.deepEqual(Object.keys(s).sort(), ['assignees', 'author', 'comments', 'isPull', 'number', 'state', 'title', 'updatedAt', 'url'])
 })
 
 await t('listThreads uses the single configured repo and strips bodies', async () => {
@@ -210,6 +211,44 @@ await t('viewer passes through', async () => {
   const { github } = makeStub()
   const svc = new ChatService({ github, config: { repos: [] } })
   assert.equal((await svc.viewer()).login, 'me')
+})
+
+// ---- channel subscription = "I am an assignee" ------------------------------
+
+await t('setSubscription(on) adds the viewer to the assignees and keeps the others', async () => {
+  const { github, calls } = makeStub()
+  github.getThread = async () => ({ ...thread, assignees: ['alice'] })
+  const svc = new ChatService({ github, config: { repos: [], chatRepo: 'acme/chat' } })
+  const r = await svc.setSubscription({ repo: 'acme/chat', number: 12, on: true })
+  assert.deepEqual(calls.find((c) => c[0] === 'setAssignees'), ['setAssignees', 'acme/chat', 12, ['alice', 'me']])
+  assert.equal(r.subscribed, true)
+  assert.deepEqual(r.thread.assignees, ['alice', 'me'])
+})
+await t('setSubscription(off) removes only the viewer', async () => {
+  const { github, calls } = makeStub()
+  github.getThread = async () => ({ ...thread, assignees: ['alice', 'me', 'bob'] })
+  const svc = new ChatService({ github, config: { repos: [], chatRepo: 'acme/chat' } })
+  const r = await svc.setSubscription({ repo: 'acme/chat', number: 12, on: false })
+  assert.deepEqual(calls.find((c) => c[0] === 'setAssignees'), ['setAssignees', 'acme/chat', 12, ['alice', 'bob']])
+  assert.equal(r.subscribed, false)
+})
+await t('setSubscription is idempotent: subscribing when already subscribed writes nothing', async () => {
+  const { github, calls } = makeStub()
+  github.getThread = async () => ({ ...thread, assignees: ['me', 'alice'] })
+  const svc = new ChatService({ github, config: { repos: [], chatRepo: 'acme/chat' } })
+  await svc.setSubscription({ repo: 'acme/chat', number: 12, on: true })
+  assert.equal(calls.filter((c) => c[0] === 'setAssignees').length, 0, 'no PATCH when membership is unchanged')
+})
+await t('createChannel subscribes the creator', async () => {
+  const { github, calls } = makeStub()
+  const svc = new ChatService({ github, config: { repos: [], chatRepo: 'acme/chat' } })
+  const r = await svc.createChannel({ repo: 'acme/chat', title: '新频道' })
+  assert.deepEqual(r.issue.assignees, ['me'])
+  assert.deepEqual(calls.find((c) => c[0] === 'setAssignees'), ['setAssignees', 'acme/chat', 13, ['me']])
+})
+await t('threadSummary carries assignees', () => {
+  assert.deepEqual(threadSummary({ ...thread, assignees: ['x'] }).assignees, ['x'])
+  assert.deepEqual(threadSummary(thread).assignees, [])
 })
 
 console.log(`chat service: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
