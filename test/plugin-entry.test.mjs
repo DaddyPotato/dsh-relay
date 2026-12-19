@@ -251,9 +251,9 @@ await t('gh_chat_list returns issues and PRs from the configured repo', async ()
 })
 
 await t('gh_chat_read returns the thread body and comments', async () => {
-  const r = await tool('gh_chat_read').execute({ number: 12 }, {})
+  const r = await tool('gh_chat_read').execute({ number: '12' }, {})
   assert.equal(r.repo, 'acme/pair-mesh')
-  assert.equal(r.number, 12)
+  assert.equal(r.number, '12')
   assert.equal(r.body, '先聊协议')
   assert.equal(r.comments.length, 1)
   assert.equal(r.comments[0].author, 'xiaoli')
@@ -261,14 +261,14 @@ await t('gh_chat_read returns the thread body and comments', async () => {
 })
 
 await t('gh_chat_reply posts a real comment through the mock API', async () => {
-  const r = await tool('gh_chat_reply').execute({ number: 12, body: '来自测试的回复' }, {})
+  const r = await tool('gh_chat_reply').execute({ number: '12', body: '来自测试的回复' }, {})
   assert.equal(r.comment.body, '来自测试的回复')
   assert.equal(r.comment.author, 'tester')
   assert.deepEqual(mock.state.posts, [{ body: '来自测试的回复' }])
 })
 
 await t('gh_chat_reply rejects blank bodies and malformed repo slugs', async () => {
-  await assert.rejects(() => tool('gh_chat_reply').execute({ number: 12, body: '   ' }, {}), /non-whitespace/)
+  await assert.rejects(() => tool('gh_chat_reply').execute({ number: '12', body: '   ' }, {}), /non-whitespace/)
   await assert.rejects(() => tool('gh_chat_list').execute({ repo: 'not-a-repo' }, {}), /invalid repository/)
 })
 
