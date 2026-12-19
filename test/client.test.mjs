@@ -1,6 +1,7 @@
 // Client bundle smoke test: the browser module loads under the DSH module
-// loader facade, registers the main panel and the sidebar entry, and renders
-// its initial state without invoking hooks outside React.
+// loader facade, contributes a right-sidebar tab plus a Session-header button
+// (NOT a main panel that would hide the DSH conversation), and registers the
+// tab body. No React runtime here — hooks are stubbed to check the initial tree.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
@@ -13,7 +14,7 @@ console.log('client module')
 let captured = null
 globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
 const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-// Evaluate as a classic script (the browser loads it as a module-loader registration).
+// The browser loads it as a module-loader registration (classic script).
 new Function(src)()
 assert.ok(captured, 'window.__ModuleLoader__.load was called')
 
@@ -35,56 +36,96 @@ const makeReact = () => {
   }
 }
 
+/** Minimal client ctx double capturing tab definitions, slot registrations, effects and openTab calls. */
+function makeClientCtx() {
+  const defs = []
+  const regs = []
+  const effects = []
+  const opened = []
+  const ctx = {
+    sidebarRightTabs: { register(def) { defs.push(def); return () => {} } },
+    sidebarRight: { openTab(kind) { opened.push(kind); return 'tab-1' } },
+    slots: {
+      inject(_key, fn) { return fn() },
+      register(opts, component) { regs.push({ opts, component }); return () => {} },
+    },
+    effect(fn) { const d = fn(); effects.push(d); return d },
+  }
+  return { ctx, defs, regs, effects, opened }
+}
+
 let mod = null
-await t('factory returns a Cordis client plugin with slots injection', () => {
+await t('factory returns a Cordis client plugin injecting the right-sidebar services', () => {
   mod = captured.factory((name) => {
     if (name === 'react') return makeReact()
     throw new Error('unexpected require: ' + name)
   })
-  assert.deepEqual([...mod.inject], ['slots'])
+  assert.deepEqual([...mod.inject].sort(), ['sidebarRight', 'sidebarRightTabs', 'slots'])
   assert.equal(typeof mod.apply, 'function')
 })
 
-await t('apply registers main#github-chat and sidebar.panellist#github-chat', () => {
-  const regs = []
-  mod.apply({ slots: {
-    inject(_key, fn) { return fn() },
-    register(opts, component) { regs.push({ opts, component }); return () => {} },
-  } })
-  const main = regs.find((r) => r.opts.name === 'main')
-  assert.ok(main)
-  assert.equal(main.opts.key, 'github-chat')
-  const side = regs.find((r) => r.opts.name === 'sidebar.panellist')
-  assert.ok(side)
-  assert.equal(side.opts.id, 'github-chat')
-  assert.equal(typeof side.component, 'function')
-  assert.equal(typeof main.component, 'function')
+await t('registers a right-sidebar tab type with a guide entry', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  const def = c.defs.find((d) => d.id === '@local/dsh-github-chat')
+  assert.ok(def)
+  assert.equal(def.kind, 'github-chat')
+  assert.equal(def.title(), 'GitHub 聊天')
+  assert.ok(Array.isArray(def.guide) && def.guide.length === 1)
+  assert.equal(def.guide[0].title(), 'GitHub 聊天')
+  assert.ok(def.guide[0].description().includes('issue'))
+})
+
+await t('registers the tab body under sidebar.right.pane.tab keyed by the definition id', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab')
+  assert.ok(body)
+  assert.equal(body.opts.key, '@local/dsh-github-chat')
+  assert.equal(typeof body.component, 'function')
+})
+
+await t('adds a Session-header action button that opens the tab via sidebarRight.openTab', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  const action = c.regs.find((r) => r.opts.name === 'conversation.session.header.actions')
+  assert.ok(action)
+  assert.equal(action.opts.id, 'github-chat-open')
+  assert.equal(typeof action.opts.inject, 'function')
+  const face = action.opts.inject()
+  face.open()
+  assert.deepEqual(c.opened, ['github-chat'])
+
+  // the button itself is a plain <button> whose click calls open()
+  let clicks = 0
+  const tree = action.component({ open: () => { clicks++ } })
+  assert.equal(tree.type, 'button')
+  tree.props.onClick()
+  assert.equal(clicks, 1)
+})
+
+await t('does NOT take over the main panel or the left sidebar (conversation stays visible)', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  assert.equal(c.regs.some((r) => r.opts.name === 'main'), false)
+  assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.panellist'), false)
 })
 
 await t('ChatPanel initial render produces a loading element (hooks discipline)', () => {
-  const regs = []
-  const React = makeReact()
-  mod = captured.factory((name) => { if (name === 'react') return React; throw new Error(name) })
-  mod.apply({ slots: { inject(_k, fn) { return fn() }, register(opts, component) { regs.push({ opts, component }); return () => {} } } })
-  const panel = regs.find((r) => r.opts.name === 'main').component
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  const panel = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab').component
   const tree = panel({})
   assert.ok(tree && tree.type === 'div')
   const text = JSON.stringify(tree)
   assert.match(text, /正在连接 GitHub/)
 })
 
-await t('sidebar icon renders an svg with the requested size', () => {
-  const regs = []
-  const React = makeReact()
-  mod = captured.factory((name) => { if (name === 'react') return React; throw new Error(name) })
-  mod.apply({ slots: { inject(_k, fn) { return fn() }, register(opts, component) { regs.push({ opts, component }); return () => {} } } })
-  const icon = regs.find((r) => r.opts.name === 'sidebar.panellist').component
-  const tree = icon({ size: 32 })
-  // h(ChatIcon, …) returns an element whose type is the ChatIcon component;
-  // invoke it to get the svg element it renders.
-  const svg = tree.type(tree.props)
-  assert.equal(svg.type, 'svg')
-  assert.equal(svg.props.width, 32)
+await t('effects dispose cleanly', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  assert.equal(c.effects.length, 3)
+  for (const d of c.effects) if (typeof d === 'function') d()
 })
 
 console.log(`client module: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

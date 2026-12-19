@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "GitHub chat",
-    "description": "Treats GitHub issue and PR threads as chat channels: a panel in the DSH sidebar to read discussions and post comments directly; mentions, review requests and assignments are delivered into a DSH Session (parked for human approval by default). Identity and access reuse your GitHub account and gh CLI login; code stays in Git.",
+    "description": "Treats GitHub issue and PR threads as chat channels: a right-sidebar panel beside the DSH conversation to read discussions and post comments directly; mentions, review requests and assignments are delivered into a DSH Session (parked for human approval by default). Identity and access reuse your GitHub account and gh CLI login; code stays in Git.",
     "detail": "docs/DETAIL.md"
   }
 }

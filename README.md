@@ -2,9 +2,10 @@
 
 GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
 
-- **Panel** — a left-sidebar entry (`GitHub 聊天`) opens a chat client for your
-  repositories: thread list, comment stream, composer. Sending posts a real
-  GitHub comment as the user signed in to `gh`.
+- **Panel** — a **right-sidebar tab** (`GitHub 聊天`) opened from a Session-header
+  button or the right-bar guide: repository picker, issue/PR thread list, comment
+  stream, composer. It sits BESIDE the conversation so the DSH chat composer stays
+  visible. Sending posts a real GitHub comment as the user signed in to `gh`.
 - **Wakeups** — the Host polls GitHub notifications; mentions, review requests
   and assignments are parked in an inbox (default) and a human admits one into
   a Session with `/gh-accept <n>` (or the panel's "让我的 Agent 看这条").
