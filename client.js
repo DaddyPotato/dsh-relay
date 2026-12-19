@@ -21,6 +21,27 @@ window.__ModuleLoader__.load({
 
     const API = '/api/github-chat'
 
+    /**
+     * Which repository a Session-bound chat panel should show, as a pure
+     * decision so the precedence is testable without React.
+     *
+     * Precedence: a manual pick always wins (it sticks until the user changes
+     * it again). Otherwise a dedicated chatRepo puts every Session in the same
+     * Slack-like room. Otherwise the Session's own git remote, when it has one.
+     * A non-git project resolves to nothing rather than a shared default, so two
+     * unrelated projects never look identical; only a panel without any Session
+     * falls back to config.repos[0].
+     *
+     * @returns {{ repo: string, source: '' | 'manual' | 'default' | 'project' }}
+     */
+    function chooseRepo({ chatRepo, repos, projectRepo, manual, hasSession }) {
+      if (manual) return { repo: manual, source: 'manual' }
+      if (chatRepo) return { repo: chatRepo, source: 'default' }
+      if (projectRepo) return { repo: projectRepo, source: 'project' }
+      if (!hasSession) return { repo: (repos && repos[0]) || '', source: repos && repos[0] ? 'default' : '' }
+      return { repo: '', source: '' }
+    }
+
     async function api(path, { method = 'GET', body } = {}) {
       const res = await fetch(API + path, {
         method,
@@ -552,7 +573,15 @@ window.__ModuleLoader__.load({
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
       const [repo, setRepo] = useState('')
+      // Where the current repo came from: 'project' follows this Session's git
+      // remote, 'default' is config.repos[0] (only without a Session), 'manual'
+      // is a user pick that project association must not overwrite.
+      const [repoSource, setRepoSource] = useState('')
       const [repoDraft, setRepoDraft] = useState('')
+      // True while the user is typing an owner/name outside config.repos.
+      const [otherRepo, setOtherRepo] = useState(false)
+      // This Session's git remote as resolved by the Host ('' until known or none).
+      const [projectRepo, setProjectRepo] = useState('')
 
       const [threads, setThreads] = useState([])
       const [threadsLoading, setThreadsLoading] = useState(false)
@@ -573,6 +602,9 @@ window.__ModuleLoader__.load({
       // channel label are channels; their comment streams are the timelines.
       const [mode, setMode] = useState('threads')
       const modeRef = useRef('threads')
+      // True once the user has chosen a mode by hand; the derived pick stops
+      // forcing channel mode afterwards.
+      const [modePinned, setModePinned] = useState(false)
       const [threadRepo, setThreadRepo] = useState('')
       const [channels, setChannels] = useState([])
       const [channelsLoading, setChannelsLoading] = useState(false)
@@ -589,22 +621,15 @@ window.__ModuleLoader__.load({
       const [pinned, setPinned] = useState([])
       modeRef.current = mode
 
-      // Initial handshake: who am I, which repos.
+      // Initial handshake: who am I, which repos. With a dedicated chatRepo the
+      // panel is a Slack-like room and every Session shows the same repo. This
+      // effect only records the facts; the derived effect below applies
+      // `chooseRepo` so arrival order between /me and /project never matters.
       useEffect(() => {
         let cancelled = false
         api('/me').then((d) => {
           if (cancelled) return
           setStatus({ phase: 'ready', ...d })
-          if (d.chatRepo) {
-            // A dedicated chat repo is configured: open in Slack-like channel mode.
-            modeRef.current = 'channels'
-            setMode('channels')
-            setRepo(d.chatRepo)
-          } else {
-            const first = (d.repos && d.repos[0]) || ''
-            // Do not overwrite a project repo that resolved first.
-            if (first) setRepo((prev) => prev || first)
-          }
         }).catch((e) => {
           if (!cancelled) setStatus({ phase: 'ready', connected: false, error: String((e && e.message) || e), repos: [] })
         })
@@ -612,19 +637,31 @@ window.__ModuleLoader__.load({
       }, [])
 
       // Project association: ask the Host to resolve this Session's working
-      // directory -> git remote -> GitHub repo, then preselect it in the picker.
-      // Runs before the initial /me pick can win because /me uses a guarded update.
+      // directory -> git remote -> GitHub repo. Only records the answer.
       useEffect(() => {
         const sid = props && props.sessionId
         if (!sid) return undefined
         let cancelled = false
         api('/project?sessionId=' + encodeURIComponent(sid)).then((d) => {
-          if (cancelled || !d || !d.repo) return
-          setThreadRepo(d.repo)
-          if (modeRef.current === 'threads') setRepo(d.repo)
+          if (!cancelled) setProjectRepo((d && d.repo) || '')
         }).catch(() => { /* not a git checkout, or no GitHub remote: keep defaults */ })
         return () => { cancelled = true }
       }, [props && props.sessionId])
+
+      // Derived pick: one place decides, from facts only, every time they change.
+      // A manual pick is itself a fact, so it sticks across Session switches.
+      useEffect(() => {
+        if (status.phase !== 'ready') return
+        const pick = chooseRepo({
+          // The dedicated room only applies while the user is in channel mode.
+          chatRepo: modeRef.current === 'channels' ? status.chatRepo : '', repos: status.repos, projectRepo,
+          manual: repoSource === 'manual' ? repo : '', hasSession: Boolean(props && props.sessionId),
+        })
+        if (status.chatRepo && !modePinned && modeRef.current !== 'channels') { modeRef.current = 'channels'; setMode('channels') }
+        if (pick.repo !== repo) setRepo(pick.repo)
+        if (pick.source !== repoSource) setRepoSource(pick.source)
+        if (pick.source === 'project' && pick.repo !== threadRepo) setThreadRepo(pick.repo)
+      }, [status.phase, status.chatRepo, status.repos, projectRepo, repoSource, repo, threadRepo, props && props.sessionId, modePinned])
 
       // Thread list for the chosen repository (project-threads mode only).
       useEffect(() => {
@@ -784,7 +821,7 @@ window.__ModuleLoader__.load({
       const openRepo = () => {
         const r = repoDraft.trim()
         if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
-        setThreadRepo(r); setRepo(r); setSelected(null); setDetail(null); setRepoDraft('')
+        setThreadRepo(r); setRepo(r); setRepoSource('manual'); setSelected(null); setDetail(null); setRepoDraft(''); setOtherRepo(false)
       }
 
       const onIssueCreated = useCallback((issue) => {
@@ -818,13 +855,16 @@ window.__ModuleLoader__.load({
         if (m === mode) return
         modeRef.current = m
         setMode(m)
+        setModePinned(true)
         setSelected(null); setDetail(null); setDraft('')
         setSendError(''); setWakeNote('')
         setNewOpen(false); setNewChannelOpen(false); setEditingChannel(false)
         if (m === 'channels') {
-          setRepo(status.chatRepo || '')
+          setRepo(status.chatRepo || ''); setRepoSource(status.chatRepo ? 'default' : '')
         } else {
-          setRepo(threadRepo || ((status.repos && status.repos[0]) || ''))
+          // Back to threads: same precedence as the derived pick, minus chatRepo.
+          const pick = chooseRepo({ chatRepo: '', repos: status.repos, projectRepo, manual: repoSource === 'manual' ? repo : '', hasSession: Boolean(props && props.sessionId) })
+          setRepo(pick.repo); setRepoSource(pick.source)
         }
       }
 
@@ -927,15 +967,26 @@ window.__ModuleLoader__.load({
                     searchError ? h('div', { className: 'ghc-meta ghc-error' }, searchError) : null,
                   )
                 : h('div', { className: 'ghc-col' },
-                    repos.length
-                      ? h('select', { className: 'ghc-select', value: repo, 'aria-label': '仓库', onChange: (e) => { setThreadRepo(e.target.value); setRepo(e.target.value); setSelected(null); setDetail(null) } },
-                          repos.map((r) => h('option', { key: r, value: r }, r)))
+                    repos.length && !otherRepo
+                      ? h('select', { className: 'ghc-select', value: repo && repos.includes(repo) ? repo : '__other__', 'aria-label': '仓库', onChange: (e) => {
+                          if (e.target.value === '__other__') { setOtherRepo(true); setRepoDraft(repo && !repos.includes(repo) ? repo : ''); return }
+                          setThreadRepo(e.target.value); setRepo(e.target.value); setRepoSource('manual'); setSelected(null); setDetail(null)
+                        } },
+                          // The project repo may not be in config.repos; keep it selectable.
+                          repo && !repos.includes(repo) ? h('option', { key: repo, value: repo }, repo + '（当前项目）') : null,
+                          repos.map((r) => h('option', { key: r, value: r }, r)),
+                          // repos is a default list, not an allow-list: any owner/name works.
+                          h('option', { key: '__other__', value: '__other__' }, '其他仓库…'),
+                        )
                       : h('div', { className: 'ghc-row' },
                           h('input', { className: 'ghc-input', placeholder: 'owner/name', 'aria-label': '仓库', value: repoDraft, onChange: (e) => setRepoDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openRepo() } }),
                           h('button', { type: 'button', className: 'ghc-btn', onClick: openRepo }, '打开'),
+                          repos.length ? h('button', { type: 'button', className: 'ghc-btn', onClick: () => { setOtherRepo(false); setRepoDraft('') } }, '取消') : null,
                         ),
                     repo ? h('div', { className: 'ghc-row' },
-                      h('span', { className: 'ghc-meta' }, 'Issue / PR 线程'),
+                      // Say where this repo came from so a wrong pick is explainable.
+                      h('span', { className: 'ghc-meta', title: repoSource === 'project' ? '按此会话工作目录的 git remote 自动选中' : repoSource === 'manual' ? '你手动选择的仓库' : '配置里的默认仓库' },
+                        repoSource === 'project' ? '跟随当前项目 · ' : repoSource === 'manual' ? '' : '默认 · ', 'Issue / PR 线程'),
                       h('span', { className: 'ghc-grow' }),
                       h('button', { type: 'button', className: 'ghc-btn', 'aria-expanded': newOpen, onClick: () => setNewOpen((v) => !v) }, '＋ 新建 Issue'),
                     ) : null,
@@ -1067,6 +1118,8 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      // Pure decision helpers, exported for tests.
+      chooseRepo,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the

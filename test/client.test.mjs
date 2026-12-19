@@ -181,6 +181,32 @@ await t('registers the members tab type, guide entry and body; chat body gets op
   assert.deepEqual(c.opened, ['github-members'])
 })
 
+// ---- repository selection precedence (pure) --------------------------------
+
+await t('chooseRepo: a manual pick wins over everything and sticks', () => {
+  const r = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: 'x/y', manual: 'me/picked', hasSession: true })
+  assert.deepEqual(r, { repo: 'me/picked', source: 'manual' })
+})
+await t('chooseRepo: a dedicated chatRepo makes every Session show the same room', () => {
+  const r = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: 'x/y', manual: '', hasSession: true })
+  assert.deepEqual(r, { repo: 'acme/chat', source: 'default' })
+})
+await t('chooseRepo: otherwise a Session follows its own git remote', () => {
+  const r = mod.chooseRepo({ chatRepo: '', repos: ['a/b'], projectRepo: 'x/y', manual: '', hasSession: true })
+  assert.deepEqual(r, { repo: 'x/y', source: 'project' })
+})
+await t('chooseRepo: two unrelated non-git Sessions both resolve to nothing, never to repos[0]', () => {
+  const r = mod.chooseRepo({ chatRepo: '', repos: ['a/b'], projectRepo: '', manual: '', hasSession: true })
+  assert.deepEqual(r, { repo: '', source: '' })
+})
+await t('chooseRepo: only a panel with no Session falls back to config.repos[0]', () => {
+  assert.deepEqual(mod.chooseRepo({ chatRepo: '', repos: ['a/b', 'c/d'], projectRepo: '', manual: '', hasSession: false }), { repo: 'a/b', source: 'default' })
+  assert.deepEqual(mod.chooseRepo({ chatRepo: '', repos: [], projectRepo: '', manual: '', hasSession: false }), { repo: '', source: '' })
+})
+await t('chooseRepo is exported for the derived effect', () => {
+  assert.equal(typeof mod.chooseRepo, 'function')
+})
+
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
