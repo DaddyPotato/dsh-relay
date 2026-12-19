@@ -19,7 +19,7 @@ new Function(src)()
 assert.ok(captured, 'window.__ModuleLoader__.load was called')
 
 await t('loader registration uses the package name as id', () => {
-  assert.equal(captured.id, '@local/dsh-github-chat')
+  assert.equal(captured.id, '@local/dsh-relay')
   assert.equal(typeof captured.factory, 'function')
 })
 
@@ -64,19 +64,19 @@ await t('factory returns a Cordis client plugin injecting the right-sidebar serv
     if (name === 'react') return makeReact()
     throw new Error('unexpected require: ' + name)
   })
-  assert.deepEqual([...mod.inject].sort(), ['layout', 'sidebarRight', 'sidebarRightTabs', 'slots'])
+  assert.deepEqual([...mod.inject].sort(), ['sidebarRight', 'sidebarRightTabs', 'slots'])
   assert.equal(typeof mod.apply, 'function')
 })
 
 await t('registers a right-sidebar tab type with a guide entry', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  const def = c.defs.find((d) => d.id === '@local/dsh-github-chat')
+  const def = c.defs.find((d) => d.id === '@local/dsh-relay')
   assert.ok(def)
-  assert.equal(def.kind, 'github-chat')
-  assert.equal(def.title(), '仓库聊天')
+  assert.equal(def.kind, 'relay')
+  assert.equal(def.title(), '接力')
   assert.ok(Array.isArray(def.guide) && def.guide.length === 1)
-  assert.equal(def.guide[0].title(), '仓库聊天')
+  assert.equal(def.guide[0].title(), '接力')
   assert.ok(def.guide[0].description().includes('issue'))
 })
 
@@ -85,7 +85,7 @@ await t('registers the tab body under sidebar.right.pane.tab keyed by the defini
   mod.apply(c.ctx)
   const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab')
   assert.ok(body)
-  assert.equal(body.opts.key, '@local/dsh-github-chat')
+  assert.equal(body.opts.key, '@local/dsh-relay')
   assert.equal(typeof body.component, 'function')
 })
 
@@ -94,11 +94,11 @@ await t('adds a Session-header action button that opens the tab via sidebarRight
   mod.apply(c.ctx)
   const action = c.regs.find((r) => r.opts.name === 'conversation.session.header.actions')
   assert.ok(action)
-  assert.equal(action.opts.id, 'github-chat-open')
+  assert.equal(action.opts.id, 'relay-open')
   assert.equal(typeof action.opts.inject, 'function')
   const face = action.opts.inject()
   face.open()
-  assert.deepEqual(c.opened, ['github-chat'])
+  assert.deepEqual(c.opened, ['relay'])
 
   // the button itself is a plain <button> whose click calls open()
   let clicks = 0
@@ -108,13 +108,14 @@ await t('adds a Session-header action button that opens the tab via sidebarRight
   assert.equal(clicks, 1)
 })
 
-await t('contributes an inbox entry + main panel to the left sidebar without replacing the chat tab', () => {
+await t('contributes an inbox tab to the right sidebar (never a main panel) and keeps the chat tab', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.ok(c.regs.some((r) => r.opts.name === 'main' && r.opts.key === 'github-chat-inbox'))
-  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'github-chat-inbox'))
-  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'github-chat-inbox'))
-  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat'))
+  assert.ok(c.defs.some((d) => d.kind === 'github-inbox'))
+  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay/inbox'))
+  assert.ok(c.regs.some((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay'))
+  assert.equal(c.regs.some((r) => r.opts.name === 'main'), false)
+  assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.panellist'), false)
 })
 
 await t('ChatPanel initial render produces a loading element (hooks discipline)', () => {
@@ -130,12 +131,12 @@ await t('ChatPanel initial render produces a loading element (hooks discipline)'
 await t('registers the read-only branches tab type, guide entry and body', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  const def = c.defs.find((d) => d.id === '@local/dsh-github-chat/branches')
+  const def = c.defs.find((d) => d.id === '@local/dsh-relay/branches')
   assert.ok(def)
-  assert.equal(def.kind, 'github-branches')
+  assert.equal(def.kind, 'relay-branches')
   assert.equal(def.title(), '分支')
   assert.ok(Array.isArray(def.guide) && def.guide.length === 1)
-  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat/branches')
+  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay/branches')
   assert.ok(body)
   assert.equal(typeof body.component, 'function')
 })
@@ -143,10 +144,10 @@ await t('registers the read-only branches tab type, guide entry and body', () =>
 await t('the chat tab body is injected with an openBranches action', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  const chatBody = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat')
+  const chatBody = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay')
   assert.equal(typeof chatBody.opts.inject, 'function')
   chatBody.opts.inject().openBranches()
-  assert.deepEqual(c.opened, ['github-branches'])
+  assert.deepEqual(c.opened, ['relay-branches'])
 })
 
 await t('apply injects the scoped stylesheet when a document is available', () => {
@@ -179,16 +180,16 @@ await t('apply injects the scoped stylesheet when a document is available', () =
 await t('registers the members tab type, guide entry and body; chat body gets openMembers', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  const def = c.defs.find((d) => d.id === '@local/dsh-github-chat/members')
+  const def = c.defs.find((d) => d.id === '@local/dsh-relay/members')
   assert.ok(def)
-  assert.equal(def.kind, 'github-members')
+  assert.equal(def.kind, 'relay-members')
   assert.equal(def.title(), '成员')
-  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat/members')
+  const body = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay/members')
   assert.ok(body)
   assert.equal(typeof body.component, 'function')
-  const chatBody = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-github-chat')
+  const chatBody = c.regs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-relay')
   chatBody.opts.inject().openMembers()
-  assert.deepEqual(c.opened, ['github-members'])
+  assert.deepEqual(c.opened, ['relay-members'])
 })
 
 // ---- repository selection precedence (pure) --------------------------------
@@ -431,8 +432,8 @@ await t('archivedStore: persists under its own localStorage key, separate from p
     assert.deepEqual(s.read(), [])
     s.write(['a#1', 'b#2'])
     assert.deepEqual(s.read(), ['a#1', 'b#2'])
-    assert.ok('dsh-github-chat/archived' in store, 'its own key')
-    assert.equal('dsh-github-chat/pinned' in store, false, 'pinned untouched')
+    assert.ok('dsh-relay/archived' in store, 'its own key')
+    assert.equal('dsh-relay/pinned' in store, false, 'pinned untouched')
   } finally {
     if (prev === undefined) delete globalThis.localStorage
     else globalThis.localStorage = prev
@@ -685,7 +686,7 @@ await t('repoStore: back() prefers the chat panel\'s registered handler', () => 
 await t('effects dispose cleanly', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  assert.equal(c.effects.length, 15)
+  assert.equal(c.effects.length, 14)
   for (const d of c.effects) if (typeof d === 'function') d()
 })
 
