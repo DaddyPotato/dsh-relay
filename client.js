@@ -1042,7 +1042,7 @@ window.__ModuleLoader__.load({
                     repo ? h('div', { className: 'ghc-row' },
                       // Say where this repo came from so a wrong pick is explainable.
                       h('span', { className: 'ghc-meta', title: repoSource === 'project' ? '按此会话工作目录的 git remote 自动选中' : repoSource === 'manual' ? '你手动选择的仓库' : '配置里的默认仓库' },
-                        repoSource === 'project' ? '跟随当前项目 · ' : repoSource === 'manual' ? '' : '默认 · ', 'Issue / PR 线程'),
+                        repoSource === 'project' ? '跟随当前项目 · ' : repoSource === 'manual' ? '' : '默认 · ', '项目线程'),
                       h('span', { className: 'ghc-grow' }),
                       h('button', { type: 'button', className: 'ghc-btn', 'aria-expanded': newOpen, onClick: () => setNewOpen((v) => !v) }, '＋ 新建 Issue'),
                     ) : null,
