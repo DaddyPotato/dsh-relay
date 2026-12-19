@@ -541,6 +541,13 @@ await t('replyBody ⇄ parseReplyMarker round-trip: the mention is write-only', 
   }
 })
 
+await t('sameSelection: repeated clicks on the selected issue are detected (string/number tolerated)', () => {
+  assert.equal(mod.sameSelection(12, 12), true)
+  assert.equal(mod.sameSelection('12', 12), true)
+  assert.equal(mod.sameSelection(12, 13), false)
+  assert.equal(mod.sameSelection(null, null), false)
+  assert.equal(mod.sameSelection(0, null), false)
+})
 await t('ThreadList meta: author + relative time only — no comment count, no wall-clock timestamp', () => {
   const threads = [
     { number: 12, title: '重设计消息行', author: 'whbpt', comments: 3, updatedAt: '2026-12-19T21:12:00+08:00', state: 'open' },
