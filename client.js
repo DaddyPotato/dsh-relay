@@ -902,6 +902,7 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 .rl-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .rl-shell-nav { display: flex; align-items: center; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; overflow-x: auto; scrollbar-width: none; }
 .rl-shell-nav::-webkit-scrollbar { display: none; }
+.rl-settings-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .rl-shell-tab { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-size: 12px; font-weight: 600; padding: 6px 9px 8px; border-radius: 8px 8px 0 0; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color 120ms ease-out, border-color 120ms ease-out; }
 .rl-shell-tab:hover { color: var(--rl-ink); }
 .rl-shell-tab.is-active { color: var(--rl-ink); border-bottom-color: var(--rl-accent); }
@@ -909,10 +910,6 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 .rl-shell-sep { width: 1px; align-self: stretch; margin: 4px 6px 6px; background: var(--rl-rule); }
 .rl-shell-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .rl-shell { position: relative; }
-.rl-shell-more { margin-left: auto; flex: 0 0 auto; }
-.rl-shell-more .rl-menu { top: calc(100% + 4px); right: 0; min-width: 112px; }
-.rl-shell-more-btn { display: inline-flex; align-items: center; gap: 3px; }
-.rl-shell-more-caret { font-size: 9px; opacity: 0.7; }
 .rl-settings-fab { position: absolute; left: 10px; bottom: 10px; z-index: 7; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-panel); color: var(--rl-muted); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); transition: color 120ms ease-out, border-color 120ms ease-out; }
 .rl-settings-fab:hover, .rl-settings-fab.is-active { color: var(--rl-accent); border-color: var(--rl-accent); }
 .rl-settings-fab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
@@ -1524,16 +1521,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-brand-mark svg { display: block; width: 32px; height: 32px; }
 .rl-brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .rl-brand-name { color: var(--rl-ink); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
-.rl-brand-sub { color: var(--rl-muted); font-size: 10.5px; font-weight: 500; line-height: 1.35; white-space: nowrap; }
-.rl-shell-more { margin-left: 0; }
-.rl-shell-more .rl-menu { top: calc(100% + 6px); right: 0; min-width: 116px; }
 .rl-shell-back { appearance: none; border: 0; background: var(--rl-tint); color: var(--rl-accent); border-radius: 999px; padding: 5px 10px; margin: 0; font-size: 11.5px; font-weight: 600; cursor: pointer; border-bottom: 0; transition: background-color 140ms ease-out; }
 .rl-shell-back:hover { background: var(--rl-tint-strong); color: var(--rl-accent); }
 .rl-shell-back:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-.rl-shell-more-btn { border: 0; border-bottom: 0; margin: 0; border-radius: 999px; padding: 5px 9px; font-size: 11.5px; font-weight: 600; color: var(--rl-muted); }
-.rl-shell-more-btn:hover { background: var(--rl-hover); color: var(--rl-ink); }
-.rl-shell-more-btn.is-active { color: var(--rl-accent); border-bottom: 0; background: var(--rl-tint); }
-.rl-shell-more-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 
 /* identity in the sidebar head */
 .rl-workspace .rl-identity { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; max-width: 44%; padding: 3px 8px; border-radius: 999px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 11px; font-weight: 600; }
@@ -1579,7 +1569,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-send { width: 34px; height: 34px; }
 
 @container ghc (max-width: 520px) {
-  .rl-brand-sub { display: none; }
   .rl-brand-mark { width: 28px; height: 28px; }
   .rl-brand-mark svg { width: 28px; height: 28px; }
   .rl-brand { gap: 8px; }
@@ -3115,8 +3104,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       activity: { label: '动态', group: 3 },
       settings: { label: '设置', group: 4 },
     }
-    const RELAY_VIEW_ORDER = ['chat', 'inbox']
-    const RELAY_MORE_VIEWS = ['branches', 'members', 'memory', 'activity']
 
     const USAGE_LABELS = {
       'comment.send': '发送评论', 'comment.reply': '回复评论', 'comment.edit.start': '开始编辑', 'comment.edit.save': '保存编辑', 'comment.delete': '删除评论',
@@ -3133,7 +3120,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     }
 
     /** Settings view: account/login, default repos, local usage stats, notification prefs. */
-    function SettingsPanel() {
+    function SettingsPanel(props) {
       const [status, setStatus] = useState(null)
       const [usage, setUsage] = useState(null)
       const [tab, setTab] = useState('')
@@ -3218,6 +3205,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             h('h3', { className: 'rl-wizard-section-title' }, '通知'),
             h(AlertSettings, {}),
           ),
+          // The four secondary views used to live in a "更多" menu in the
+          // header. They are occasional tools, so they sit here instead —
+          // the header keeps only the brand and the way back to chat.
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-wizard-section-title' }, '工具'),
+            h('div', { className: 'rl-settings-links' },
+              [['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(([key, label]) =>
+                h('button', {
+                  key, type: 'button', className: 'rl-btn rl-btn-mini',
+                  onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
+                }, label),
+              ),
+            ),
+          ),
         ),
       )
     }
@@ -3229,51 +3230,27 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       useEffect(() => { try { localStorage.setItem(RELAY_VIEW_STORAGE, view) } catch { /* private mode */ } }, [view])
       // Other parts of the plugin (alerts, inbox jumps) ask for a view through the store.
       useEffect(() => viewRequestStore.subscribe((v) => { if (RELAY_VIEWS[v]) setView(v) }), [])
-      const [moreOpen, setMoreOpen] = useState(false)
-      const moreRef = useRef(null)
-      useEffect(() => {
-        if (!moreOpen || typeof document === 'undefined') return undefined
-        const onDown = (e) => { if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false) }
-        const onKey = (e) => { if (e.key === 'Escape') setMoreOpen(false) }
-        document.addEventListener('mousedown', onDown)
-        document.addEventListener('keydown', onKey)
-        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
-      }, [moreOpen])
-      const go = (v) => { if (v !== view) track('view.' + v); setMoreOpen(false); setView(v) }
-      const inMore = RELAY_MORE_VIEWS.includes(view)
+      const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
       return h('div', { className: 'rl-root rl-shell' },
         h('header', { className: 'rl-shell-bar' },
           h('div', { className: 'rl-brand' },
             h('span', { className: 'rl-brand-mark' }, h(RelayMark, { size: 30 })),
             h('span', { className: 'rl-brand-text' },
               h('span', { className: 'rl-brand-name' }, '接力'),
-              h('span', { className: 'rl-brand-sub' }, 'Relay · 把话接下去'),
             ),
           ),
           view !== 'chat' ? h('button', {
             type: 'button', className: 'rl-shell-tab rl-shell-back', onClick: () => go('chat'),
           }, '← 聊天') : null,
           h('span', { className: 'rl-grow' }),
-          h('div', { className: 'rl-menu-wrap rl-shell-more', ref: moreRef },
-            h('button', {
-              type: 'button', className: 'rl-shell-tab rl-shell-more-btn' + (inMore ? ' is-active' : ''),
-              'aria-haspopup': 'menu', 'aria-expanded': moreOpen ? 'true' : 'false', 'aria-label': '更多视图',
-              onClick: () => setMoreOpen((v) => !v),
-            }, '更多', h('span', { className: 'rl-shell-more-caret', 'aria-hidden': 'true' }, moreOpen ? '▴' : '▾')),
-            moreOpen ? h('div', { className: 'rl-menu rl-shell-more-menu', role: 'menu', 'aria-label': '更多视图' },
-              RELAY_MORE_VIEWS.map((key) => h('button', {
-                key, type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => go(key),
-              }, RELAY_VIEWS[key].label)),
-            ) : null,
-          ),
         ),
-        h('div', { className: 'rl-shell-body', role: 'tabpanel' },
+                h('div', { className: 'rl-shell-body', role: 'tabpanel' },
           view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openInbox: () => { track('view.inbox'); setView('inbox') } })
             : view === 'branches' ? h(BranchesPanel, {})
               : view === 'members' ? h(MembersPanel, {})
                 : view === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
                   : view === 'memory' ? h(MemoryPanel, {})
-                    : view === 'settings' ? h(SettingsPanel, {})
+                    : view === 'settings' ? h(SettingsPanel, { onOpenView: go })
                       : h(AgentActivityPanel, {}),
         ),
         h('button', {
@@ -4411,7 +4388,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       messageMarks,
       // Panels, exported so tests can mount a view without the shell.
       RelayShell, ChatPanel, BranchesPanel, MembersPanel, MemoryPanel, AgentActivityPanel, InboxPanel,
-      RELAY_VIEWS, RELAY_VIEW_ORDER,
+      RELAY_VIEWS,
       userCardAnchor,
       USER_CARD_H,
       repoWebUrl,
