@@ -370,6 +370,7 @@ window.__ModuleLoader__.load({
       " 的一次进度询问。": "’s one-time check-in only.",
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
+      "默认项目": "Default projects",
       "更多操作": "More actions",
       " 打开 ": " open ",
       " · 项目仓库 ": " · project repo ",
@@ -2100,6 +2101,54 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 @container ghc (max-width: 560px) {
   .rl-root { --rl-gutter: 12px; }
 }
+
+/* ---- settings page refresh ---- */
+.rl-settings-page { background: var(--rl-bg); }
+.rl-settings-header { padding: 16px 20px 10px; border-bottom: 0; gap: 8px; }
+.rl-settings-header .rl-title { font-size: 19px; font-weight: 700; letter-spacing: -0.015em; }
+.rl-settings-body { padding: 4px 18px 64px; gap: 12px; max-width: 640px; width: 100%; margin: 0 auto; }
+.rl-settings-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--rl-rule); border-radius: 16px; background: var(--rl-surface); }
+.rl-settings-card .rl-wizard-section-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--rl-muted); }
+.rl-lang-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 12px; background: var(--rl-surface-2); }
+.rl-lang-btn { appearance: none; border: 0; border-radius: 9px; min-height: 30px; padding: 5px 8px; background: transparent; color: var(--rl-muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 140ms ease-out, color 140ms ease-out; }
+.rl-lang-btn:hover { color: var(--rl-ink); }
+.rl-lang-btn.is-active { background: var(--rl-accent); color: #fff; box-shadow: 0 2px 6px rgba(63, 102, 240, 0.24); }
+.rl-lang-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-account-card { display: flex; align-items: center; gap: 10px; padding: 9px; border-radius: 12px; background: var(--rl-bg); border: 1px solid var(--rl-rule); }
+.rl-account-mark { width: 32px; height: 32px; flex: 0 0 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; }
+.rl-account-mark.is-on { background: var(--rl-tint); color: var(--rl-accent); }
+.rl-account-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rl-account-name { font-size: 12.5px; font-weight: 700; color: var(--rl-ink); }
+.rl-account-status { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--rl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-account-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--rl-rule-strong); flex: 0 0 auto; }
+.rl-account-dot.is-on { background: #33b98a; box-shadow: 0 0 0 2px color-mix(in srgb, #33b98a 18%, transparent); }
+.rl-settings-repos { display: flex; flex-wrap: wrap; gap: 6px; }
+.rl-settings-repo { display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 999px; background: var(--rl-surface-2); color: var(--rl-ink); font-size: 11px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-settings-add-repo { display: flex; gap: 6px; align-items: center; }
+.rl-settings-add-repo .rl-input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--rl-rule); background: var(--rl-bg); font-size: 11.5px; }
+.rl-settings-add-repo .rl-btn { border-radius: 999px; }
+.rl-token-form { padding: 2px 0 0; gap: 6px; }
+.rl-token-form .rl-input { border: 1px solid var(--rl-rule); background: var(--rl-bg); height: 32px; }
+.rl-token-form .rl-btn { align-self: flex-start; border-radius: 999px; }
+.rl-settings-body .rl-follow-fields { gap: 8px; }
+.rl-settings-body .rl-check { font-size: 12px; color: var(--rl-ink); }
+.rl-usage-list { display: flex; flex-direction: column; gap: 8px; border: 0; background: transparent; padding: 0; }
+.rl-usage-total { font-size: 11px; color: var(--rl-muted); white-space: nowrap; }
+.rl-usage-row { display: flex; align-items: center; gap: 10px; border: 0; padding: 0; font-size: 11.5px; }
+.rl-usage-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rl-usage-label { color: var(--rl-ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.rl-usage-bar { height: 5px; border-radius: 999px; background: var(--rl-surface-2); overflow: hidden; display: block; }
+.rl-usage-fill { display: block; height: 100%; border-radius: 999px; background: var(--rl-accent); opacity: 0.8; }
+.rl-usage-count { color: var(--rl-ink); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 26px; text-align: right; }
+.rl-settings-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.rl-tool-tile { appearance: none; border: 1px solid var(--rl-rule); background: var(--rl-bg); color: var(--rl-ink); border-radius: 12px; min-height: 38px; padding: 8px 10px; font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out; }
+.rl-tool-tile:hover { background: var(--rl-tint); border-color: transparent; color: var(--rl-accent); }
+.rl-tool-tile:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+@container ghc (max-width: 420px) {
+  .rl-settings-header { padding: 12px 14px 8px; }
+  .rl-settings-body { padding: 4px 12px 60px; gap: 10px; }
+  .rl-settings-card { padding: 12px; border-radius: 14px; }
+}
 `
 
     const S = {
@@ -3694,16 +3743,23 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const providerRow = (id, label) => {
         const ok = Boolean(status && status[id])
         const viewer = status && status.viewers && status.viewers[id]
-        return h('div', { className: 'rl-setting-row' },
-          h('div', { className: 'rl-setting-main' },
-            h('span', { className: 'rl-setting-label' }, label),
-            h('span', { className: ok ? 'rl-setting-ok' : 'rl-setting-off' }, ok ? '已连接 @' + ((viewer && viewer.login) || id) : '未连接'),
+        const mark = id === 'github' ? 'GH' : 'GT'
+        return h('div', { className: 'rl-account-card' + (ok ? ' is-connected' : '') },
+          h('span', { className: 'rl-account-mark' + (ok ? ' is-on' : ''), 'aria-hidden': 'true' }, mark),
+          h('div', { className: 'rl-account-main' },
+            h('span', { className: 'rl-account-name' }, label),
+            h('span', { className: 'rl-account-status' },
+              h('span', { className: 'rl-account-dot' + (ok ? ' is-on' : ''), 'aria-hidden': 'true' }),
+              ok ? '已连接 @' + ((viewer && viewer.login) || id) : '未连接',
+            ),
           ),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => { track('settings.account'); setTab(tab === id ? '' : id); setToken(''); setError(''); setNote('') } }, ok ? '更换令牌' : '连接'),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini' + (ok ? ' rl-btn-ghost' : ''), onClick: () => { track('settings.account'); setTab(tab === id ? '' : id); setToken(''); setError(''); setNote('') } }, ok ? '更换令牌' : '连接'),
         )
       }
       const actions = (usage && Array.isArray(usage.actions) ? usage.actions : []).slice(0, 20)
       const repoList = (status && Array.isArray(status.repos) ? status.repos : [])
+      const pref = (props && props.langPref) || readLangPref()
+      const displayLang = (props && props.lang) || activeLang()
       return h('div', { className: 'rl-root rl-settings-page' },
         h('div', { className: 'rl-settings-header' },
           h(GearIcon, { size: 18 }), h('h2', { className: 'rl-title' }, '设置'), h('span', { className: 'rl-grow' }),
@@ -3712,13 +3768,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         h('div', { className: 'rl-settings-body' },
           error ? h('div', { className: 'rl-form-error', role: 'alert' }, error) : null,
           note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
-          h('section', { className: 'rl-settings-section' },
+          h('section', { className: 'rl-settings-card' },
             h('h3', { className: 'rl-wizard-section-title' }, '语言'),
             h('div', { className: 'rl-lang-opts', role: 'group', 'aria-label': '语言' },
               [['system', '跟随系统'], ['zh', '中文'], ['en', 'English']].map(([id, label]) => h('button', {
                 key: id, type: 'button',
-                className: 'rl-btn rl-btn-mini rl-lang-btn' + (((props && props.langPref) || readLangPref()) === id ? ' is-active' : ''),
-                'aria-pressed': (((props && props.langPref) || readLangPref()) === id) ? 'true' : 'false',
+                className: 'rl-lang-btn' + (pref === id ? ' is-active' : ''),
+                'aria-pressed': pref === id ? 'true' : 'false',
                 onClick: () => {
                   track('settings.language')
                   if (props && typeof props.onLangChange === 'function') props.onLangChange(id)
@@ -3726,9 +3782,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 },
               }, label)),
             ),
-            h('div', { className: 'rl-wizard-hint' }, tr('跟随系统时使用浏览器语言（{lang}）', { lang: (((props && props.lang) || activeLang()) === 'en' ? 'English' : '中文') })),
+            h('div', { className: 'rl-wizard-hint' }, tr('跟随系统时使用浏览器语言（{lang}）', { lang: displayLang === 'en' ? 'English' : '中文' })),
           ),
-          h('section', { className: 'rl-settings-section' },
+          h('section', { className: 'rl-settings-card' },
             h('h3', { className: 'rl-wizard-section-title' }, '账号'),
             providerRow('github', 'GitHub'),
             providerRow('gitee', 'Gitee'),
@@ -3736,35 +3792,46 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               h('input', { type: 'password', className: 'rl-input', 'aria-label': '令牌', placeholder: tab === 'gitee' ? '粘贴 Gitee 私人令牌' : '粘贴 GitHub token', value: token, onChange: (e) => setToken(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && token.trim()) saveToken(tab) } }),
               h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: () => saveToken(tab) }, busy ? '保存中…' : '保存令牌'),
             ) : null,
-            h('div', { className: 'rl-settings-repos' }, repoList.length ? repoList.map((r) => h('span', { key: r, className: 'rl-settings-repo' }, r)) : h('span', { className: 'rl-wizard-hint' }, '还没有默认仓库')),
+          ),
+          h('section', { className: 'rl-settings-card' },
+            h('h3', { className: 'rl-wizard-section-title' }, '默认项目'),
+            repoList.length
+              ? h('div', { className: 'rl-settings-repos' }, repoList.map((r) => h('span', { key: r, className: 'rl-settings-repo', title: r }, String(r).replace(/^(?:github|gitee):/i, ''))))
+              : h('div', { className: 'rl-wizard-hint' }, '还没有默认仓库'),
             h('div', { className: 'rl-settings-add-repo' },
               h('input', { className: 'rl-input', 'aria-label': '添加默认仓库', placeholder: 'owner/name 或 gitee:owner/name', value: repo, onChange: (e) => setRepo(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') addRepo() } }),
               h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy || !repo.trim(), onClick: addRepo }, '添加仓库'),
             ),
           ),
-          h('section', { className: 'rl-settings-section' },
-            h('div', { className: 'rl-settings-section-head' }, h('h3', { className: 'rl-wizard-section-title' }, '使用统计')),
-            usage && usage.total ? h('div', { className: 'rl-usage-list' },
-              h('div', { className: 'rl-usage-total' }, '总点击 ' + usage.total + ' 次'),
-              actions.map((a) => h('div', { key: a.action, className: 'rl-usage-row' },
-                h('span', { className: 'rl-usage-label' }, USAGE_LABELS[a.action] || a.action),
-                h('span', { className: 'rl-usage-count' }, a.count),
-              )),
-            ) : h('div', { className: 'rl-empty' }, usage ? '还没有使用统计。' : '正在读取…'),
+          h('section', { className: 'rl-settings-card' },
+            h('div', { className: 'rl-settings-section-head' },
+              h('h3', { className: 'rl-wizard-section-title' }, '使用统计'),
+              usage && usage.total ? h('span', { className: 'rl-usage-total' }, '总点击 ' + usage.total + ' 次') : null,
+            ),
+            usage && usage.total
+              ? h('div', { className: 'rl-usage-list' }, actions.slice(0, 8).map((a) => {
+                  const max = actions.length ? (actions[0].count || 1) : 1
+                  const width = Math.max(4, Math.round((a.count / max) * 100)) + '%'
+                  return h('div', { key: a.action, className: 'rl-usage-row' },
+                    h('div', { className: 'rl-usage-main' },
+                      h('span', { className: 'rl-usage-label' }, USAGE_LABELS[a.action] || a.action),
+                      h('span', { className: 'rl-usage-bar' }, h('span', { className: 'rl-usage-fill', style: { width } })),
+                    ),
+                    h('span', { className: 'rl-usage-count' }, a.count),
+                  )
+                }))
+              : h('div', { className: 'rl-empty' }, usage ? '还没有使用统计。' : '正在读取…'),
           ),
-          h('section', { className: 'rl-settings-section' },
+          h('section', { className: 'rl-settings-card' },
             h('h3', { className: 'rl-wizard-section-title' }, '通知'),
             h(AlertSettings, {}),
           ),
-          // The four secondary views used to live in a "更多" menu in the
-          // header. They are occasional tools, so they sit here instead —
-          // the header keeps only the brand and the way back to chat.
-          h('section', { className: 'rl-settings-section' },
+          h('section', { className: 'rl-settings-card' },
             h('h3', { className: 'rl-wizard-section-title' }, '工具'),
             h('div', { className: 'rl-settings-links' },
               [['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(([key, label]) =>
                 h('button', {
-                  key, type: 'button', className: 'rl-btn rl-btn-mini',
+                  key, type: 'button', className: 'rl-tool-tile',
                   onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
                 }, label),
               ),
