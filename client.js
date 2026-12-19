@@ -1072,6 +1072,8 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 
 /* sections & channel rows */
 .rl-sidebar-scroll { padding: 8px 8px 14px; }
+.rl-sidebar-brand { display: flex; align-items: center; padding: 4px 6px 12px; }
+.rl-sidebar-brand .rl-brand-mark { box-shadow: none; }
 .rl-section { padding: 0; }
 .rl-section + .rl-section { border-top: 0; margin-top: 14px; padding-top: 0; }
 .rl-section-head { padding: 6px 10px 6px; }
@@ -1592,7 +1594,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-project-caret { width: 12px; flex: 0 0 12px; text-align: center; font-size: 10px; color: var(--rl-muted); }
 .rl-project-row.is-active .rl-project-caret { color: var(--rl-accent); }
 .rl-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-project-children { margin: 2px 0 10px 14px; padding-left: 8px; border-left: 1px solid var(--rl-rule); }
+.rl-project-children { margin: 2px 0 10px 4px; padding-left: 8px; border-left: 0; }
 .rl-project-children .rl-section-head { padding: 6px 4px 4px; }
 .rl-project-children .rl-section-title { font-size: 10.5px; font-weight: 600; color: var(--rl-muted); }
 .rl-project-children .rl-list { padding: 0; }
@@ -3276,15 +3278,15 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       useEffect(() => viewRequestStore.subscribe((v) => { if (RELAY_VIEWS[v]) setView(v) }), [])
       const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
       return h('div', { className: 'rl-root rl-shell' },
-        h('header', { className: 'rl-shell-bar' },
-          h('div', { className: 'rl-brand', title: 'Relay', 'aria-label': 'Relay' },
-            h('span', { className: 'rl-brand-mark' }, h(RelayMark, { size: 30 })),
-          ),
-          view !== 'chat' ? h('button', {
+        // No header in the chat view: the brand lives in the sidebar's own
+        // slot above 收件箱, and the tab already names the pane. Other views
+        // keep a slim bar with the one way back.
+        view !== 'chat' ? h('header', { className: 'rl-shell-bar' },
+          h('button', {
             type: 'button', className: 'rl-shell-tab rl-shell-back', onClick: () => go('chat'),
-          }, '← 聊天') : null,
+          }, '← 聊天'),
           h('span', { className: 'rl-grow' }),
-        ),
+        ) : null,
         h('div', { className: 'rl-shell-body', role: 'tabpanel' },
           view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openInbox: () => { track('view.inbox'); setView('inbox') } })
             : view === 'branches' ? h(BranchesPanel, {})
@@ -3966,6 +3968,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },
             h('div', { className: 'rl-sidebar-scroll' },
+              // The Relay mark gets its own quiet slot here, above 收件箱.
+              h('div', { className: 'rl-sidebar-brand', title: 'Relay', 'aria-label': 'Relay' },
+                h('span', { className: 'rl-brand-mark' }, h(RelayMark, { size: 30 })),
+              ),
               h('button', {
                 type: 'button', className: 'rl-inbox-entry',
                 onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
