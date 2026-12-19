@@ -379,6 +379,7 @@ window.__ModuleLoader__.load({
       "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
+      "唤醒 Agent 的指令": "Command to wake the Agent",
       "已写入项目记忆": "Project memory updated",
       "应用": "Apply",
       "确认后会写入空白槽位，不覆盖已有记忆。": "Applying fills empty slots only and never overwrites existing memory.",
@@ -965,7 +966,7 @@ window.__ModuleLoader__.load({
       // carries the Agent mark (🤖 | :robot: | /agent) after OR before it.
       // The mark is a GitHub-side routing signal; here it is consumed and
       // the renderer draws the Agent avatar chip instead of the emoji.
-      const re = /(?<code>`[^`]+`)|(?<link>\[(?<text>[^\]]+)\]\((?<href>[^)\s]+)\))|(?<strong>\*\*[^*]+\*\*)|(?<dunder>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\*[^*\n]+\*)|(?<und>_[^_\n]+_)|(?<mentionAgent>@[A-Za-z0-9][A-Za-z0-9_.-]*\s*(?:🤖|:robot:|\/agent\b))|(?<agentMention>(?:🤖|:robot:|\/agent\b)\s*@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<mention>@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<url>https?:\/\/[^\s<>()]+)/g
+      const re = /(?<code>`[^`]+`)|(?<link>\[(?<text>[^\]]+)\]\((?<href>[^)\s]+)\))|(?<strong>\*\*[^*]+\*\*)|(?<dunder>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\*[^*\n]+\*)|(?<und>_[^_\n]+_)|(?<mentionAgent>@[A-Za-z0-9][A-Za-z0-9_.-]*\s*(?:🤖|:robot:|\/agent\b))|(?<agentMention>(?:🤖|:robot:|\/agent\b)\s*@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<mention>@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<agentCmd>\/agent\b)|(?<url>https?:\/\/[^\s<>()]+)/g
       const AGENT_MARK = /\s*(?:🤖|:robot:|\/agent\b)\s*/g
       const loginOf = (tok) => tok.replace(AGENT_MARK, '').replace(/^@/, '')
       let last = 0
@@ -990,6 +991,9 @@ window.__ModuleLoader__.load({
           out.push(mention
             ? h('span', { key: keyPrefix + '-m' + i, className: 'rl-mention-wrap' }, mention(login, keyPrefix + '-m' + i, agent))
             : h('span', { key: keyPrefix + '-m' + i, className: 'rl-mention' }, '@' + login))
+        } else if (g.agentCmd) {
+          out.push(h('span', { key: keyPrefix + '-a' + i, className: 'rl-agent-command', title: '唤醒 Agent 的指令' },
+            h(SparkIcon, { size: 11 }), h('span', null, '/agent')))
         } else if (g.url) {
           out.push(h('a', { key: keyPrefix + '-u' + i, className: 'rl-md-link', href: tok, target: '_blank', rel: 'noreferrer' }, tok))
         }
@@ -1351,6 +1355,8 @@ window.__ModuleLoader__.load({
             onInvite: h.onInvite || (() => {}),
             inviteNote: h.inviteNote || '',
             inviting: Boolean(h.inviting),
+            org: h.org || null,
+            onInviteEmail: h.onInviteEmail || null,
             collaborators: Array.isArray(h.collaborators) ? h.collaborators : [],
             members: Array.isArray(t.assignees) ? t.assignees : [],
             pinned: Boolean(h.pinned),
@@ -2532,6 +2538,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-memory-init-field { display: flex; flex-direction: column; gap: 4px; }
 .rl-memory-init-label { font-size: 11.5px; font-weight: 600; color: var(--rl-muted); }
 .rl-memory-init-draft .rl-memory-textarea { min-height: 70px; background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.5; }
+
+/* Standalone /agent in message bodies reads as a command chip. */
+.rl-agent-command { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px 1px 4px; border-radius: 5px; background: var(--rl-tint); color: var(--rl-accent); font-size: 0.92em; font-weight: 600; line-height: 1.35; vertical-align: baseline; white-space: nowrap; }
+.rl-agent-command svg { display: block; flex: 0 0 auto; }
 `
 
     const S = {
@@ -3138,22 +3148,29 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             h('span', { className: 'rl-grow' }),
             h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => { setInviteOpen(false); setInviteDraft('') }, 'aria-label': '收起邀请' }, '收起'),
           ),
+          // Organization repo: an email goes to the org invitation (GitHub
+          // mails them; they gain the repo on accept, then get added to the
+          // channel by username). Personal repo: GitHub resolves logins only.
           h('form', {
             className: 'rl-invite-form',
             onSubmit: (e) => {
               e.preventDefault()
-              const login = inviteDraft.trim().replace(/^@/, '')
-              if (!login) return
-              channelActions.onInvite(login)
+              const v = inviteDraft.trim()
+              if (!v) return
+              if (channelActions.org && /@/.test(v) && channelActions.onInviteEmail) channelActions.onInviteEmail(v)
+              else channelActions.onInvite(v.replace(/^@/, ''))
               setInviteDraft('')
             },
           },
             h('input', {
-              className: 'rl-input rl-invite-input', value: inviteDraft, placeholder: 'GitHub 用户名', 'aria-label': 'GitHub 用户名',
+              className: 'rl-input rl-invite-input', value: inviteDraft,
+              placeholder: channelActions.org ? '邮箱 或 GitHub 用户名' : 'GitHub 用户名',
+              'aria-label': channelActions.org ? '邮箱或 GitHub 用户名' : 'GitHub 用户名',
               disabled: channelActions.inviting, onChange: (e) => setInviteDraft(e.target.value),
             }),
             h('button', { type: 'submit', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: channelActions.inviting || !inviteDraft.trim() }, channelActions.inviting ? '邀请中…' : '邀请'),
           ),
+          channelActions.org ? h('div', { className: 'rl-invite-hint' }, '填邮箱会把 TA 邀请进 ' + channelActions.org + ' 组织（GitHub 发邮件）；填用户名直接加进频道。') : null,
           channelActions.inviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, channelActions.inviteNote) : null,
         ) : null,
         repo && detail ? h(ThreadContextPanel, {
@@ -5083,16 +5100,22 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       // human the one thing they cannot see from here: "waiting to accept".
       const [inviteNote, setInviteNote] = useState('')
       const [inviting, setInviting] = useState(false)
-      const inviteToChannel = useCallback(async (th, login) => {
-        if (!th || !login || inviting) return
+      const inviteToChannel = useCallback(async (th, login, email) => {
+        if (!th || (!login && !email) || inviting) return
         setInviting(true); setInviteNote('')
         try {
-          const r = await api('/channel/invite', { method: 'POST', body: { repo, number: th.number, login } })
+          const r = await api('/channel/invite', { method: 'POST', body: email ? { repo, number: th.number, email } : { repo, number: th.number, login } })
           track('channel.invite')
           if (r && r.thread) setDetail((prev) => (prev && prev.number === th.number ? { ...prev, thread: { ...prev.thread, assignees: r.thread.assignees || [] } } : prev))
-          setInviteNote(r && r.repoInvite && r.repoInvite.pending
-            ? '已邀请 @' + login + '：TA 需要在 GitHub 上接受仓库邀请，然后装上 Relay 就能进这个频道'
-            : '已把 @' + login + ' 加进频道')
+          if (email) {
+            setInviteNote(r && r.orgInvite && r.orgInvite.pending
+              ? '已把 ' + email + ' 邀请进 ' + (r.org || '组织') + '：TA 接受邮件后就能看到仓库，再用用户名把 TA 加进频道'
+              : email + ' 已经是组织成员，用用户名把 TA 加进频道')
+          } else {
+            setInviteNote(r && r.repoInvite && r.repoInvite.pending
+              ? '已邀请 @' + login + '：TA 需要在 GitHub 上接受仓库邀请，然后装上 Relay 就能进这个频道'
+              : '已把 @' + login + ' 加进频道')
+          }
         } catch (e) {
           setInviteNote('邀请失败：' + String((e && e.message) || e))
         } finally { setInviting(false) }
@@ -5463,6 +5486,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                           onEdit: () => { track('channel.edit'); setEditingChannel(true) },
                           onInvite: (login) => inviteToChannel(th, login),
                           inviteNote, inviting,
+                          org: repoInfo && repoInfo.org ? repoInfo.org : null,
+                          onInviteEmail: (email) => inviteToChannel(th, null, email),
                           collaborators: members.map((m) => m.login).filter(Boolean),
                           pinned: pinned.includes(channelKey(th.number)),
                           onTogglePin: () => togglePin(channelKey(th.number)),
