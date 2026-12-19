@@ -2460,6 +2460,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
   .rl-sidebar-brand { padding: 3px 10px 7px; }
   .rl-project-children { margin-left: 0; padding-left: 2px; }
 }
+
+/* Team channel rows: secondary ink by default so the group does not shout. */
+.rl-team .rl-item { color: var(--rl-muted); }
+.rl-team .rl-item:hover { color: var(--rl-ink); }
+.rl-team .rl-item.is-active { color: var(--rl-accent); }
+.rl-team .rl-item-title { font-size: 12.5px; font-weight: 500; }
+.rl-team .rl-item:hover .rl-item-title { font-weight: 600; }
+.rl-team .rl-item.is-active .rl-item-title { color: var(--rl-accent); font-weight: 600; }
 `
 
     const S = {
