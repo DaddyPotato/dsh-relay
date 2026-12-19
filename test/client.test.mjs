@@ -26,7 +26,7 @@ await t('loader registration uses the package name as id', () => {
 const makeReact = () => {
   let idx = 0
   const initials = [
-    { phase: 'loading' }, '', '', [], false, '', null, null, false, '', '', false, '', // 14 useState in ChatPanel
+    { phase: 'loading' }, '', '', [], false, '', null, null, false, '', '', false, '', false, // 15 useState in ChatPanel
   ]
   return {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),

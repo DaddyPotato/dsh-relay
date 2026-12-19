@@ -162,6 +162,51 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Create a brand-new issue in the current repo (title required, body optional). */
+    function NewIssueForm({ repo, onDone, onCancel }) {
+      const [title, setTitle] = useState('')
+      const [body, setBody] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [err, setErr] = useState('')
+
+      const submit = async () => {
+        if (busy) return
+        if (!title.trim()) { setErr('标题不能为空'); return }
+        setBusy(true); setErr('')
+        try {
+          const r = await api('/issue', { method: 'POST', body: { repo, title, body } })
+          if (onDone) onDone(r.issue)
+        } catch (e) {
+          setErr(String((e && e.message) || e))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h('div', { style: S.right },
+        h('div', { style: S.threadHead },
+          h('div', { style: { fontWeight: 600, fontSize: 14 } }, '新建 Issue · ' + repo),
+        ),
+        h('div', { style: { padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' } },
+          h('input', {
+            style: { ...S.input, width: '100%', boxSizing: 'border-box' },
+            placeholder: '标题', value: title,
+            onChange: (e) => setTitle(e.target.value),
+          }),
+          h('textarea', {
+            style: { ...S.textarea, minHeight: 160 },
+            placeholder: '正文（可选，支持 Markdown）', value: body,
+            onChange: (e) => setBody(e.target.value),
+          }),
+          err ? h('div', { style: { color: C.error, fontSize: 12 } }, '创建失败：' + err) : null,
+          h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+            h('button', { type: 'button', style: S.btn, onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+            h('button', { type: 'button', style: { ...S.btnPrimary, opacity: (busy || !title.trim()) ? 0.4 : 1 }, disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建 Issue'),
+          ),
+        ),
+      )
+    }
+
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
       const [repo, setRepo] = useState('')
@@ -180,6 +225,7 @@ window.__ModuleLoader__.load({
       const [sending, setSending] = useState(false)
       const [sendError, setSendError] = useState('')
       const [wakeNote, setWakeNote] = useState('')
+      const [newOpen, setNewOpen] = useState(false)
 
       // Initial handshake: who am I, which repos.
       useEffect(() => {
@@ -285,6 +331,16 @@ window.__ModuleLoader__.load({
         setRepo(r); setSelected(null); setDetail(null); setRepoDraft('')
       }
 
+      const onIssueCreated = useCallback((issue) => {
+        setNewOpen(false)
+        if (!issue) return
+        setSelected(issue.number)
+        setDraft(''); setSendError(''); setWakeNote(''); setDetail(null)
+        api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
+          .then((d) => setThreads(d.threads || []))
+          .catch(() => {})
+      }, [repo])
+
       if (status.phase === 'loading') return h('div', { style: S.root }, h('div', { style: S.empty }, '正在连接 GitHub…'))
 
       const connected = status.connected
@@ -312,13 +368,17 @@ window.__ModuleLoader__.load({
                   ),
               repo ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
                 h('span', { style: S.subtle }, 'Issue / PR 线程'),
+                h('span', { style: S.spacer }),
+                h('button', { type: 'button', style: S.btn, onClick: () => setNewOpen((v) => !v) }, '＋ 新建 Issue'),
               ) : null,
             ),
             h(ThreadList, { threads, selected, onSelect: selectThread, loading: threadsLoading, error: threadsError }),
           ),
           h('div', { style: S.right },
             sendError ? h('div', { style: S.notice }, '发送失败：' + sendError) : null,
-            h(ThreadView, { detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote }),
+            newOpen
+              ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
+              : h(ThreadView, { detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote }),
           ),
         ),
       )

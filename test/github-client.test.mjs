@@ -125,6 +125,21 @@ await t('getThread, listComments and postComment hit the right endpoints', async
   assert.deepEqual(JSON.parse(calls[2].init.body), { body: 'a reply' })
 })
 
+await t('createIssue POSTs title and body to the issues endpoint', async () => {
+  const { client, calls } = makeClient((_url, init) => new Response(JSON.stringify({
+    number: 13, title: 'New issue', state: 'open', user: { login: 'me' }, comments: 0,
+    created_at: 't', updated_at: 't', html_url: 'https://github.com/acme/pair-mesh/issues/13',
+    body: 'hello body',
+  }), { status: 201 }))
+  const th = await client.createIssue('acme/pair-mesh', 'New issue', 'hello body')
+  assert.equal(th.number, 13)
+  assert.equal(th.title, 'New issue')
+  assert.equal(th.body, 'hello body')
+  assert.equal(calls[0].init.method, 'POST')
+  assert.equal(calls[0].url, 'https://api.example/repos/acme/pair-mesh/issues')
+  assert.deepEqual(JSON.parse(calls[0].init.body), { title: 'New issue', body: 'hello body' })
+})
+
 await t('non-OK responses throw GitHubError with status and message', async () => {
   const { client } = makeClient(() => json({ message: 'Not Found' }, { status: 404 }))
   await assert.rejects(() => client.getThread('acme/pair-mesh', 999), (e) => {

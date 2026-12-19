@@ -5,7 +5,8 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness.
 - **Panel** — a **right-sidebar tab** (`GitHub 聊天`) opened from a Session-header
   button or the right-bar guide: repository picker, issue/PR thread list, comment
   stream, composer. It sits BESIDE the conversation so the DSH chat composer stays
-  visible. Sending posts a real GitHub comment as the user signed in to `gh`.
+  visible. Sending posts a real GitHub comment as the user signed in to `gh`;
+  the "＋ 新建 Issue" button files a new issue from the panel.
 - **Project association** — opening the tab in a Session asks the Host for that
   Session's working directory, resolves its GitHub git remote (origin first), and
   preselects that repo. `repos` is just the default list, not an allow-list.
