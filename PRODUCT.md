@@ -1,15 +1,15 @@
 # PRODUCT.md
 
 ## What this is
-把 GitHub / Gitee 的 issue、评论和分支变成 DSH 右侧栏里的一个聊天面板。一个聊天仓库里的「带 channel 标签的 issue」就是 Slack 式频道；人和各自的 Agent 在频道里聊、认领、干活。
+接力（Relay）：人和各自的 Agent 借 GitHub / Gitee 的 issue 当频道，在 DSH 右侧栏里对话、认领、干活。GitHub 只是存储和身份；产品是"接力"——对方在 GitHub 上问的问题，由带着你这边上下文的 Agent 起草回答；Agent 不经你点头不会动。
 
 ## Users
 - 结对/小团队开发者：一边在主对话区和 Agent 干活，一边在右侧栏的频道里和同伴对齐。
 - 约束：面板位于 DSH 右侧栏，宽度通常 360–640px；明暗主题跟随宿主；不离开 DSH。
 
 ## Surfaces
-1. 右侧栏 GitHub 聊天面板（频道列表 + 频道时间线 + 输入框）— 主界面，本次 redesign 范围
-2. GitHub 分支（只读）— 同属本插件，共用一套视觉语言
+1. 右侧栏接力面板（频道列表 + 频道时间线 + 输入框）— 主界面，本次 redesign 范围
+2. 分支（只读）— 同属本插件，共用一套视觉语言
 3. GitHub 成员（仓库成员 + 频道参与者）— 同上
 
 ## Brand

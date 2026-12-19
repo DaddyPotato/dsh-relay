@@ -3,8 +3,8 @@
 //   - Config defaults and module metadata
 //   - startup: token -> viewer -> watcher -> mention parked in inbox
 //   - the three agent tools against the mock API (including posting a comment)
-//   - agent/created + /gh-inbox + /gh-accept delivering into a Session
-//   - the /api/github-chat JSON routes the panel uses
+//   - agent/created + /relay-inbox + /relay-accept delivering into a Session
+//   - the /api/relay JSON routes the panel uses
 //   - dedupe on a second poll
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -213,7 +213,7 @@ const waitFor = async (fn, ms = 2000) => {
 console.log('plugin entry')
 
 await t('module metadata + Config defaults', () => {
-  assert.equal(name, 'github-chat')
+  assert.equal(name, 'relay')
   assert.deepEqual([...inject].sort(), ['agents', 'tools'])
   const c = Config({})
   assert.deepEqual(c.repos, [])
@@ -232,14 +232,14 @@ await t('module metadata + Config defaults', () => {
 
 const mock = await startMockGitHub()
 const world = makeCtx()
-const memoryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ghc-plugin-memory-'))
+const memoryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-plugin-memory-'))
 const memoryFile = path.join(memoryDir, 'memory.json')
 apply(world.ctx, {
   repos: ['acme/pair-mesh'], pollSeconds: 3600, watchSeconds: 0.05, inbound: 'inbox',
   apiBase: mock.url, token: 'test-token', httpApi: true,
   chatRepo: 'acme/chat', channelLabel: 'channel', memoryFile, memoryFilesDir: path.join(memoryDir, 'files'),
 })
-const gc = world.ctx.githubChat
+const gc = world.ctx.relay
 
 await t('startup connects as the viewer and parks the mention in the inbox', async () => {
   await gc.state.ready
@@ -255,7 +255,7 @@ await t('startup connects as the viewer and parks the mention in the inbox', asy
 })
 
 await t('registers exactly the three chat tools plus memory read/search/write', () => {
-  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['gh_chat_list', 'gh_chat_read', 'gh_chat_reply', 'gh_memory_read', 'gh_memory_search', 'gh_memory_write'])
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_list', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply'])
   for (const tool of world.tools) {
     assert.equal(typeof tool.execute, 'function', tool.name)
     assert.ok(tool.output?.schema, tool.name)
@@ -263,14 +263,14 @@ await t('registers exactly the three chat tools plus memory read/search/write', 
   }
 })
 
-await t('registers /gh-inbox, /gh-accept, /gh-dismiss', () => {
-  assert.deepEqual([...world.commands.keys()].sort(), ['gh-accept', 'gh-dismiss', 'gh-inbox'])
+await t('registers /relay-inbox, /relay-accept, /relay-dismiss', () => {
+  assert.deepEqual([...world.commands.keys()].sort(), ['relay-accept', 'relay-dismiss', 'relay-inbox'])
 })
 
 const tool = (n) => world.tools.find((x) => x.name === n)
 
-await t('gh_chat_list returns issues and PRs from the configured repo', async () => {
-  const r = await tool('gh_chat_list').execute({}, { signal: new AbortController().signal })
+await t('relay_list returns issues and PRs from the configured repo', async () => {
+  const r = await tool('relay_list').execute({}, { signal: new AbortController().signal })
   assert.equal(r.repo, 'acme/pair-mesh')
   assert.equal(r.threads.length, 2)
   assert.equal(r.threads[0].title, '后端通讯协议')
@@ -278,8 +278,8 @@ await t('gh_chat_list returns issues and PRs from the configured repo', async ()
   assert.ok(r.threads.some((x) => x.isPull === true))
 })
 
-await t('gh_chat_read returns the thread body and comments', async () => {
-  const r = await tool('gh_chat_read').execute({ number: '12' }, {})
+await t('relay_read returns the thread body and comments', async () => {
+  const r = await tool('relay_read').execute({ number: '12' }, {})
   assert.equal(r.repo, 'acme/pair-mesh')
   assert.equal(r.number, '12')
   assert.equal(r.body, '先聊协议')
@@ -288,16 +288,16 @@ await t('gh_chat_read returns the thread body and comments', async () => {
   assert.equal(r.comments[0].body, '@tester /agent hello from the mock')
 })
 
-await t('gh_chat_reply posts a real comment through the mock API', async () => {
-  const r = await tool('gh_chat_reply').execute({ number: '12', body: '来自测试的回复' }, {})
+await t('relay_reply posts a real comment through the mock API', async () => {
+  const r = await tool('relay_reply').execute({ number: '12', body: '来自测试的回复' }, {})
   assert.equal(r.comment.body, '来自测试的回复')
   assert.equal(r.comment.agent, true)
   assert.equal(r.comment.author, 'tester')
   assert.deepEqual(mock.state.posts, [{ body: '<!-- dsh-agent -->\n来自测试的回复' }])
 })
 
-await t('gh_memory_write/read handle all four scopes and gh_chat_read includes memory', async () => {
-  const w = tool('gh_memory_write')
+await t('relay_memory_write/read handle all four scopes and relay_read includes memory', async () => {
+  const w = tool('relay_memory_write')
   const r1 = await w.execute({ scope: 'personal', slot: 'reply_style', content: '简洁中文' }, {})
   assert.equal(r1.ok, true); assert.equal(r1.updatedBy, 'agent'); assert.equal(r1.label, '回复风格')
   assert.equal(r1.key, 'personal:github:tester')
@@ -305,7 +305,7 @@ await t('gh_memory_write/read handle all four scopes and gh_chat_read includes m
   assert.equal(r2.label, '约定')
   await w.execute({ repo: 'acme/pair-mesh', number: '12', scope: 'channel', slot: 'purpose', content: '后端频道' }, {})
   await w.execute({ repo: 'acme/pair-mesh', number: '12', scope: 'thread', slot: 'status', content: '正在调查' }, {})
-  const rd = tool('gh_memory_read')
+  const rd = tool('relay_memory_read')
   const all = await rd.execute({ repo: 'acme/pair-mesh', number: '12' }, {})
   assert.ok(all.context.some((c) => c.scope === 'personal'))
   assert.ok(all.context.some((c) => c.scope === 'workspace'))
@@ -313,32 +313,32 @@ await t('gh_memory_write/read handle all four scopes and gh_chat_read includes m
   assert.ok(all.context.some((c) => c.scope === 'thread'))
   assert.match(all.digest, /\[记忆 · 任务上下文 · 当前状态\]/)
   assert.match(all.digest, /正在调查/)
-  const read = await tool('gh_chat_read').execute({ number: '12' }, {})
+  const read = await tool('relay_read').execute({ number: '12' }, {})
   assert.match(read.memory, /用中文回复/)
   assert.match(read.memory, /正在调查/)
   const mirror = fs.readFileSync(path.join(memoryDir, 'files', 'workspaces', 'github', 'acme', 'pair-mesh', 'MEMORY.md'), 'utf8')
   assert.match(mirror, /# 项目上下文/)
   assert.match(mirror, /## 约定/)
   assert.match(mirror, /用中文回复/)
-  const found = await tool('gh_memory_search').execute({ repo: 'acme/pair-mesh', query: '中文' }, {})
+  const found = await tool('relay_memory_search').execute({ repo: 'acme/pair-mesh', query: '中文' }, {})
   assert.ok(found.hits.length >= 1)
   assert.ok(found.hits.some((x) => x.scope === 'workspace' && x.slot === 'conventions'))
   assert.ok(found.hits.some((x) => x.scope === 'personal' && x.slot === 'reply_style'))
-  const none = await tool('gh_memory_search').execute({ repo: 'acme/pair-mesh', query: 'zzz-no-such-token' }, {})
+  const none = await tool('relay_memory_search').execute({ repo: 'acme/pair-mesh', query: 'zzz-no-such-token' }, {})
   assert.deepEqual(none.hits, [])
   await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'nope', content: 'x' }, {}), /unknown slot/)
   await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', content: 'x'.repeat(4001) }, {}), /too long/)
 })
 
-await t('gh_chat_reply rejects blank bodies and malformed repo slugs', async () => {
-  await assert.rejects(() => tool('gh_chat_reply').execute({ number: '12', body: '   ' }, {}), /non-whitespace/)
-  await assert.rejects(() => tool('gh_chat_list').execute({ repo: 'not-a-repo' }, {}), /invalid repository/)
+await t('relay_reply rejects blank bodies and malformed repo slugs', async () => {
+  await assert.rejects(() => tool('relay_reply').execute({ number: '12', body: '   ' }, {}), /non-whitespace/)
+  await assert.rejects(() => tool('relay_list').execute({ repo: 'not-a-repo' }, {}), /invalid repository/)
 })
 
-await t('registers the /api/github-chat route on webServer', () => {
+await t('registers the /api/relay route on webServer', () => {
   assert.equal(world.routes.length, 1)
   assert.equal(world.routes[0].kind, 'prefix')
-  assert.equal(world.routes[0].path, '/api/github-chat')
+  assert.equal(world.routes[0].path, '/api/relay')
   assert.equal(typeof world.routes[0].handler, 'function')
 })
 
@@ -346,7 +346,7 @@ await t('registers the /api/github-chat route on webServer', () => {
 // same-origin endpoints the client panel calls.
 const api = http.createServer((req, res) => world.routes[0].handler(req, res))
 await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve))
-const apiBase = `http://127.0.0.1:${api.address().port}/api/github-chat`
+const apiBase = `http://127.0.0.1:${api.address().port}/api/relay`
 const getJson = async (path, init) => {
   const r = await fetch(apiBase + path, init)
   return { status: r.status, body: await r.json() }
@@ -446,17 +446,17 @@ await t('POST /comment publishes through the same ChatService as the tool', asyn
   assert.ok(mock.state.posts.some((p) => p.body === 'panel 评论'))
 })
 
-await t('agent/created registers a Session; /gh-inbox and /gh-accept deliver to it', async () => {
+await t('agent/created registers a Session; /relay-inbox and /relay-accept deliver to it', async () => {
   const steered = []
   const agent = { id: 'sess-abcdef123456', session: { header: {} }, steer: (m) => steered.push(m) }
   for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
 
-  const list = world.commands.get('gh-inbox').handler({})
+  const list = world.commands.get('relay-inbox').handler({})
   assert.equal(list.kind, 'success')
   assert.match(list.text, /acme\/pair-mesh#12/)
   assert.match(list.text, /mention/)
 
-  const r = world.commands.get('gh-accept').handler({ agent, rawInput: ' 1 ' })
+  const r = world.commands.get('relay-accept').handler({ agent, rawInput: ' 1 ' })
   assert.equal(r.kind, 'success')
   assert.equal(gc.inbox.size, 0)
   assert.equal(steered.length, 1)
@@ -503,7 +503,7 @@ await t('wake messages carry the local memory digest plus the update-memory inst
   const text = steered.at(-1).content[1].text
   assert.match(text, /\[记忆 · 项目上下文 · 约定\]/)
   assert.match(text, /用中文回复/)
-  assert.match(text, /gh_memory_write/)
+  assert.match(text, /relay_memory_write/)
   assert.match(text, /status \/ open_questions \/ next_steps/)
 })
 

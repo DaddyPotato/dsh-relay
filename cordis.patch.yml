@@ -1,6 +1,6 @@
 - insert:
-    - id: github-chat
-      name: '@local/dsh-github-chat'
+    - id: relay
+      name: '@local/dsh-relay'
       config:
         repos:
           - octocat/hello-world
@@ -8,7 +8,7 @@
         channelLabel: channel
     # DSH's native session-search tools (same rows as the official
     # @deepseek-ai/dsh-experimental-session-search bundle) are merged into this
-    # bundle so one install gives github-chat its Agent-facing history search.
+    # bundle so one install gives relay its Agent-facing history search.
     - id: optional-session-search
       name: cordis:group
       group: true

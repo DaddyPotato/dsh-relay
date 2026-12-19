@@ -162,15 +162,15 @@ await t('apply injects the scoped stylesheet when a document is available', () =
     mod.apply(c.ctx)
     assert.equal(appended.length, 1)
     assert.ok(appended[0].textContent.includes('@container ghc'))
-    assert.ok(appended[0].textContent.includes('.ghc-sidebar-scroll'))
-    assert.ok(appended[0].textContent.includes('.ghc-workspace-select'))
-    assert.ok(appended[0].textContent.includes('.ghc-body.has-selection .ghc-sidebar'))
-    assert.ok(appended[0].textContent.includes('.ghc-back'))
+    assert.ok(appended[0].textContent.includes('.rl-sidebar-scroll'))
+    assert.ok(appended[0].textContent.includes('.rl-workspace-select'))
+    assert.ok(appended[0].textContent.includes('.rl-body.has-selection .rl-sidebar'))
+    assert.ok(appended[0].textContent.includes('.rl-back'))
     assert.ok(appended[0].textContent.includes('prefers-reduced-motion'))
     assert.ok(appended[0].textContent.includes('focus-visible'))
-    // regression: the form-control reset must not out-rank .ghc-btn-primary's color
+    // regression: the form-control reset must not out-rank .rl-btn-primary's color
     assert.ok(appended[0].textContent.includes(':where(button, input, select, textarea)'))
-    assert.equal(appended[0].textContent.includes('.ghc-root button, .ghc-root input'), false)
+    assert.equal(appended[0].textContent.includes('.rl-root button, .rl-root input'), false)
   } finally {
     if (prev === undefined) delete globalThis.document
     else globalThis.document = prev
@@ -243,22 +243,22 @@ await t('renderMarkdown: with a mention renderer, @names become whatever it retu
   assert.deepEqual(made, ['alice', 'bob.x'])
   const json = JSON.stringify(tree)
   assert.ok(json.includes('"type":"AuthorButton"'))
-  assert.ok(!json.includes('"className":"ghc-mention"'), 'the plain mention span is gone when a renderer is given')
+  assert.ok(!json.includes('"className":"rl-mention"'), 'the plain mention span is gone when a renderer is given')
 })
 await t('renderMarkdown: without a mention renderer, @names stay the plain span (other callers unchanged)', () => {
   const tree = mod.renderMarkdown('hi @alice', 'k')
-  assert.ok(JSON.stringify(tree).includes('ghc-mention'))
+  assert.ok(JSON.stringify(tree).includes('rl-mention'))
 })
 
 await t('renderMarkdown renders headings, bold, code, lists, fences, quotes and mentions', () => {
   const tree = mod.renderMarkdown('## 标题\n\n**bold** and `code` @bob\n\n- one\n- two\n\n```js\nlet x = 1\n```\n\n> quote')
   const json = JSON.stringify(tree)
   assert.ok(json.includes('strong'))
-  assert.ok(json.includes('ghc-codeblock'))
+  assert.ok(json.includes('rl-codeblock'))
   assert.ok(json.includes('blockquote'))
   assert.ok(json.includes('ul'))
-  assert.ok(json.includes('ghc-mention'))
-  assert.ok(json.includes('ghc-md-heading'))
+  assert.ok(json.includes('rl-mention'))
+  assert.ok(json.includes('rl-md-heading'))
   assert.ok(json.includes('标题'))
 })
 
@@ -688,6 +688,60 @@ await t('effects dispose cleanly', () => {
   mod.apply(c.ctx)
   assert.equal(c.effects.length, 14)
   for (const d of c.effects) if (typeof d === 'function') d()
+})
+
+await t('migrateStoragePrefix: moves the former dsh-github-chat/ keys to dsh-relay/ once, then drops the old ones', () => {
+  const store = {
+    'dsh-github-chat/pinned': '["a#1"]',
+    'dsh-github-chat/archived': '["b#2"]',
+    'dsh-github-chat/read': '{"a#1":1}',
+    'dsh-github-chat:last:o/r': '{"mode":"channels","number":3}',
+    'unrelated/key': 'keep',
+  }
+  const prev = globalThis.localStorage
+  globalThis.localStorage = {
+    get length() { return Object.keys(store).length },
+    key: (i) => Object.keys(store)[i] ?? null,
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v) },
+    removeItem: (k) => { delete store[k] },
+  }
+  try {
+    mod.migrateStoragePrefix()
+    assert.deepEqual(store, {
+      'dsh-relay/pinned': '["a#1"]',
+      'dsh-relay/archived': '["b#2"]',
+      'dsh-relay/read': '{"a#1":1}',
+      'dsh-relay:last:o/r': '{"mode":"channels","number":3}',
+      'unrelated/key': 'keep',
+    })
+    // Idempotent: a second run finds nothing to move and changes nothing.
+    mod.migrateStoragePrefix()
+    assert.equal(store['dsh-relay/pinned'], '["a#1"]')
+    assert.equal(Object.keys(store).some((k) => k.startsWith('dsh-github-chat/')), false)
+  } finally {
+    if (prev === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prev
+  }
+})
+await t('migrateStoragePrefix: a value already under the new key wins over the stale old one', () => {
+  const store = { 'dsh-github-chat/pinned': '["old#1"]', 'dsh-relay/pinned': '["new#1"]' }
+  const prev = globalThis.localStorage
+  globalThis.localStorage = {
+    get length() { return Object.keys(store).length },
+    key: (i) => Object.keys(store)[i] ?? null,
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v) },
+    removeItem: (k) => { delete store[k] },
+  }
+  try {
+    mod.migrateStoragePrefix()
+    assert.equal(store['dsh-relay/pinned'], '["new#1"]')
+    assert.equal('dsh-github-chat/pinned' in store, false, 'old key still dropped')
+  } finally {
+    if (prev === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prev
+  }
 })
 
 console.log(`client module: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

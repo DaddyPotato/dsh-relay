@@ -1,8 +1,9 @@
-# dsh-github-chat
+# dsh-relay
 
-GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with Slack-like channels in a dedicated chat repo.
+People and their Agents pair up through Slack-like channels that live as GitHub / Gitee issues, right beside the DSH conversation.
+GitHub is only the storage and the identity; the product is the relay — a question asked on GitHub gets an answer that carries your Session's context, and an Agent never wakes without your say-so.
 
-- **Panel** — a **right-sidebar tab** (`GitHub 聊天`) opened from a Session-header
+- **Panel** — a **right-sidebar tab** (`接力`) opened from a Session-header
   button or the right-bar guide: repository picker, issue/PR thread list, comment
   stream, composer. It sits BESIDE the conversation so the DSH chat composer stays
   visible. Sending posts a real GitHub comment as the user signed in to `gh`;
@@ -16,7 +17,7 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   (issue author + comment authors; a “who spoke here” list, not a membership table).
 - **Search / unread / mute / pin** — channel search via GitHub Search API; unread dots,
   local mute and local pin are stored in this browser's localStorage (not synced).
-- **Branches tab** — a read-only `GitHub 分支` tab: branches newest-commit first
+- **Branches tab** — a read-only `分支` tab: branches newest-commit first
   with last commit message/author/time, default flag, short SHA, and the open PR
   for that head branch (GraphQL). No checkout, no ahead/behind yet.
 - **Project association** — opening the tab in a Session asks the Host for that
@@ -42,16 +43,16 @@ GitHub issues and pull requests as a chat panel inside DeepSeek Harness — with
   alike, and to the Agent tools, which share the same service.
 - **Wakeups** — the Host polls GitHub notifications; mentions, review requests
   and assignments are parked in an inbox (default) and a human admits one into
-  a Session with `/gh-accept <n>` (or the thread's ⋯ menu → "让 Agent 直接处理这条").
+  a Session with `/relay-accept <n>` (or the thread's ⋯ menu → "让 Agent 直接处理这条").
 - **Draft a reply with your context** — the thread page's primary button writes a
   bounded task ("read this thread, draft a reply from what we discussed here, no
   file edits, I send it") into the **current Session's** composer via the host's
   `inputActions`. Nothing is woken; you press Enter. The other side's question
   on GitHub is isolated — your Agent, carrying this conversation, is not.
-- **Agent tools** — `gh_chat_list`, `gh_chat_read`, `gh_chat_reply`.
+- **Agent tools** — `relay_list`, `relay_read`, `relay_reply`.
 - **File-based memory** — every slot write also mirrors readable Markdown under
-  `~/.dsh/github-chat/memory/`; `gh_memory_search` does local keyword search without embeddings.
-  The Agent itself curates memory via `gh_memory_write` (no extra model/embedding provider needed).
+  `~/.dsh/relay/memory/`; `relay_memory_search` does local keyword search without embeddings.
+  The Agent itself curates memory via `relay_memory_write` (no extra model/embedding provider needed).
 - **Agent memory & review** — a local long-term memory (**我的工作方式 / 项目上下文**)
   plus inline task context in each thread, injected into wakes and editable in the
   记忆 panel / thread header; agent replies carry an AGENT badge and are listed in

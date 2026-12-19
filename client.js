@@ -126,6 +126,37 @@ window.__ModuleLoader__.load({
       return [...new Set(list.filter((k) => typeof k === 'string' && k))]
     }
 
+    /**
+     * One-time move of this browser's local state from the plugin's former
+     * storage prefix to `dsh-relay/`. Runs once per load; after it the old keys
+     * are gone, so nothing else ever has to look at two places. Never throws.
+     */
+    function migrateStoragePrefix() {
+      if (typeof localStorage === 'undefined') return
+      // Match on the bare plugin prefix, not the slash: keys come in two
+      // shapes — `dsh-github-chat/pinned` and `dsh-github-chat:last:<repo>` —
+      // and both must keep their own separator.
+      const OLD = 'dsh-github-chat'
+      const NEW = 'dsh-relay'
+      try {
+        const movers = []
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i)
+          if (k && (k === OLD || k.startsWith(OLD + '/') || k.startsWith(OLD + ':'))) movers.push(k)
+        }
+        for (const oldKey of movers) {
+          const newKey = NEW + oldKey.slice(OLD.length)
+          // A value already under the new key wins: the user has used the
+          // renamed plugin, so do not roll them back to stale data.
+          if (localStorage.getItem(newKey) === null) {
+            const v = localStorage.getItem(oldKey)
+            if (v !== null) localStorage.setItem(newKey, v)
+          }
+          localStorage.removeItem(oldKey)
+        }
+      } catch { /* private mode / quota: the stores below fall back to empty */ }
+    }
+
     /** Read/write the pinned list in localStorage; silently a no-op without a window. */
     function pinnedStore() {
       const KEY = 'dsh-relay/pinned'
@@ -285,11 +316,11 @@ window.__ModuleLoader__.load({
       while ((m = re.exec(s)) !== null) {
         if (m.index > last) out.push(s.slice(last, m.index))
         const tok = m[0]
-        if (m[1]) out.push(h('code', { key: keyPrefix + '-c' + i, className: 'ghc-inline-code' }, tok.slice(1, -1)))
+        if (m[1]) out.push(h('code', { key: keyPrefix + '-c' + i, className: 'rl-inline-code' }, tok.slice(1, -1)))
         else if (m[2]) {
           const href = SAFE_URL.test(m[4]) ? m[4] : null
           out.push(href
-            ? h('a', { key: keyPrefix + '-l' + i, className: 'ghc-md-link', href, target: '_blank', rel: 'noreferrer' }, m[3])
+            ? h('a', { key: keyPrefix + '-l' + i, className: 'rl-md-link', href, target: '_blank', rel: 'noreferrer' }, m[3])
             : m[3])
         } else if (m[5] || m[6]) out.push(h('strong', { key: keyPrefix + '-b' + i }, tok.slice(2, -2)))
         else if (m[7]) out.push(h('del', { key: keyPrefix + '-s' + i }, tok.slice(2, -2)))
@@ -297,11 +328,11 @@ window.__ModuleLoader__.load({
         else if (m[10]) {
           const login = tok.slice(1)
           out.push(mention
-            ? h('span', { key: keyPrefix + '-m' + i, className: 'ghc-mention-wrap' }, mention(login, keyPrefix + '-m' + i))
-            : h('span', { key: keyPrefix + '-m' + i, className: 'ghc-mention' }, tok))
+            ? h('span', { key: keyPrefix + '-m' + i, className: 'rl-mention-wrap' }, mention(login, keyPrefix + '-m' + i))
+            : h('span', { key: keyPrefix + '-m' + i, className: 'rl-mention' }, tok))
         }
         else if (m[11]) {
-          out.push(h('a', { key: keyPrefix + '-u' + i, className: 'ghc-md-link', href: tok, target: '_blank', rel: 'noreferrer' }, tok))
+          out.push(h('a', { key: keyPrefix + '-u' + i, className: 'rl-md-link', href: tok, target: '_blank', rel: 'noreferrer' }, tok))
         }
         last = m.index + tok.length
         i++
@@ -324,33 +355,33 @@ window.__ModuleLoader__.load({
           i++
           while (i < lines.length && !/^\s*```/.test(lines[i])) { code.push(lines[i]); i++ }
           if (i < lines.length) i++
-          out.push(h('pre', { key: prefix + 'code' + bk++, className: 'ghc-codeblock' }, h('code', null, code.join('\n'))))
+          out.push(h('pre', { key: prefix + 'code' + bk++, className: 'rl-codeblock' }, h('code', null, code.join('\n'))))
           continue
         }
         if (/^\s*>\s?/.test(line)) {
           const quote = []
           while (i < lines.length && /^\s*>\s?/.test(lines[i])) { quote.push(lines[i].replace(/^\s*>\s?/, '')); i++ }
-          out.push(h('blockquote', { key: prefix + 'quote' + bk++, className: 'ghc-md-quote' },
+          out.push(h('blockquote', { key: prefix + 'quote' + bk++, className: 'rl-md-quote' },
             quote.map((l, idx) => h('div', { key: idx }, renderInline(l, prefix + 'q' + bk + '-' + idx, mention)))))
           continue
         }
         if (/^\s*[-*+]\s+/.test(line)) {
           const items = []
           while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*[-*+]\s+/, '')); i++ }
-          out.push(h('ul', { key: prefix + 'ul' + bk++, className: 'ghc-md-list' },
+          out.push(h('ul', { key: prefix + 'ul' + bk++, className: 'rl-md-list' },
             items.map((it, idx) => h('li', { key: idx }, renderInline(it, prefix + 'u' + bk + '-' + idx, mention)))))
           continue
         }
         if (/^\s*\d+\.\s+/.test(line)) {
           const items = []
           while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*\d+\.\s+/, '')); i++ }
-          out.push(h('ol', { key: prefix + 'ol' + bk++, className: 'ghc-md-list' },
+          out.push(h('ol', { key: prefix + 'ol' + bk++, className: 'rl-md-list' },
             items.map((it, idx) => h('li', { key: idx }, renderInline(it, prefix + 'o' + bk + '-' + idx, mention)))))
           continue
         }
         if (/^\s*#{1,4}\s+/.test(line)) {
           const txt = line.replace(/^\s*#{1,4}\s+/, '')
-          out.push(h('div', { key: prefix + 'h' + bk++, className: 'ghc-md-heading' }, renderInline(txt, prefix + 'h' + bk, mention)))
+          out.push(h('div', { key: prefix + 'h' + bk++, className: 'rl-md-heading' }, renderInline(txt, prefix + 'h' + bk, mention)))
           i++
           continue
         }
@@ -364,7 +395,7 @@ window.__ModuleLoader__.load({
           if (idx > 0) children.push(h('br', { key: 'br' + idx }))
           children.push(...renderInline(l, prefix + 'p' + bk + '-' + idx, mention))
         })
-        out.push(h('p', { key: prefix + 'p' + bk++, className: 'ghc-md-p' }, children))
+        out.push(h('p', { key: prefix + 'p' + bk++, className: 'rl-md-p' }, children))
       }
       return out.length ? out : ['']
     }
@@ -669,617 +700,617 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-.ghc-root {
-  --ghc-paper: var(--dsw-alias-bg-base);
-  --ghc-panel: var(--dsw-alias-bg-layer-1);
-  --ghc-wash: var(--dsw-alias-bg-layer-2);
-  --ghc-ink: var(--dsw-alias-label-primary);
-  --ghc-muted: var(--dsw-alias-label-secondary);
-  --ghc-rule: var(--dsw-alias-border-l1);
-  --ghc-rule-strong: var(--dsw-alias-border-l2);
-  --ghc-accent: var(--dsw-alias-brand-primary);
-  --ghc-on-accent: var(--dsw-alias-label-primary-foreground, #fff);
-  --ghc-danger: var(--dsw-alias-state-error-primary);
-  --ghc-fill: var(--dsw-alias-button-primary-fill);
-  --ghc-fill-hover: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill));
-  --ghc-hover: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
-  --ghc-active: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
-  --ghc-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+.rl-root {
+  --rl-paper: var(--dsw-alias-bg-base);
+  --rl-panel: var(--dsw-alias-bg-layer-1);
+  --rl-wash: var(--dsw-alias-bg-layer-2);
+  --rl-ink: var(--dsw-alias-label-primary);
+  --rl-muted: var(--dsw-alias-label-secondary);
+  --rl-rule: var(--dsw-alias-border-l1);
+  --rl-rule-strong: var(--dsw-alias-border-l2);
+  --rl-accent: var(--dsw-alias-brand-primary);
+  --rl-on-accent: var(--dsw-alias-label-primary-foreground, #fff);
+  --rl-danger: var(--dsw-alias-state-error-primary);
+  --rl-fill: var(--dsw-alias-button-primary-fill);
+  --rl-fill-hover: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill));
+  --rl-hover: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
+  --rl-active: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
+  --rl-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   /* Soft Wave aliases */
-  --ghc-bg: var(--ghc-paper);
-  --ghc-surface: var(--ghc-panel);
-  --ghc-surface-2: var(--ghc-wash);
+  --rl-bg: var(--rl-paper);
+  --rl-surface: var(--rl-panel);
+  --rl-surface-2: var(--rl-wash);
   container-type: inline-size; container-name: ghc;
   display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; box-sizing: border-box;
-  background: var(--ghc-paper); color: var(--ghc-ink);
+  background: var(--rl-paper); color: var(--rl-ink);
   font-size: 13px; line-height: 1.45; text-align: left;
   -webkit-font-smoothing: antialiased;
 }
-.ghc-root *, .ghc-root *::before, .ghc-root *::after { box-sizing: border-box; }
-.ghc-root :where(button, input, select, textarea) { font: inherit; color: inherit; }
-.ghc-root ::selection { background: var(--ghc-accent); color: var(--ghc-on-accent); }
-.ghc-grow { flex: 1; min-width: 0; }
-.ghc-meta { color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 10.5px; line-height: 1.5; font-variant-numeric: tabular-nums; }
-.ghc-scroll, .ghc-list, .ghc-members, .ghc-branch-list { scrollbar-width: thin; scrollbar-color: var(--ghc-rule-strong) transparent; }
+.rl-root *, .rl-root *::before, .rl-root *::after { box-sizing: border-box; }
+.rl-root :where(button, input, select, textarea) { font: inherit; color: inherit; }
+.rl-root ::selection { background: var(--rl-accent); color: var(--rl-on-accent); }
+.rl-grow { flex: 1; min-width: 0; }
+.rl-meta { color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10.5px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.rl-scroll, .rl-list, .rl-members, .rl-branch-list { scrollbar-width: thin; scrollbar-color: var(--rl-rule-strong) transparent; }
 
 /* ---- masthead ---- */
-.ghc-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; padding: 12px 16px 10px; border-bottom: 1px solid var(--ghc-rule-strong); flex-shrink: 0; background: var(--ghc-paper); }
-.ghc-header > svg { color: var(--ghc-accent); flex: 0 0 auto; }
-.ghc-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; white-space: nowrap; }
+.rl-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; padding: 12px 16px 10px; border-bottom: 1px solid var(--rl-rule-strong); flex-shrink: 0; background: var(--rl-paper); }
+.rl-header > svg { color: var(--rl-accent); flex: 0 0 auto; }
+.rl-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; white-space: nowrap; }
 /* Signed-in identity: quiet status text, deliberately not a control (no hover). */
-.ghc-identity { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ghc-muted); font-size: 11.5px; font-weight: 500; letter-spacing: 0; }
-.ghc-viewer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; font-size: 10px; }
-.ghc-seg { display: inline-flex; align-items: stretch; gap: 0; padding: 0; background: transparent; }
-.ghc-seg-btn { appearance: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--ghc-muted); font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 0; cursor: pointer; transition: color 120ms ease-out, border-color 120ms ease-out; white-space: nowrap; }
-.ghc-seg-btn:hover { color: var(--ghc-ink); }
-.ghc-seg-btn.is-active { color: var(--ghc-ink); border-bottom-color: var(--ghc-accent); }
-.ghc-seg-btn:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
+.rl-identity { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-muted); font-size: 11.5px; font-weight: 500; letter-spacing: 0; }
+.rl-viewer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; font-size: 10px; }
+.rl-seg { display: inline-flex; align-items: stretch; gap: 0; padding: 0; background: transparent; }
+.rl-seg-btn { appearance: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--rl-muted); font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 0; cursor: pointer; transition: color 120ms ease-out, border-color 120ms ease-out; white-space: nowrap; }
+.rl-seg-btn:hover { color: var(--rl-ink); }
+.rl-seg-btn.is-active { color: var(--rl-ink); border-bottom-color: var(--rl-accent); }
+.rl-seg-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 
 /* ---- controls ---- */
-.ghc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--ghc-rule-strong); background: var(--ghc-panel); color: var(--ghc-ink); font-size: 12px; font-weight: 600; line-height: 1.4; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out; }
-.ghc-btn:hover:not(:disabled) { background: var(--ghc-hover); }
-.ghc-btn:active:not(:disabled) { background: var(--ghc-active); }
-.ghc-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.ghc-btn:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
-.ghc-btn-primary { background: var(--ghc-fill); border-color: var(--ghc-fill); color: var(--ghc-on-accent); font-weight: 700; min-height: 32px; padding: 6px 18px; }
-.ghc-btn-primary:hover:not(:disabled) { background: var(--ghc-fill-hover); border-color: var(--ghc-fill-hover); }
-.ghc-btn-ghost { background: transparent; border-color: transparent; color: var(--ghc-muted); }
-.ghc-btn-ghost:hover:not(:disabled) { color: var(--ghc-ink); background: var(--ghc-hover); }
-.ghc-link { color: var(--ghc-accent); text-decoration: none; font-size: 12px; }
-.ghc-link:hover { text-decoration: underline; }
-.ghc-link:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; border-radius: 2px; }
+.rl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--rl-rule-strong); background: var(--rl-panel); color: var(--rl-ink); font-size: 12px; font-weight: 600; line-height: 1.4; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out; }
+.rl-btn:hover:not(:disabled) { background: var(--rl-hover); }
+.rl-btn:active:not(:disabled) { background: var(--rl-active); }
+.rl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.rl-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-btn-primary { background: var(--rl-fill); border-color: var(--rl-fill); color: var(--rl-on-accent); font-weight: 700; min-height: 32px; padding: 6px 18px; }
+.rl-btn-primary:hover:not(:disabled) { background: var(--rl-fill-hover); border-color: var(--rl-fill-hover); }
+.rl-btn-ghost { background: transparent; border-color: transparent; color: var(--rl-muted); }
+.rl-btn-ghost:hover:not(:disabled) { color: var(--rl-ink); background: var(--rl-hover); }
+.rl-link { color: var(--rl-accent); text-decoration: none; font-size: 12px; }
+.rl-link:hover { text-decoration: underline; }
+.rl-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; border-radius: 2px; }
 
 /* ---- two-pane index ---- */
-.ghc-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
-.ghc-sidebar { width: 232px; flex: 0 0 232px; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--ghc-rule); background: var(--ghc-panel); }
-.ghc-sidebar-head { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--ghc-rule); flex-shrink: 0; }
-.ghc-col { display: flex; flex-direction: column; gap: 8px; }
-.ghc-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ghc-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; }
-.ghc-sidebar-head .ghc-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ghc-select, .ghc-input { width: 100%; min-width: 0; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--ghc-rule-strong); background: var(--ghc-paper); color: var(--ghc-ink); font-size: 12px; line-height: 1.4; }
-.ghc-input::placeholder, .ghc-textarea::placeholder { color: var(--ghc-muted); opacity: 0.8; }
-.ghc-select:focus-visible, .ghc-input:focus-visible, .ghc-textarea:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.rl-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.rl-sidebar { width: 232px; flex: 0 0 232px; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--rl-rule); background: var(--rl-panel); }
+.rl-sidebar-head { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; }
+.rl-col { display: flex; flex-direction: column; gap: 8px; }
+.rl-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; }
+.rl-sidebar-head .rl-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-select, .rl-input { width: 100%; min-width: 0; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--rl-rule-strong); background: var(--rl-paper); color: var(--rl-ink); font-size: 12px; line-height: 1.4; }
+.rl-input::placeholder, .rl-textarea::placeholder { color: var(--rl-muted); opacity: 0.8; }
+.rl-select:focus-visible, .rl-input:focus-visible, .rl-textarea:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
 
 /* ---- repo status strip: anchor vs deviation ----
    Structure here; surface/radius in the Soft Wave layer below. Anchor = solid
    dot + ink name; deviation = hollow dot + muted name. */
-.ghc-repo-strip { display: flex; align-items: center; gap: 8px; min-width: 0; transition: background-color 120ms ease-out; }
-.ghc-repo-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--ghc-accent); box-shadow: none; }
-.ghc-repo-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.ghc-repo-name { font-family: var(--ghc-mono); font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--ghc-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 120ms ease-out; }
-a.ghc-repo-name { text-decoration: none; cursor: pointer; }
-a.ghc-repo-name:hover { color: var(--ghc-accent); text-decoration: underline; text-underline-offset: 2px; }
-a.ghc-repo-name:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; border-radius: 3px; }
-.ghc-repo-tag { flex: 0 0 auto; }
-.ghc-repo-src { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-repo-back { flex: 0 0 auto; min-height: 24px; padding: 2px 8px; font-size: 11px; color: var(--ghc-accent); }
-.ghc-repo-back:hover:not(:disabled) { color: var(--ghc-ink); }
+.rl-repo-strip { display: flex; align-items: center; gap: 8px; min-width: 0; transition: background-color 120ms ease-out; }
+.rl-repo-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-accent); box-shadow: none; }
+.rl-repo-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.rl-repo-name { font-family: var(--rl-mono); font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--rl-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 120ms ease-out; }
+a.rl-repo-name { text-decoration: none; cursor: pointer; }
+a.rl-repo-name:hover { color: var(--rl-accent); text-decoration: underline; text-underline-offset: 2px; }
+a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; border-radius: 3px; }
+.rl-repo-tag { flex: 0 0 auto; }
+.rl-repo-src { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-repo-back { flex: 0 0 auto; min-height: 24px; padding: 2px 8px; font-size: 11px; color: var(--rl-accent); }
+.rl-repo-back:hover:not(:disabled) { color: var(--rl-ink); }
 /* deviation: drop every cue one step — hollow dot, muted name, hairline instead of accent */
-.ghc-repo-strip.is-deviated .ghc-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ghc-muted); }
-.ghc-repo-strip.is-deviated .ghc-repo-name { color: var(--ghc-muted); font-weight: 500; }
+.rl-repo-strip.is-deviated .rl-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-muted); }
+.rl-repo-strip.is-deviated .rl-repo-name { color: var(--rl-muted); font-weight: 500; }
 /* the header variant (branches / members tabs) is a single quiet line */
-.ghc-repo-strip.ghc-repo-strip--inline { flex: 0 1 auto; min-width: 0; max-width: 50%; }
-.ghc-repo-strip--inline .ghc-repo-name { font-size: 11px; font-weight: 500; }
+.rl-repo-strip.rl-repo-strip--inline { flex: 0 1 auto; min-width: 0; max-width: 50%; }
+.rl-repo-strip--inline .rl-repo-name { font-size: 11px; font-weight: 500; }
 
 /* ---- workspace picker (the single switcher in the chat sidebar) ----
    Select carries the strip's look: solid dot = anchor, hollow = manual. */
-.ghc-workspace { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.ghc-workspace .ghc-row { gap: 8px; }
-.ghc-workspace .ghc-repo-dot { margin-left: 2px; }
-.ghc-workspace-select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 100%; padding: 6px 9px; font-family: var(--ghc-mono); font-size: 11.5px; font-weight: 600; }
-.ghc-workspace.is-deviated .ghc-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ghc-muted); }
-.ghc-workspace.is-deviated .ghc-workspace-select { color: var(--ghc-muted); font-weight: 500; }
-.ghc-workspace-note { padding-left: 16px; display: flex; align-items: center; gap: 4px; min-height: 16px; }
-.ghc-workspace-note .ghc-repo-back { padding: 0 4px; min-height: 0; font-size: inherit; }
-.ghc-workspace-manual .ghc-input { flex: 1 1 auto; min-width: 0; font-family: var(--ghc-mono); font-size: 11px; }
+.rl-workspace { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rl-workspace .rl-row { gap: 8px; }
+.rl-workspace .rl-repo-dot { margin-left: 2px; }
+.rl-workspace-select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 100%; padding: 6px 9px; font-family: var(--rl-mono); font-size: 11.5px; font-weight: 600; }
+.rl-workspace.is-deviated .rl-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-muted); }
+.rl-workspace.is-deviated .rl-workspace-select { color: var(--rl-muted); font-weight: 500; }
+.rl-workspace-note { padding-left: 16px; display: flex; align-items: center; gap: 4px; min-height: 16px; }
+.rl-workspace-note .rl-repo-back { padding: 0 4px; min-height: 0; font-size: inherit; }
+.rl-workspace-manual .rl-input { flex: 1 1 auto; min-width: 0; font-family: var(--rl-mono); font-size: 11px; }
 
 /* ---- ledger rows ---- */
-.ghc-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
-.ghc-item { appearance: none; display: flex; flex-direction: column; align-items: stretch; width: 100%; text-align: left; gap: 3px; padding: 10px 14px 10px 12px; border: 0; border-bottom: 1px solid var(--ghc-rule); border-left: 3px solid transparent; border-radius: 0; background: transparent; color: var(--ghc-ink); font-size: 13px; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
-.ghc-item:hover { background: var(--ghc-hover); }
-.ghc-item.is-active { background: var(--ghc-wash); border-left-color: var(--ghc-accent); }
-.ghc-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: -2px; }
-.ghc-item-kicker { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ghc-num { color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.ghc-badge { display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--ghc-rule-strong); border-radius: 3px; color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 9.5px; font-weight: 500; line-height: 1.6; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.04em; }
-.ghc-item-title { font-weight: 600; font-size: 13px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.rl-item { appearance: none; display: flex; flex-direction: column; align-items: stretch; width: 100%; text-align: left; gap: 3px; padding: 10px 14px 10px 12px; border: 0; border-bottom: 1px solid var(--rl-rule); border-left: 3px solid transparent; border-radius: 0; background: transparent; color: var(--rl-ink); font-size: 13px; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+.rl-item:hover { background: var(--rl-hover); }
+.rl-item.is-active { background: var(--rl-wash); border-left-color: var(--rl-accent); }
+.rl-item:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
+.rl-item-kicker { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rl-num { color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.rl-badge { display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--rl-rule-strong); border-radius: 3px; color: var(--rl-muted); font-family: var(--rl-mono); font-size: 9.5px; font-weight: 500; line-height: 1.6; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.04em; }
+.rl-item-title { font-weight: 600; font-size: 13px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- transcript ---- */
-.ghc-main-slot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.ghc-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.ghc-thread-head { display: flex; flex-direction: column; gap: 5px; padding: 14px 18px 12px; border-bottom: 1px solid var(--ghc-rule-strong); flex-shrink: 0; background: var(--ghc-paper); }
-.ghc-thread-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
-.ghc-thread-title .ghc-grow { min-width: 0; }
-.ghc-title-link { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--ghc-muted); font-size: 13px; line-height: 1; text-decoration: none; }
-.ghc-title-link:hover { color: var(--ghc-ink); background: var(--ghc-hover); }
-.ghc-title-link:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-thread-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.ghc-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; scroll-behavior: smooth; }
-.ghc-topic { color: var(--ghc-muted); font-size: 12.5px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ghc-topic-body { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--ghc-rule); border-left: 2px solid var(--ghc-accent); border-radius: 0 8px 8px 0; background: var(--ghc-panel); color: inherit; font-size: inherit; white-space: normal; }
-.ghc-divider { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
-.ghc-divider::before, .ghc-divider::after { content: ""; flex: 1; height: 1px; background: var(--ghc-rule); }
-.ghc-msg { position: relative; padding: 12px 0 12px 14px; border-bottom: 1px solid var(--ghc-rule); }
-.ghc-msg::before { content: ""; position: absolute; left: 0; top: 17px; width: 4px; height: 4px; border-radius: 50%; background: var(--ghc-rule-strong); }
-.ghc-msg-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.ghc-author { font-family: var(--ghc-mono); font-weight: 600; font-size: 11.5px; letter-spacing: -0.01em; }
-.ghc-body-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 13px; }
-.ghc-msg .ghc-body-text { margin-top: 3px; }
+.rl-main-slot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.rl-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.rl-thread-head { display: flex; flex-direction: column; gap: 5px; padding: 14px 18px 12px; border-bottom: 1px solid var(--rl-rule-strong); flex-shrink: 0; background: var(--rl-paper); }
+.rl-thread-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
+.rl-thread-title .rl-grow { min-width: 0; }
+.rl-title-link { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--rl-muted); font-size: 13px; line-height: 1; text-decoration: none; }
+.rl-title-link:hover { color: var(--rl-ink); background: var(--rl-hover); }
+.rl-title-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-thread-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.rl-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; scroll-behavior: smooth; }
+.rl-topic { color: var(--rl-muted); font-size: 12.5px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rl-topic-body { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--rl-rule); border-left: 2px solid var(--rl-accent); border-radius: 0 8px 8px 0; background: var(--rl-panel); color: inherit; font-size: inherit; white-space: normal; }
+.rl-divider { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.rl-divider::before, .rl-divider::after { content: ""; flex: 1; height: 1px; background: var(--rl-rule); }
+.rl-msg { position: relative; padding: 12px 0 12px 14px; border-bottom: 1px solid var(--rl-rule); }
+.rl-msg::before { content: ""; position: absolute; left: 0; top: 17px; width: 4px; height: 4px; border-radius: 50%; background: var(--rl-rule-strong); }
+.rl-msg-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.rl-author { font-family: var(--rl-mono); font-weight: 600; font-size: 11.5px; letter-spacing: -0.01em; }
+.rl-body-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 13px; }
+.rl-msg .rl-body-text { margin-top: 3px; }
 
 /* ---- composer ---- */
-.ghc-composer { display: flex; flex-direction: column; gap: 8px; padding: 10px 18px 14px; border-top: 1px solid var(--ghc-rule-strong); flex-shrink: 0; background: var(--ghc-panel); }
-.ghc-composer-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.ghc-composer-hint { color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 10px; white-space: nowrap; }
-.ghc-textarea { width: 100%; min-height: 72px; max-height: 220px; resize: vertical; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--ghc-rule-strong); background: var(--ghc-paper); color: var(--ghc-ink); font-size: 13px; line-height: 1.55; }
-.ghc-composer-row { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.rl-composer { display: flex; flex-direction: column; gap: 8px; padding: 10px 18px 14px; border-top: 1px solid var(--rl-rule-strong); flex-shrink: 0; background: var(--rl-panel); }
+.rl-composer-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.rl-composer-hint { color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10px; white-space: nowrap; }
+.rl-textarea { width: 100%; min-height: 72px; max-height: 220px; resize: vertical; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--rl-rule-strong); background: var(--rl-paper); color: var(--rl-ink); font-size: 13px; line-height: 1.55; }
+.rl-composer-row { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 
 /* ---- states & forms ---- */
-.ghc-notice { padding: 8px 16px; color: var(--ghc-danger); font-size: 12px; border-bottom: 1px solid var(--ghc-rule); }
-.ghc-empty { padding: 32px 18px; color: var(--ghc-muted); text-align: center; line-height: 1.65; font-size: 12px; }
-.ghc-error { color: var(--ghc-danger); }
-.ghc-form { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; overflow-y: auto; }
-.ghc-field { display: flex; flex-direction: column; gap: 5px; }
-.ghc-label { color: var(--ghc-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-.ghc-form-error { color: var(--ghc-danger); font-size: 12px; }
-.ghc-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.ghc-skel-row { padding: 12px 14px; }
-.ghc-skel { height: 10px; border-radius: 2px; background: var(--ghc-wash); animation: ghc-pulse 1.2s ease-in-out infinite; }
-@keyframes ghc-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.rl-notice { padding: 8px 16px; color: var(--rl-danger); font-size: 12px; border-bottom: 1px solid var(--rl-rule); }
+.rl-empty { padding: 32px 18px; color: var(--rl-muted); text-align: center; line-height: 1.65; font-size: 12px; }
+.rl-error { color: var(--rl-danger); }
+.rl-form { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; overflow-y: auto; }
+.rl-field { display: flex; flex-direction: column; gap: 5px; }
+.rl-label { color: var(--rl-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.rl-form-error { color: var(--rl-danger); font-size: 12px; }
+.rl-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.rl-skel-row { padding: 12px 14px; }
+.rl-skel { height: 10px; border-radius: 2px; background: var(--rl-wash); animation: rl-pulse 1.2s ease-in-out infinite; }
+@keyframes rl-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 
 /* ---- branches ---- */
-.ghc-branch-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0; }
-.ghc-branch { display: flex; flex-direction: column; gap: 3px; padding: 11px 18px; border-bottom: 1px solid var(--ghc-rule); }
-.ghc-branch-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ghc-branch-name { font-family: var(--ghc-mono); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-branch-msg { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-header-action { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--ghc-rule); background: transparent; color: inherit; cursor: pointer; font-size: 12px; line-height: 1.4; transition: background-color 120ms ease-out; }
-.ghc-header-action:hover { background: var(--ghc-hover); }
-.ghc-header-action:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
+.rl-branch-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0; }
+.rl-branch { display: flex; flex-direction: column; gap: 3px; padding: 11px 18px; border-bottom: 1px solid var(--rl-rule); }
+.rl-branch-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-branch-name { font-family: var(--rl-mono); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-branch-msg { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-header-action { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--rl-rule); background: transparent; color: inherit; cursor: pointer; font-size: 12px; line-height: 1.4; transition: background-color 120ms ease-out; }
+.rl-header-action:hover { background: var(--rl-hover); }
+.rl-header-action:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 
 /* ---- members ---- */
-.ghc-members { flex: 1; overflow-y: auto; min-height: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 20px; }
-.ghc-section-title { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ghc-muted); }
-.ghc-member-list { display: flex; flex-direction: column; gap: 0; }
-.ghc-member { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--ghc-rule); min-width: 0; }
-.ghc-avatar { width: 22px; height: 22px; border-radius: 50%; flex: 0 0 22px; background: var(--ghc-wash); object-fit: cover; }
-.ghc-member-name { font-family: var(--ghc-mono); font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ghc-accent); margin-left: 6px; vertical-align: middle; }
-.ghc-sub { flex: 0 0 auto; appearance: none; border: 0; background: transparent; margin: 0 2px 0 -4px; cursor: pointer; color: var(--ghc-muted); font-size: 15px; line-height: 1; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; transition: color 120ms ease-out, background-color 120ms ease-out; }
-.ghc-sub:hover, .ghc-sub:focus-visible { color: var(--ghc-ink); outline: none; background: var(--ghc-hover); }
-.ghc-sub:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-sub.is-on { color: var(--ghc-accent); }
+.rl-members { flex: 1; overflow-y: auto; min-height: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 20px; }
+.rl-section-title { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--rl-muted); }
+.rl-member-list { display: flex; flex-direction: column; gap: 0; }
+.rl-member { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--rl-rule); min-width: 0; }
+.rl-avatar { width: 22px; height: 22px; border-radius: 50%; flex: 0 0 22px; background: var(--rl-wash); object-fit: cover; }
+.rl-member-name { font-family: var(--rl-mono); font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-accent); margin-left: 6px; vertical-align: middle; }
+.rl-sub { flex: 0 0 auto; appearance: none; border: 0; background: transparent; margin: 0 2px 0 -4px; cursor: pointer; color: var(--rl-muted); font-size: 15px; line-height: 1; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; transition: color 120ms ease-out, background-color 120ms ease-out; }
+.rl-sub:hover, .rl-sub:focus-visible { color: var(--rl-ink); outline: none; background: var(--rl-hover); }
+.rl-sub:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-sub.is-on { color: var(--rl-accent); }
 /* Channels the viewer has not subscribed to stay visible but recede. */
-.ghc-item.is-unsubscribed .ghc-item-title { color: var(--ghc-muted); }
+.rl-item.is-unsubscribed .rl-item-title { color: var(--rl-muted); }
 /* Archived rows (shown only under "已归档 · N") read one step quieter than
    unsubscribed: muted title at reduced weight, faded kicker. */
-.ghc-item.is-archived .ghc-item-title { color: var(--ghc-muted); font-weight: 500; }
-.ghc-item.is-archived .ghc-item-kicker { opacity: 0.6; }
+.rl-item.is-archived .rl-item-title { color: var(--rl-muted); font-weight: 500; }
+.rl-item.is-archived .rl-item-kicker { opacity: 0.6; }
 
 /* ---- workspace header ---- */
-.ghc-header .ghc-title { flex: 0 0 auto; }
-.ghc-menu-wrap { position: relative; flex: 0 0 auto; }
-.ghc-menu-btn { min-width: 28px; padding: 2px 8px; font-size: 16px; font-weight: 600; line-height: 1.1; }
-.ghc-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 176px; display: flex; flex-direction: column; gap: 2px; padding: 5px; background: var(--ghc-panel); border: 1px solid var(--ghc-rule-strong); border-radius: 8px; }
-.ghc-menu-item { appearance: none; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ghc-ink); padding: 7px 9px; border-radius: 5px; font-size: 12px; font-weight: 500; cursor: pointer; }
-.ghc-menu-item { display: flex; align-items: center; gap: 8px; }
-.ghc-menu-sep { height: 1px; margin: 4px 6px; background: var(--ghc-rule); }
-.ghc-menu-item:hover { background: var(--ghc-hover); }
-.ghc-menu-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: -2px; }
-.ghc-menu-check { width: 14px; flex: 0 0 14px; text-align: center; color: var(--ghc-accent); font-weight: 700; font-size: 12px; }
-.ghc-menu-note { margin-top: 3px; padding: 7px 9px 5px; border-top: 1px solid var(--ghc-rule); color: var(--ghc-muted); font-family: var(--ghc-mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-header .rl-title { flex: 0 0 auto; }
+.rl-menu-wrap { position: relative; flex: 0 0 auto; }
+.rl-menu-btn { min-width: 28px; padding: 2px 8px; font-size: 16px; font-weight: 600; line-height: 1.1; }
+.rl-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 176px; display: flex; flex-direction: column; gap: 2px; padding: 5px; background: var(--rl-panel); border: 1px solid var(--rl-rule-strong); border-radius: 8px; }
+.rl-menu-item { appearance: none; width: 100%; text-align: left; border: 0; background: transparent; color: var(--rl-ink); padding: 7px 9px; border-radius: 5px; font-size: 12px; font-weight: 500; cursor: pointer; }
+.rl-menu-item { display: flex; align-items: center; gap: 8px; }
+.rl-menu-sep { height: 1px; margin: 4px 6px; background: var(--rl-rule); }
+.rl-menu-item:hover { background: var(--rl-hover); }
+.rl-menu-item:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
+.rl-menu-check { width: 14px; flex: 0 0 14px; text-align: center; color: var(--rl-accent); font-weight: 700; font-size: 12px; }
+.rl-menu-note { margin-top: 3px; padding: 7px 9px 5px; border-top: 1px solid var(--rl-rule); color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- sectioned sidebar: channels + threads ---- */
-.ghc-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ghc-rule-strong) transparent; }
-.ghc-section { display: flex; flex-direction: column; padding: 2px 0 6px; }
-.ghc-section + .ghc-section { border-top: 1px solid var(--ghc-rule); margin-top: 2px; padding-top: 6px; }
-.ghc-section-head { display: flex; align-items: center; gap: 8px; padding: 8px 14px 6px; }
-.ghc-section-head .ghc-section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-section .ghc-list { flex: none; overflow: visible; }
-.ghc-section .ghc-empty { padding: 12px 14px; text-align: left; }
-.ghc-btn-mini { min-height: 24px; padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 600; }
+.rl-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rl-rule-strong) transparent; }
+.rl-section { display: flex; flex-direction: column; padding: 2px 0 6px; }
+.rl-section + .rl-section { border-top: 1px solid var(--rl-rule); margin-top: 2px; padding-top: 6px; }
+.rl-section-head { display: flex; align-items: center; gap: 8px; padding: 8px 14px 6px; }
+.rl-section-head .rl-section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-section .rl-list { flex: none; overflow: visible; }
+.rl-section .rl-empty { padding: 12px 14px; text-align: left; }
+.rl-btn-mini { min-height: 24px; padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 600; }
 
 /* ---- narrow: one pane at a time (list ↔ conversation) ---- */
-.ghc-back { display: none; appearance: none; align-self: flex-start; border: 0; background: transparent; color: var(--ghc-accent); padding: 2px 0; font-size: 12px; font-weight: 600; cursor: pointer; }
-.ghc-back:hover { text-decoration: underline; }
-.ghc-back:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
+.rl-back { display: none; appearance: none; align-self: flex-start; border: 0; background: transparent; color: var(--rl-accent); padding: 2px 0; font-size: 12px; font-weight: 600; cursor: pointer; }
+.rl-back:hover { text-decoration: underline; }
+.rl-back:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 
 /* =====================================================================
    Soft Wave — replaces the Dispatch Ledger look
    ===================================================================== */
-.ghc-root {
+.rl-root {
   /* The host brand token is monochrome here; Soft Wave brings its own vivid accent. */
-  --ghc-accent: #3f66f0;
-  --ghc-accent-hover: #2f50d8;
-  --ghc-tint: color-mix(in srgb, var(--ghc-accent) 13%, var(--ghc-bg));
-  --ghc-tint-strong: color-mix(in srgb, var(--ghc-accent) 22%, var(--ghc-bg));
+  --rl-accent: #3f66f0;
+  --rl-accent-hover: #2f50d8;
+  --rl-tint: color-mix(in srgb, var(--rl-accent) 13%, var(--rl-bg));
+  --rl-tint-strong: color-mix(in srgb, var(--rl-accent) 22%, var(--rl-bg));
   font-size: 13.5px; line-height: 1.5;
 }
-.ghc-meta { font-family: inherit; font-size: 11.5px; }
-.ghc-header { padding: 12px 16px; border-bottom: 0; gap: 8px; }
-.ghc-header > svg { width: 26px; height: 26px; padding: 4px; border-radius: 9px; background: var(--ghc-tint); color: var(--ghc-accent); box-sizing: border-box; flex: 0 0 auto; }
-.ghc-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.rl-meta { font-family: inherit; font-size: 11.5px; }
+.rl-header { padding: 12px 16px; border-bottom: 0; gap: 8px; }
+.rl-header > svg { width: 26px; height: 26px; padding: 4px; border-radius: 9px; background: var(--rl-tint); color: var(--rl-accent); box-sizing: border-box; flex: 0 0 auto; }
+.rl-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
 /* The picker is an action, so it stays neutral: the brand tint belongs to the
    anchor strip alone, otherwise a deviation shows a LOUDER blue pill than the
    strip that says you have switched away. */
-.ghc-menu-btn { border-radius: 999px; min-height: 30px; padding: 0 9px; font-size: 18px; color: var(--ghc-muted); }
-.ghc-menu-btn:hover { color: var(--ghc-ink); }
-.ghc-menu { border-radius: 14px; padding: 6px; border: 1px solid var(--ghc-rule); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12); }
-.ghc-menu-item { border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
-.ghc-menu-note { font-family: inherit; font-size: 11px; }
+.rl-menu-btn { border-radius: 999px; min-height: 30px; padding: 0 9px; font-size: 18px; color: var(--rl-muted); }
+.rl-menu-btn:hover { color: var(--rl-ink); }
+.rl-menu { border-radius: 14px; padding: 6px; border: 1px solid var(--rl-rule); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12); }
+.rl-menu-item { border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+.rl-menu-note { font-family: inherit; font-size: 11px; }
 
 /* sidebar */
-.ghc-sidebar { width: 252px; flex: 0 0 252px; background: var(--ghc-panel); border-right: 1px solid var(--ghc-rule); }
-.ghc-sidebar-head { padding: 12px 12px 10px; gap: 10px; border-bottom: 1px solid var(--ghc-rule); }
-.ghc-repo-strip { border: 0; border-radius: 12px; background: var(--ghc-tint); padding: 9px 10px; }
+.rl-sidebar { width: 252px; flex: 0 0 252px; background: var(--rl-panel); border-right: 1px solid var(--rl-rule); }
+.rl-sidebar-head { padding: 12px 12px 10px; gap: 10px; border-bottom: 1px solid var(--rl-rule); }
+.rl-repo-strip { border: 0; border-radius: 12px; background: var(--rl-tint); padding: 9px 10px; }
 /* Deviated: no fill at all — dot shape + muted name carry it. A filled block
    here read as a second search field sitting right above the real one. */
-.ghc-repo-strip.is-deviated { border-left: 0; background: transparent; padding-left: 10px; }
-.ghc-repo-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
-.ghc-repo-tag { font-family: inherit; }
-.ghc-repo-back { border-radius: 999px; }
+.rl-repo-strip.is-deviated { border-left: 0; background: transparent; padding-left: 10px; }
+.rl-repo-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
+.rl-repo-tag { font-family: inherit; }
+.rl-repo-back { border-radius: 999px; }
 /* Two classes so the header variant keeps its compact padding in both tones. */
-.ghc-repo-strip.ghc-repo-strip--inline { background: transparent; padding: 2px 8px; }
-.ghc-input, .ghc-select, .ghc-textarea { border-radius: 10px; border: 1px solid transparent; background: var(--ghc-surface-2); color: var(--ghc-ink); font-size: 12.5px; }
-.ghc-input, .ghc-select { padding: 8px 11px; }
-.ghc-input::placeholder, .ghc-textarea::placeholder { color: var(--ghc-muted); opacity: 0.9; }
-.ghc-select:focus-visible, .ghc-input:focus-visible, .ghc-textarea:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; background: var(--ghc-bg); }
+.rl-repo-strip.rl-repo-strip--inline { background: transparent; padding: 2px 8px; }
+.rl-input, .rl-select, .rl-textarea { border-radius: 10px; border: 1px solid transparent; background: var(--rl-surface-2); color: var(--rl-ink); font-size: 12.5px; }
+.rl-input, .rl-select { padding: 8px 11px; }
+.rl-input::placeholder, .rl-textarea::placeholder { color: var(--rl-muted); opacity: 0.9; }
+.rl-select:focus-visible, .rl-input:focus-visible, .rl-textarea:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; background: var(--rl-bg); }
 
 /* sections & channel rows */
-.ghc-sidebar-scroll { padding: 8px 8px 14px; }
-.ghc-section { padding: 0; }
-.ghc-section + .ghc-section { border-top: 0; margin-top: 14px; padding-top: 0; }
-.ghc-section-head { padding: 6px 10px 6px; }
-.ghc-section-title { font-family: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: 0.01em; text-transform: none; color: var(--ghc-muted); }
-.ghc-btn-mini { border: 0; border-radius: 999px; min-height: 26px; padding: 3px 10px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11px; font-weight: 600; }
-.ghc-btn-mini:hover:not(:disabled) { background: var(--ghc-tint-strong); }
-.ghc-icon-btn { width: 26px; padding: 0; background: transparent; color: var(--ghc-muted); font-size: 16px; font-weight: 500; line-height: 1; }
-.ghc-icon-btn:hover:not(:disabled) { background: var(--ghc-hover); color: var(--ghc-ink); }
-.ghc-section .ghc-list { padding: 0 2px; gap: 2px; display: flex; flex-direction: column; }
-.ghc-item { border: 0; border-left: 0; border-radius: 10px; padding: 9px 10px; margin-bottom: 2px; gap: 2px; background: transparent; transition: background-color 140ms ease-out; }
-.ghc-item:hover { background: var(--ghc-hover); }
-.ghc-item.is-active { background: var(--ghc-tint); border-left: 0; }
-.ghc-item.is-active .ghc-item-title { color: var(--ghc-accent); }
-.ghc-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: -2px; border-radius: 10px; }
-.ghc-item-title { font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; }
-.ghc-item .ghc-meta { font-size: 11px; }
-.ghc-num { font-family: inherit; font-size: 11px; font-weight: 600; color: var(--ghc-accent); }
-.ghc-badge { border: 0; border-radius: 999px; padding: 2px 7px; background: var(--ghc-surface-2); color: var(--ghc-muted); font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0.02em; }
-.ghc-item.is-active .ghc-badge { background: var(--ghc-bg); }
-.ghc-dot { background: var(--ghc-accent); }
+.rl-sidebar-scroll { padding: 8px 8px 14px; }
+.rl-section { padding: 0; }
+.rl-section + .rl-section { border-top: 0; margin-top: 14px; padding-top: 0; }
+.rl-section-head { padding: 6px 10px 6px; }
+.rl-section-title { font-family: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: 0.01em; text-transform: none; color: var(--rl-muted); }
+.rl-btn-mini { border: 0; border-radius: 999px; min-height: 26px; padding: 3px 10px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 600; }
+.rl-btn-mini:hover:not(:disabled) { background: var(--rl-tint-strong); }
+.rl-icon-btn { width: 26px; padding: 0; background: transparent; color: var(--rl-muted); font-size: 16px; font-weight: 500; line-height: 1; }
+.rl-icon-btn:hover:not(:disabled) { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-section .rl-list { padding: 0 2px; gap: 2px; display: flex; flex-direction: column; }
+.rl-item { border: 0; border-left: 0; border-radius: 10px; padding: 9px 10px; margin-bottom: 2px; gap: 2px; background: transparent; transition: background-color 140ms ease-out; }
+.rl-item:hover { background: var(--rl-hover); }
+.rl-item.is-active { background: var(--rl-tint); border-left: 0; }
+.rl-item.is-active .rl-item-title { color: var(--rl-accent); }
+.rl-item:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; border-radius: 10px; }
+.rl-item-title { font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; }
+.rl-item .rl-meta { font-size: 11px; }
+.rl-num { font-family: inherit; font-size: 11px; font-weight: 600; color: var(--rl-accent); }
+.rl-badge { border: 0; border-radius: 999px; padding: 2px 7px; background: var(--rl-surface-2); color: var(--rl-muted); font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0.02em; }
+.rl-item.is-active .rl-badge { background: var(--rl-bg); }
+.rl-dot { background: var(--rl-accent); }
 
 /* conversation */
-.ghc-main-slot { background: var(--ghc-bg); }
-.ghc-thread-head { padding: 16px 20px 10px; border-bottom: 0; gap: 6px; background: var(--ghc-bg); }
-.ghc-thread-title { font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
-.ghc-thread-actions { gap: 6px; margin-top: 4px; }
-.ghc-btn { border-radius: 10px; border: 1px solid var(--ghc-rule); background: var(--ghc-surface); min-height: 30px; padding: 5px 12px; font-weight: 600; }
-.ghc-btn:hover:not(:disabled) { background: var(--ghc-hover); border-color: var(--ghc-rule-strong); }
-.ghc-btn-ghost { border-color: transparent; background: transparent; }
-.ghc-btn-primary { border: 0; border-radius: 999px; background: var(--ghc-accent); color: #fff; font-weight: 700; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.32); }
-.ghc-btn-primary:hover:not(:disabled) { background: var(--ghc-accent-hover); border-color: transparent; }
+.rl-main-slot { background: var(--rl-bg); }
+.rl-thread-head { padding: 16px 20px 10px; border-bottom: 0; gap: 6px; background: var(--rl-bg); }
+.rl-thread-title { font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
+.rl-thread-actions { gap: 6px; margin-top: 4px; }
+.rl-btn { border-radius: 10px; border: 1px solid var(--rl-rule); background: var(--rl-surface); min-height: 30px; padding: 5px 12px; font-weight: 600; }
+.rl-btn:hover:not(:disabled) { background: var(--rl-hover); border-color: var(--rl-rule-strong); }
+.rl-btn-ghost { border-color: transparent; background: transparent; }
+.rl-btn-primary { border: 0; border-radius: 999px; background: var(--rl-accent); color: #fff; font-weight: 700; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.32); }
+.rl-btn-primary:hover:not(:disabled) { background: var(--rl-accent-hover); border-color: transparent; }
 /* 14px top room: the floating action bar of the first message overhangs its
    row by 12px and must not be clipped by the scroll container's top edge. */
-.ghc-scroll { padding: 14px 20px 16px; }
-.ghc-topic-body { padding: 12px 14px; border: 0; border-radius: 14px; background: var(--ghc-tint); }
-.ghc-thread-head.is-channel { padding-bottom: 10px; }
-.ghc-thread-head.is-channel .ghc-thread-title { font-size: 17px; }
-.ghc-divider { justify-content: center; margin: 16px 0 4px; border: 0; font-family: inherit; font-size: 10.5px; letter-spacing: 0.02em; text-transform: none; color: var(--ghc-muted); }
-.ghc-divider::before, .ghc-divider::after { display: none; }
-.ghc-msg { position: relative; display: flex; gap: 10px; padding: 8px 6px; margin: 0 -6px; border-radius: 12px; transition: background-color 140ms ease-out; }
-.ghc-msg:hover, .ghc-msg:focus-within { background: var(--ghc-surface); }
-.ghc-msg::before { display: none; }
-.ghc-msg-avatar { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
-.ghc-msg-body { flex: 1; min-width: 0; }
-.ghc-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
-.ghc-author { font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-scroll { padding: 14px 20px 16px; }
+.rl-topic-body { padding: 12px 14px; border: 0; border-radius: 14px; background: var(--rl-tint); }
+.rl-thread-head.is-channel { padding-bottom: 10px; }
+.rl-thread-head.is-channel .rl-thread-title { font-size: 17px; }
+.rl-divider { justify-content: center; margin: 16px 0 4px; border: 0; font-family: inherit; font-size: 10.5px; letter-spacing: 0.02em; text-transform: none; color: var(--rl-muted); }
+.rl-divider::before, .rl-divider::after { display: none; }
+.rl-msg { position: relative; display: flex; gap: 10px; padding: 8px 6px; margin: 0 -6px; border-radius: 12px; transition: background-color 140ms ease-out; }
+.rl-msg:hover, .rl-msg:focus-within { background: var(--rl-surface); }
+.rl-msg::before { display: none; }
+.rl-msg-avatar { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.rl-msg-body { flex: 1; min-width: 0; }
+.rl-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
+.rl-author { font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Author name is a button so the user card opens on focus too; looks like plain text. */
-.ghc-author-wrap { position: relative; display: inline-flex; min-width: 0; }
-button.ghc-author { appearance: none; border: 0; background: transparent; padding: 0; margin: 0; color: inherit; cursor: pointer; text-align: left; }
-button.ghc-author:hover { color: var(--ghc-accent); }
-button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; border-radius: 3px; }
+.rl-author-wrap { position: relative; display: inline-flex; min-width: 0; }
+button.rl-author { appearance: none; border: 0; background: transparent; padding: 0; margin: 0; color: inherit; cursor: pointer; text-align: left; }
+button.rl-author:hover { color: var(--rl-accent); }
+button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; border-radius: 3px; }
 /* Hover card */
-.ghc-usercard { position: fixed; z-index: 1000; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--ghc-bg); border: 1px solid var(--ghc-rule-strong); border-radius: 14px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14); }
-.ghc-usercard-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ghc-usercard-avatar { width: 40px; height: 40px; border-radius: 999px; flex: 0 0 40px; object-fit: cover; }
-.ghc-usercard-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; }
-.ghc-usercard-id { min-width: 0; }
-.ghc-usercard-name { font-size: 14px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-usercard-actions { display: flex; gap: 6px; }
-.ghc-usercard-actions .ghc-btn-mini { text-decoration: none; }
-.ghc-usercard-actions a.ghc-btn-mini { display: inline-flex; align-items: center; color: var(--ghc-muted); background: var(--ghc-hover); }
-.ghc-msg-time { flex-shrink: 0; font-family: inherit; font-size: 11px; color: var(--ghc-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ghc-msg .ghc-body-text { margin-top: 1px; font-size: 13px; line-height: 1.55; }
-.ghc-composer { padding: 12px 20px 16px; gap: 6px; border-top: 1px solid var(--ghc-rule); background: var(--ghc-bg); }
-.ghc-composer-head { padding: 0 2px; }
-.ghc-label { font-family: inherit; text-transform: none; letter-spacing: 0.01em; font-size: 11.5px; font-weight: 600; }
-.ghc-composer-hint { font-family: inherit; font-size: 10.5px; }
-.ghc-textarea { border-radius: 14px; border-color: var(--ghc-rule); background: var(--ghc-surface); padding: 10px 12px; font-size: 13px; min-height: 70px; }
-.ghc-composer-row { gap: 8px; }
-.ghc-form { padding: 16px 20px; gap: 14px; }
-.ghc-notice { margin: 8px 12px 0; padding: 9px 12px; border: 0; border-radius: 12px; background: var(--ghc-tint); }
-.ghc-empty { padding: 28px 18px; font-size: 12.5px; }
-.ghc-back { color: var(--ghc-accent); font-size: 12.5px; }
+.rl-usercard { position: fixed; z-index: 1000; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--rl-bg); border: 1px solid var(--rl-rule-strong); border-radius: 14px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14); }
+.rl-usercard-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rl-usercard-avatar { width: 40px; height: 40px; border-radius: 999px; flex: 0 0 40px; object-fit: cover; }
+.rl-usercard-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; }
+.rl-usercard-id { min-width: 0; }
+.rl-usercard-name { font-size: 14px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-usercard-actions { display: flex; gap: 6px; }
+.rl-usercard-actions .rl-btn-mini { text-decoration: none; }
+.rl-usercard-actions a.rl-btn-mini { display: inline-flex; align-items: center; color: var(--rl-muted); background: var(--rl-hover); }
+.rl-msg-time { flex-shrink: 0; font-family: inherit; font-size: 11px; color: var(--rl-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rl-msg .rl-body-text { margin-top: 1px; font-size: 13px; line-height: 1.55; }
+.rl-composer { padding: 12px 20px 16px; gap: 6px; border-top: 1px solid var(--rl-rule); background: var(--rl-bg); }
+.rl-composer-head { padding: 0 2px; }
+.rl-label { font-family: inherit; text-transform: none; letter-spacing: 0.01em; font-size: 11.5px; font-weight: 600; }
+.rl-composer-hint { font-family: inherit; font-size: 10.5px; }
+.rl-textarea { border-radius: 14px; border-color: var(--rl-rule); background: var(--rl-surface); padding: 10px 12px; font-size: 13px; min-height: 70px; }
+.rl-composer-row { gap: 8px; }
+.rl-form { padding: 16px 20px; gap: 14px; }
+.rl-notice { margin: 8px 12px 0; padding: 9px 12px; border: 0; border-radius: 12px; background: var(--rl-tint); }
+.rl-empty { padding: 28px 18px; font-size: 12.5px; }
+.rl-back { color: var(--rl-accent); font-size: 12.5px; }
 
 /* members & branches */
-.ghc-members { padding: 16px 20px; gap: 20px; }
-.ghc-member { border-bottom: 0; border-radius: 10px; padding: 6px; margin: 0 -6px; }
-.ghc-member:hover { background: var(--ghc-surface); }
-.ghc-member-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
-.ghc-avatar { width: 26px; height: 26px; flex-basis: 26px; }
-.ghc-branch-list { padding: 8px 8px; }
-.ghc-branch { border-bottom: 0; border-radius: 10px; padding: 12px 12px; }
-.ghc-branch:hover { background: var(--ghc-surface); }
-.ghc-branch-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
-.ghc-branch-msg { font-size: 12px; }
-.ghc-header-action { border-radius: 999px; }
+.rl-members { padding: 16px 20px; gap: 20px; }
+.rl-member { border-bottom: 0; border-radius: 10px; padding: 6px; margin: 0 -6px; }
+.rl-member:hover { background: var(--rl-surface); }
+.rl-member-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
+.rl-avatar { width: 26px; height: 26px; flex-basis: 26px; }
+.rl-branch-list { padding: 8px 8px; }
+.rl-branch { border-bottom: 0; border-radius: 10px; padding: 12px 12px; }
+.rl-branch:hover { background: var(--rl-surface); }
+.rl-branch-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
+.rl-branch-msg { font-size: 12px; }
+.rl-header-action { border-radius: 999px; }
 
 /* ---- Slack-like composer ---- */
-.ghc-composer { padding: 10px 20px 12px; gap: 6px; border-top: 1px solid var(--ghc-rule); background: var(--ghc-bg); }
-.ghc-composer-box { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 6px 10px; border: 1px solid var(--ghc-rule-strong); border-radius: 14px; background: var(--ghc-surface); transition: border-color 140ms ease-out, box-shadow 140ms ease-out; }
-.ghc-composer-box:focus-within { border-color: var(--ghc-accent); box-shadow: 0 0 0 3px var(--ghc-tint); }
-.ghc-composer .ghc-textarea { width: 100%; min-height: 44px; max-height: 200px; height: 44px; resize: none; padding: 4px 2px; border: 0; border-radius: 0; background: transparent; color: var(--ghc-ink); font-size: 13px; line-height: 1.5; outline: none; box-shadow: none; }
-.ghc-composer .ghc-textarea:focus-visible { outline: none; background: transparent; }
-.ghc-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; }
-.ghc-composer-tools { display: inline-flex; align-items: center; gap: 2px; }
-.ghc-tool { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ghc-muted); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
-.ghc-tool:hover { background: var(--ghc-hover); color: var(--ghc-ink); }
-.ghc-tool:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-tool svg { display: block; }
-.ghc-composer-actions { display: inline-flex; align-items: center; gap: 8px; }
-.ghc-draft-btn { width: 32px; height: 32px; border-radius: 999px; color: var(--ghc-accent); }
-.ghc-draft-btn:hover:not(:disabled) { background: var(--ghc-tint); }
-.ghc-send { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--ghc-accent); color: #fff; cursor: pointer; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.3); transition: background-color 120ms ease-out, opacity 120ms ease-out; }
-.ghc-send:hover:not(:disabled) { background: var(--ghc-accent-hover); }
-.ghc-send:active:not(:disabled) { transform: translateY(1px); }
-.ghc-send:disabled { opacity: 0.3; background: var(--ghc-muted); box-shadow: none; cursor: not-allowed; }
-.ghc-send:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
-.ghc-composer-foot { padding: 0 4px; color: var(--ghc-muted); font-size: 10.5px; }
+.rl-composer { padding: 10px 20px 12px; gap: 6px; border-top: 1px solid var(--rl-rule); background: var(--rl-bg); }
+.rl-composer-box { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 6px 10px; border: 1px solid var(--rl-rule-strong); border-radius: 14px; background: var(--rl-surface); transition: border-color 140ms ease-out, box-shadow 140ms ease-out; }
+.rl-composer-box:focus-within { border-color: var(--rl-accent); box-shadow: 0 0 0 3px var(--rl-tint); }
+.rl-composer .rl-textarea { width: 100%; min-height: 44px; max-height: 200px; height: 44px; resize: none; padding: 4px 2px; border: 0; border-radius: 0; background: transparent; color: var(--rl-ink); font-size: 13px; line-height: 1.5; outline: none; box-shadow: none; }
+.rl-composer .rl-textarea:focus-visible { outline: none; background: transparent; }
+.rl-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; }
+.rl-composer-tools { display: inline-flex; align-items: center; gap: 2px; }
+.rl-tool { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--rl-muted); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
+.rl-tool:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-tool:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-tool svg { display: block; }
+.rl-composer-actions { display: inline-flex; align-items: center; gap: 8px; }
+.rl-draft-btn { width: 32px; height: 32px; border-radius: 999px; color: var(--rl-accent); }
+.rl-draft-btn:hover:not(:disabled) { background: var(--rl-tint); }
+.rl-send { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--rl-accent); color: #fff; cursor: pointer; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.3); transition: background-color 120ms ease-out, opacity 120ms ease-out; }
+.rl-send:hover:not(:disabled) { background: var(--rl-accent-hover); }
+.rl-send:active:not(:disabled) { transform: translateY(1px); }
+.rl-send:disabled { opacity: 0.3; background: var(--rl-muted); box-shadow: none; cursor: not-allowed; }
+.rl-send:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-composer-foot { padding: 0 4px; color: var(--rl-muted); font-size: 10.5px; }
 
 /* ---- Slack-like message extras ---- */
-.ghc-md { white-space: normal; }
-.ghc-md p { margin: 0 0 5px; }
-.ghc-md p:last-child { margin-bottom: 0; }
-.ghc-md .ghc-inline-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; background: var(--ghc-surface-2); border-radius: 5px; padding: 1px 5px; }
-.ghc-md-link { color: var(--ghc-accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
-.ghc-md-link:hover { color: var(--ghc-accent-hover); }
-.ghc-md .ghc-mention { color: var(--ghc-accent); background: var(--ghc-tint); border-radius: 5px; padding: 0 4px; font-weight: 600; }
+.rl-md { white-space: normal; }
+.rl-md p { margin: 0 0 5px; }
+.rl-md p:last-child { margin-bottom: 0; }
+.rl-md .rl-inline-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; background: var(--rl-surface-2); border-radius: 5px; padding: 1px 5px; }
+.rl-md-link { color: var(--rl-accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.rl-md-link:hover { color: var(--rl-accent-hover); }
+.rl-md .rl-mention { color: var(--rl-accent); background: var(--rl-tint); border-radius: 5px; padding: 0 4px; font-weight: 600; }
 /* A @mention inside a message is the same clickable AuthorButton as the message head. */
-.ghc-md .ghc-mention-wrap { display: inline; }
-.ghc-md .ghc-mention-wrap .ghc-author-wrap { display: inline-flex; vertical-align: baseline; }
-.ghc-md .ghc-mention-wrap button.ghc-author { font-size: inherit; font-weight: 600; color: var(--ghc-accent); background: var(--ghc-tint); border-radius: 5px; padding: 0 4px; }
-.ghc-md .ghc-mention-wrap button.ghc-author:hover { background: var(--ghc-tint-strong); }
-.ghc-codeblock { margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: #1f2330; color: #e7eaf5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; }
-.ghc-md-quote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--ghc-accent); background: var(--ghc-surface-2); border-radius: 0 8px 8px 0; color: var(--ghc-muted); }
-.ghc-md-list { margin: 4px 0; padding-left: 20px; }
-.ghc-md-list li { margin: 2px 0; }
-.ghc-md-heading { margin: 6px 0 2px; font-weight: 700; font-size: 14px; }
+.rl-md .rl-mention-wrap { display: inline; }
+.rl-md .rl-mention-wrap .rl-author-wrap { display: inline-flex; vertical-align: baseline; }
+.rl-md .rl-mention-wrap button.rl-author { font-size: inherit; font-weight: 600; color: var(--rl-accent); background: var(--rl-tint); border-radius: 5px; padding: 0 4px; }
+.rl-md .rl-mention-wrap button.rl-author:hover { background: var(--rl-tint-strong); }
+.rl-codeblock { margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: #1f2330; color: #e7eaf5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; }
+.rl-md-quote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--rl-accent); background: var(--rl-surface-2); border-radius: 0 8px 8px 0; color: var(--rl-muted); }
+.rl-md-list { margin: 4px 0; padding-left: 20px; }
+.rl-md-list li { margin: 2px 0; }
+.rl-md-heading { margin: 6px 0 2px; font-weight: 700; font-size: 14px; }
 /* Action bar floats over the message's top-right corner when the row is
    hovered or focused (Slack/Linear pattern), so the resting row carries
    only author + body + reactions. Emoji quick-reactions and text actions
    sit in one grouped pill separated by a hairline. */
-.ghc-msg-actions { position: absolute; top: -12px; right: 0; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; max-width: 100%; padding: 3px 4px; border: 1px solid var(--ghc-rule-strong); border-radius: 10px; background: var(--ghc-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); opacity: 0; transform: translateY(3px); pointer-events: none; transition: opacity 140ms ease-out, transform 140ms ease-out; }
-.ghc-msg:hover .ghc-msg-actions, .ghc-msg:focus-within .ghc-msg-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
-.ghc-msg-act, .ghc-react-btn { appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font-family: inherit; line-height: 1; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease-out, color 120ms ease-out; }
-.ghc-msg-act { font-size: 11px; font-weight: 600; padding: 5px 7px; border-radius: 6px; }
-.ghc-react-btn { font-size: 13px; padding: 4px 5px; border-radius: 6px; }
-.ghc-msg-act:hover, .ghc-react-btn:hover { background: var(--ghc-hover); color: var(--ghc-ink); }
-.ghc-msg-act:active, .ghc-react-btn:active { background: var(--ghc-active); }
-.ghc-msg-act:disabled, .ghc-react-btn:disabled { opacity: 0.45; cursor: default; }
-.ghc-msg-act-danger:hover { background: color-mix(in srgb, var(--ghc-danger) 12%, var(--ghc-bg)); color: var(--ghc-danger); }
-.ghc-msg-actions-sep { width: 1px; height: 14px; margin: 0 3px; background: var(--ghc-rule); flex: 0 0 1px; }
+.rl-msg-actions { position: absolute; top: -12px; right: 0; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; max-width: 100%; padding: 3px 4px; border: 1px solid var(--rl-rule-strong); border-radius: 10px; background: var(--rl-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); opacity: 0; transform: translateY(3px); pointer-events: none; transition: opacity 140ms ease-out, transform 140ms ease-out; }
+.rl-msg:hover .rl-msg-actions, .rl-msg:focus-within .rl-msg-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.rl-msg-act, .rl-react-btn { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-family: inherit; line-height: 1; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease-out, color 120ms ease-out; }
+.rl-msg-act { font-size: 11px; font-weight: 600; padding: 5px 7px; border-radius: 6px; }
+.rl-react-btn { font-size: 13px; padding: 4px 5px; border-radius: 6px; }
+.rl-msg-act:hover, .rl-react-btn:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-msg-act:active, .rl-react-btn:active { background: var(--rl-active); }
+.rl-msg-act:disabled, .rl-react-btn:disabled { opacity: 0.45; cursor: default; }
+.rl-msg-act-danger:hover { background: color-mix(in srgb, var(--rl-danger) 12%, var(--rl-bg)); color: var(--rl-danger); }
+.rl-msg-actions-sep { width: 1px; height: 14px; margin: 0 3px; background: var(--rl-rule); flex: 0 0 1px; }
 /* Icon-only actions: square hit area, svg centred, no text metrics. */
-.ghc-msg-act.ghc-msg-act-icon { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-.ghc-msg-act-icon svg { display: block; }
-.ghc-msg-act-reply { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px 5px 6px; }
-.ghc-msg-act-reply svg { display: block; }
+.rl-msg-act.rl-msg-act-icon { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.rl-msg-act-icon svg { display: block; }
+.rl-msg-act-reply { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px 5px 6px; }
+.rl-msg-act-reply svg { display: block; }
 /* "More" menu hangs off the floating bar. The bar is the positioning context
    (it is already position:absolute), so the wrap is static and the menu
    anchors to the bar's right edge and drops just below it. */
-.ghc-msg-actions .ghc-menu-wrap { position: static; }
-.ghc-msg-menu { top: calc(100% + 6px); right: 0; left: auto; min-width: 150px; }
-.ghc-menu-item svg { flex: 0 0 auto; color: var(--ghc-muted); }
-.ghc-menu-item:hover svg { color: inherit; }
-.ghc-menu-item-danger { color: var(--ghc-danger); }
-.ghc-menu-item-danger svg { color: var(--ghc-danger); }
-.ghc-menu-item-danger:hover { background: color-mix(in srgb, var(--ghc-danger) 12%, var(--ghc-bg)); }
-.ghc-menu-item:disabled { opacity: 0.5; cursor: default; }
-.ghc-msg-act:focus-visible, .ghc-react-btn:focus-visible, .ghc-reaction:focus-visible, .ghc-mention-item:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.rl-msg-actions .rl-menu-wrap { position: static; }
+.rl-msg-menu { top: calc(100% + 6px); right: 0; left: auto; min-width: 150px; }
+.rl-menu-item svg { flex: 0 0 auto; color: var(--rl-muted); }
+.rl-menu-item:hover svg { color: inherit; }
+.rl-menu-item-danger { color: var(--rl-danger); }
+.rl-menu-item-danger svg { color: var(--rl-danger); }
+.rl-menu-item-danger:hover { background: color-mix(in srgb, var(--rl-danger) 12%, var(--rl-bg)); }
+.rl-menu-item:disabled { opacity: 0.5; cursor: default; }
+.rl-msg-act:focus-visible, .rl-react-btn:focus-visible, .rl-reaction:focus-visible, .rl-mention-item:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
 /* Reaction pills: emoji is the signal, count is tabular. */
-.ghc-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.ghc-reaction { appearance: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--ghc-rule); background: var(--ghc-surface); color: var(--ghc-ink); border-radius: 999px; padding: 2px 8px 2px 6px; font-family: inherit; font-size: 11px; line-height: 1.4; cursor: pointer; transition: border-color 120ms ease-out, background-color 120ms ease-out; }
-.ghc-reaction:hover { border-color: var(--ghc-accent); background: var(--ghc-tint); }
-.ghc-reaction:active { background: var(--ghc-tint-strong); }
-.ghc-reaction:disabled { opacity: 0.6; cursor: default; }
-.ghc-reaction-emoji { font-size: 13px; line-height: 1; }
-.ghc-reaction-count { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ghc-muted); }
-.ghc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ghc-msg-avatar-empty { visibility: hidden; }
-.ghc-bot-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: var(--ghc-tint); color: var(--ghc-accent); padding: 1px 5px; border-radius: 999px; }
-.ghc-msg.is-grouped { padding-top: 2px; }
-.ghc-msg-edit { margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
-.ghc-edit-textarea { min-height: 64px; border: 1px solid var(--ghc-rule-strong); background: var(--ghc-bg); border-radius: 10px; padding: 8px 10px; resize: vertical; }
-.ghc-msg-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.ghc-send-text { width: auto; height: 26px; padding: 0 12px; border-radius: 999px; font-size: 11px; font-weight: 600; box-shadow: none; }
-.ghc-mentions { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 2px 4px; }
-.ghc-mention-item { appearance: none; border: 0; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11px; font-weight: 600; padding: 3px 8px; cursor: pointer; }
-.ghc-mention-item:hover { background: var(--ghc-tint-strong); }
-.ghc-mention-agent { box-shadow: inset 0 0 0 1px var(--ghc-accent); }
-.ghc-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--ghc-accent); background: var(--ghc-tint); border-radius: 999px; padding: 3px 10px; }
+.rl-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.rl-reaction { appearance: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--rl-rule); background: var(--rl-surface); color: var(--rl-ink); border-radius: 999px; padding: 2px 8px 2px 6px; font-family: inherit; font-size: 11px; line-height: 1.4; cursor: pointer; transition: border-color 120ms ease-out, background-color 120ms ease-out; }
+.rl-reaction:hover { border-color: var(--rl-accent); background: var(--rl-tint); }
+.rl-reaction:active { background: var(--rl-tint-strong); }
+.rl-reaction:disabled { opacity: 0.6; cursor: default; }
+.rl-reaction-emoji { font-size: 13px; line-height: 1; }
+.rl-reaction-count { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--rl-muted); }
+.rl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rl-msg-avatar-empty { visibility: hidden; }
+.rl-bot-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: var(--rl-tint); color: var(--rl-accent); padding: 1px 5px; border-radius: 999px; }
+.rl-msg.is-grouped { padding-top: 2px; }
+.rl-msg-edit { margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.rl-edit-textarea { min-height: 64px; border: 1px solid var(--rl-rule-strong); background: var(--rl-bg); border-radius: 10px; padding: 8px 10px; resize: vertical; }
+.rl-msg-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.rl-send-text { width: auto; height: 26px; padding: 0 12px; border-radius: 999px; font-size: 11px; font-weight: 600; box-shadow: none; }
+.rl-mentions { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 2px 4px; }
+.rl-mention-item { appearance: none; border: 0; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 600; padding: 3px 8px; cursor: pointer; }
+.rl-mention-item:hover { background: var(--rl-tint-strong); }
+.rl-mention-agent { box-shadow: inset 0 0 0 1px var(--rl-accent); }
+.rl-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--rl-accent); background: var(--rl-tint); border-radius: 999px; padding: 3px 10px; }
 /* Touch devices have no hover: the bar rests open in flow beneath the body,
    so it never covers text and can wrap at narrow widths. */
-@media (hover: none) { .ghc-msg-actions { position: static; opacity: 1; transform: none; pointer-events: auto; margin-top: 4px; justify-content: flex-start; padding: 0; border-color: transparent; background: transparent; box-shadow: none; } }
-@media (prefers-reduced-motion: reduce) { .ghc-msg-actions, .ghc-msg, .ghc-msg-act, .ghc-react-btn, .ghc-reaction { transition: none; } }
+@media (hover: none) { .rl-msg-actions { position: static; opacity: 1; transform: none; pointer-events: auto; margin-top: 4px; justify-content: flex-start; padding: 0; border-color: transparent; background: transparent; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .rl-msg-actions, .rl-msg, .rl-msg-act, .rl-react-btn, .rl-reaction { transition: none; } }
 
 /* ---- Slack-like threads ---- */
-.ghc-thread-replies { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--ghc-rule); display: flex; flex-direction: column; gap: 2px; }
-.ghc-thread-toggle { align-self: flex-start; appearance: none; border: 0; background: transparent; color: var(--ghc-accent); padding: 2px 4px; border-radius: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
-.ghc-thread-toggle:hover { background: var(--ghc-tint); }
-.ghc-thread-toggle:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-thread-replies .ghc-msg { padding: 6px 4px; margin: 0; border-radius: 10px; }
-.ghc-thread-replies .ghc-msg-avatar { flex-basis: 24px; width: 24px; height: 24px; font-size: 11px; }
-.ghc-thread-replies .ghc-author { font-size: 12px; }
-.ghc-thread-replies .ghc-msg-actions { top: -10px; right: 0; }
-.ghc-reply-banner { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); font-size: 11.5px; font-weight: 600; }
-.ghc-reply-banner { max-width: 100%; color: var(--ghc-ink); font-weight: 500; }
-.ghc-reply-banner > svg { flex: 0 0 auto; color: var(--ghc-accent); }
-.ghc-reply-banner-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-reply-quote-toggle { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: 2px; }
-.ghc-reply-quote-toggle svg { display: block; }
-.ghc-reply-quote-toggle[aria-pressed="true"] { background: var(--ghc-tint); color: var(--ghc-accent); }
+.rl-thread-replies { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--rl-rule); display: flex; flex-direction: column; gap: 2px; }
+.rl-thread-toggle { align-self: flex-start; appearance: none; border: 0; background: transparent; color: var(--rl-accent); padding: 2px 4px; border-radius: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.rl-thread-toggle:hover { background: var(--rl-tint); }
+.rl-thread-toggle:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-thread-replies .rl-msg { padding: 6px 4px; margin: 0; border-radius: 10px; }
+.rl-thread-replies .rl-msg-avatar { flex-basis: 24px; width: 24px; height: 24px; font-size: 11px; }
+.rl-thread-replies .rl-author { font-size: 12px; }
+.rl-thread-replies .rl-msg-actions { top: -10px; right: 0; }
+.rl-reply-banner { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11.5px; font-weight: 600; }
+.rl-reply-banner { max-width: 100%; color: var(--rl-ink); font-weight: 500; }
+.rl-reply-banner > svg { flex: 0 0 auto; color: var(--rl-accent); }
+.rl-reply-banner-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-reply-quote-toggle { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: 2px; }
+.rl-reply-quote-toggle svg { display: block; }
+.rl-reply-quote-toggle[aria-pressed="true"] { background: var(--rl-tint); color: var(--rl-accent); }
 /* "回复 @name" tag on a thread reply's author row. */
-.ghc-reply-to { display: inline-flex; align-items: baseline; gap: 3px; font-size: 11px; color: var(--ghc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ghc-reply-to-name { color: var(--ghc-accent); font-weight: 600; }
-.ghc-reply-banner .ghc-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; flex: 0 0 auto; }
-.ghc-reply-banner .ghc-msg-act:hover { background: var(--ghc-bg); color: var(--ghc-accent); }
+.rl-reply-to { display: inline-flex; align-items: baseline; gap: 3px; font-size: 11px; color: var(--rl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-reply-to-name { color: var(--rl-accent); font-weight: 600; }
+.rl-reply-banner .rl-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; flex: 0 0 auto; }
+.rl-reply-banner .rl-msg-act:hover { background: var(--rl-bg); color: var(--rl-accent); }
 
 /* ---- day dividers (Slack-style floating pill) ---- */
-.ghc-day { position: sticky; top: 0; z-index: 4; display: flex; justify-content: center; margin: 14px 0 6px; pointer-events: none; }
-.ghc-day-pill { pointer-events: auto; padding: 3px 12px; border: 1px solid var(--ghc-rule); border-radius: 999px; background: var(--ghc-bg); color: var(--ghc-ink); font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
-.ghc-scroll > .ghc-day:first-child { margin-top: -6px; }
-.ghc-scroll > .ghc-topic + .ghc-day { margin-top: 10px; }
+.rl-day { position: sticky; top: 0; z-index: 4; display: flex; justify-content: center; margin: 14px 0 6px; pointer-events: none; }
+.rl-day-pill { pointer-events: auto; padding: 3px 12px; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-bg); color: var(--rl-ink); font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
+.rl-scroll > .rl-day:first-child { margin-top: -6px; }
+.rl-scroll > .rl-topic + .rl-day { margin-top: 10px; }
 
 /* ---- thread reply link: icon + count + last replier ---- */
-.ghc-thread-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 6px; border-radius: 8px; font-size: 12px; font-weight: 600; }
-.ghc-thread-toggle:hover { background: var(--ghc-tint); }
-.ghc-thread-icon { flex: 0 0 auto; }
-.ghc-thread-label { line-height: 1; }
-.ghc-thread-last { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--ghc-rule); }
-.ghc-thread-avatar { width: 16px; height: 16px; flex-basis: 16px; font-size: 9px; font-weight: 700; }
-.ghc-thread-when { color: var(--ghc-muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.ghc-thread-caret { margin-left: 2px; color: var(--ghc-muted); font-size: 10px; line-height: 1; }
+.rl-thread-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 6px; border-radius: 8px; font-size: 12px; font-weight: 600; }
+.rl-thread-toggle:hover { background: var(--rl-tint); }
+.rl-thread-icon { flex: 0 0 auto; }
+.rl-thread-label { line-height: 1; }
+.rl-thread-last { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--rl-rule); }
+.rl-thread-avatar { width: 16px; height: 16px; flex-basis: 16px; font-size: 9px; font-weight: 700; }
+.rl-thread-when { color: var(--rl-muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.rl-thread-caret { margin-left: 2px; color: var(--rl-muted); font-size: 10px; line-height: 1; }
 
 /* ---- reaction pills + picker (opened from the hover-bar smile toggle) ---- */
-.ghc-reaction-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex-basis: 100%; margin-top: 4px; padding: 4px; border: 1px solid var(--ghc-rule-strong); border-radius: 10px; background: var(--ghc-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); }
-.ghc-reaction-option { appearance: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; font-size: 16px; line-height: 1; cursor: pointer; transition: background-color 120ms ease-out, transform 120ms ease-out; }
-.ghc-reaction-option:hover { background: var(--ghc-hover); transform: scale(1.12); }
-.ghc-reaction-option:active { background: var(--ghc-active); transform: scale(0.96); }
-.ghc-reaction-option:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-reaction-option-close { margin-left: auto; color: var(--ghc-muted); font-size: 14px; font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .ghc-reaction-option, .ghc-day-pill { transition: none; } }
+.rl-reaction-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex-basis: 100%; margin-top: 4px; padding: 4px; border: 1px solid var(--rl-rule-strong); border-radius: 10px; background: var(--rl-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); }
+.rl-reaction-option { appearance: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; font-size: 16px; line-height: 1; cursor: pointer; transition: background-color 120ms ease-out, transform 120ms ease-out; }
+.rl-reaction-option:hover { background: var(--rl-hover); transform: scale(1.12); }
+.rl-reaction-option:active { background: var(--rl-active); transform: scale(0.96); }
+.rl-reaction-option:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-reaction-option-close { margin-left: auto; color: var(--rl-muted); font-size: 14px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .rl-reaction-option, .rl-day-pill { transition: none; } }
 
 /* ---- centered form card (new issue / channel / edit) ---- */
-.ghc-form-screen { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; align-items: flex-start; padding: 28px 24px 32px; background: var(--ghc-bg); }
-.ghc-form-card { width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: 20px; padding: 24px 26px; border: 1px solid var(--ghc-rule); border-radius: 18px; background: var(--ghc-surface); box-shadow: 0 8px 24px rgba(25, 32, 60, 0.06); }
-.ghc-form-head { display: flex; flex-direction: column; gap: 6px; }
-.ghc-form-kicker { font-size: 11.5px; color: var(--ghc-muted); overflow-wrap: anywhere; }
-.ghc-form-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.015em; color: var(--ghc-ink); }
-.ghc-form-sub { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--ghc-muted); }
-.ghc-form-body { display: flex; flex-direction: column; gap: 16px; }
-.ghc-form-body .ghc-field { gap: 6px; }
-.ghc-form-body .ghc-label { font-size: 11.5px; font-weight: 600; }
-.ghc-optional { margin-left: 4px; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 11px; color: var(--ghc-muted); }
-.ghc-form-body .ghc-input, .ghc-form-body .ghc-textarea { background: var(--ghc-bg); border: 1px solid var(--ghc-rule); border-radius: 12px; }
-.ghc-input-title { padding: 11px 12px; font-size: 16px !important; font-weight: 600; }
-.ghc-form-textarea { min-height: 180px; resize: vertical; padding: 12px; line-height: 1.55; }
-.ghc-form-textarea-sm { min-height: 96px; resize: vertical; padding: 12px; line-height: 1.55; }
-.ghc-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
-.ghc-form-hint { font-size: 11px; color: var(--ghc-muted); }
-.ghc-form-card .ghc-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-left: auto; }
-.ghc-form-card .ghc-btn { min-height: 34px; padding: 7px 18px; border-radius: 999px; }
+.rl-form-screen { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; align-items: flex-start; padding: 28px 24px 32px; background: var(--rl-bg); }
+.rl-form-card { width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: 20px; padding: 24px 26px; border: 1px solid var(--rl-rule); border-radius: 18px; background: var(--rl-surface); box-shadow: 0 8px 24px rgba(25, 32, 60, 0.06); }
+.rl-form-head { display: flex; flex-direction: column; gap: 6px; }
+.rl-form-kicker { font-size: 11.5px; color: var(--rl-muted); overflow-wrap: anywhere; }
+.rl-form-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.015em; color: var(--rl-ink); }
+.rl-form-sub { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--rl-muted); }
+.rl-form-body { display: flex; flex-direction: column; gap: 16px; }
+.rl-form-body .rl-field { gap: 6px; }
+.rl-form-body .rl-label { font-size: 11.5px; font-weight: 600; }
+.rl-optional { margin-left: 4px; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 11px; color: var(--rl-muted); }
+.rl-form-body .rl-input, .rl-form-body .rl-textarea { background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 12px; }
+.rl-input-title { padding: 11px 12px; font-size: 16px !important; font-weight: 600; }
+.rl-form-textarea { min-height: 180px; resize: vertical; padding: 12px; line-height: 1.55; }
+.rl-form-textarea-sm { min-height: 96px; resize: vertical; padding: 12px; line-height: 1.55; }
+.rl-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
+.rl-form-hint { font-size: 11px; color: var(--rl-muted); }
+.rl-form-card .rl-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.rl-form-card .rl-btn { min-height: 34px; padding: 7px 18px; border-radius: 999px; }
 
-.ghc-show-closed { align-self: flex-start; margin: 4px 10px 0; appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font-size: 11px; font-weight: 600; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
-.ghc-show-closed:hover { color: var(--ghc-accent); background: var(--ghc-tint); }
-.ghc-show-closed:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
+.rl-show-closed { align-self: flex-start; margin: 4px 10px 0; appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-size: 11px; font-weight: 600; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
+.rl-show-closed:hover { color: var(--rl-accent); background: var(--rl-tint); }
+.rl-show-closed:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
 
-.ghc-item-title { display: flex; align-items: center; gap: 4px; }
-.ghc-item-title > .ghc-grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghc-row-act { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--ghc-muted); cursor: pointer; opacity: 0; transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out; }
-.ghc-item:hover .ghc-row-act, .ghc-item:focus-within .ghc-row-act { opacity: 1; }
-.ghc-row-act:hover { background: var(--ghc-bg); color: var(--ghc-accent); }
-.ghc-row-act.is-on { color: var(--ghc-accent); }
-.ghc-row-act:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-@media (hover: none) { .ghc-row-act { opacity: 1; } }
+.rl-item-title { display: flex; align-items: center; gap: 4px; }
+.rl-item-title > .rl-grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-row-act { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--rl-muted); cursor: pointer; opacity: 0; transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out; }
+.rl-item:hover .rl-row-act, .rl-item:focus-within .rl-row-act { opacity: 1; }
+.rl-row-act:hover { background: var(--rl-bg); color: var(--rl-accent); }
+.rl-row-act.is-on { color: var(--rl-accent); }
+.rl-row-act:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+@media (hover: none) { .rl-row-act { opacity: 1; } }
 
-.ghc-main.ghc-welcome { flex: 1; min-height: 0; align-items: center; justify-content: center; padding: 32px 24px; }
-.ghc-welcome-inner { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 28px 32px; border-radius: 16px; background: var(--ghc-wash); border: 1px solid var(--ghc-rule); }
-.ghc-welcome-mark { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--ghc-tint); color: var(--ghc-accent); }
-.ghc-welcome-actions { display: flex; align-items: center; justify-content: center; gap: 14px; }
-.ghc-welcome-btn { min-height: 34px; padding: 7px 16px; border-radius: 999px; }
-.ghc-welcome-link { appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 2px; border-radius: 6px; cursor: pointer; }
-.ghc-welcome-link:hover { color: var(--ghc-accent); }
-.ghc-welcome-link:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
+.rl-main.rl-welcome { flex: 1; min-height: 0; align-items: center; justify-content: center; padding: 32px 24px; }
+.rl-welcome-inner { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 28px 32px; border-radius: 16px; background: var(--rl-wash); border: 1px solid var(--rl-rule); }
+.rl-welcome-mark { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--rl-tint); color: var(--rl-accent); }
+.rl-welcome-actions { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.rl-welcome-btn { min-height: 34px; padding: 7px 16px; border-radius: 999px; }
+.rl-welcome-link { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 2px; border-radius: 6px; cursor: pointer; }
+.rl-welcome-link:hover { color: var(--rl-accent); }
+.rl-welcome-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 
-.ghc-agent-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--ghc-accent) 16%, transparent); color: var(--ghc-accent); padding: 1px 5px; border-radius: 999px; }
-.ghc-activity { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
-.ghc-activity-item { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--ghc-rule); background: var(--ghc-surface); }
-.ghc-activity-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ghc-activity-title { font-size: 12.5px; font-weight: 600; color: var(--ghc-ink); overflow-wrap: anywhere; }
-.ghc-activity-body { max-height: 320px; overflow-y: auto; }
-.ghc-activity-actions { display: flex; align-items: center; gap: 8px; }
-.ghc-activity-link { color: var(--ghc-accent); font-size: 12px; font-weight: 600; text-decoration: none; border-radius: 6px; padding: 3px 4px; }
-.ghc-activity-link:hover { text-decoration: underline; }
-.ghc-activity-link:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; }
+.rl-agent-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--rl-accent) 16%, transparent); color: var(--rl-accent); padding: 1px 5px; border-radius: 999px; }
+.rl-activity { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
+.rl-activity-item { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--rl-rule); background: var(--rl-surface); }
+.rl-activity-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-activity-title { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-activity-body { max-height: 320px; overflow-y: auto; }
+.rl-activity-actions { display: flex; align-items: center; gap: 8px; }
+.rl-activity-link { color: var(--rl-accent); font-size: 12px; font-weight: 600; text-decoration: none; border-radius: 6px; padding: 3px 4px; }
+.rl-activity-link:hover { text-decoration: underline; }
+.rl-activity-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
 
-.ghc-memory { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
-.ghc-memory-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.ghc-memory-tab { appearance: none; border: 0; background: transparent; color: var(--ghc-muted); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; cursor: pointer; }
-.ghc-memory-tab:hover { color: var(--ghc-ink); background: var(--ghc-hover); }
-.ghc-memory-tab.is-active { color: var(--ghc-accent); background: var(--ghc-tint); }
-.ghc-memory-tab:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-memory-slot { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--ghc-rule); border-radius: 14px; background: var(--ghc-surface); }
-.ghc-memory-slot-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.ghc-memory-slot-label { font-size: 12.5px; font-weight: 700; color: var(--ghc-ink); }
-.ghc-memory-slot-meta { margin-left: auto; font-size: 11px; color: var(--ghc-muted); }
-.ghc-memory-textarea { width: 100%; box-sizing: border-box; min-height: 92px; resize: vertical; background: var(--ghc-bg); border: 1px solid var(--ghc-rule); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 12.5px; line-height: 1.55; color: var(--ghc-ink); }
-.ghc-memory-textarea:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-memory-slot-foot { display: flex; align-items: center; gap: 8px; }
-.ghc-memory-history { display: flex; flex-direction: column; gap: 4px; }
-.ghc-memory-history summary { cursor: pointer; color: var(--ghc-muted); font-size: 11.5px; font-weight: 600; }
-.ghc-memory-history-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-.ghc-memory-rev { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--ghc-bg); }
-.ghc-memory-rev-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--ghc-ink); max-height: 80px; overflow-y: auto; }
+.rl-memory { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+.rl-memory-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.rl-memory-tab { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; cursor: pointer; }
+.rl-memory-tab:hover { color: var(--rl-ink); background: var(--rl-hover); }
+.rl-memory-tab.is-active { color: var(--rl-accent); background: var(--rl-tint); }
+.rl-memory-tab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-memory-slot { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--rl-rule); border-radius: 14px; background: var(--rl-surface); }
+.rl-memory-slot-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.rl-memory-slot-label { font-size: 12.5px; font-weight: 700; color: var(--rl-ink); }
+.rl-memory-slot-meta { margin-left: auto; font-size: 11px; color: var(--rl-muted); }
+.rl-memory-textarea { width: 100%; box-sizing: border-box; min-height: 92px; resize: vertical; background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 12.5px; line-height: 1.55; color: var(--rl-ink); }
+.rl-memory-textarea:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-memory-slot-foot { display: flex; align-items: center; gap: 8px; }
+.rl-memory-history { display: flex; flex-direction: column; gap: 4px; }
+.rl-memory-history summary { cursor: pointer; color: var(--rl-muted); font-size: 11.5px; font-weight: 600; }
+.rl-memory-history-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.rl-memory-rev { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--rl-bg); }
+.rl-memory-rev-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--rl-ink); max-height: 80px; overflow-y: auto; }
 
-.ghc-memory-scope { display: flex; flex-direction: column; gap: 10px; }
-.ghc-thread-context { margin: 8px 20px 0; border: 1px solid var(--ghc-rule); border-radius: 12px; background: var(--ghc-surface); flex-shrink: 0; }
-.ghc-thread-context > summary { cursor: pointer; padding: 8px 12px; font-size: 11.5px; font-weight: 600; color: var(--ghc-muted); list-style: none; }
-.ghc-thread-context > summary::-webkit-details-marker { display: none; }
-.ghc-thread-context[open] > summary { color: var(--ghc-ink); border-bottom: 1px solid var(--ghc-rule); }
-.ghc-thread-context-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-.ghc-thread-context .ghc-memory-slot { padding: 10px 12px; border-radius: 12px; }
+.rl-memory-scope { display: flex; flex-direction: column; gap: 10px; }
+.rl-thread-context { margin: 8px 20px 0; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); flex-shrink: 0; }
+.rl-thread-context > summary { cursor: pointer; padding: 8px 12px; font-size: 11.5px; font-weight: 600; color: var(--rl-muted); list-style: none; }
+.rl-thread-context > summary::-webkit-details-marker { display: none; }
+.rl-thread-context[open] > summary { color: var(--rl-ink); border-bottom: 1px solid var(--rl-rule); }
+.rl-thread-context-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.rl-thread-context .rl-memory-slot { padding: 10px 12px; border-radius: 12px; }
 
 
 
-.ghc-inbox-page { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--ghc-bg); }
-.ghc-inbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 24px; display: flex; flex-direction: column; gap: 18px; }
-.ghc-inbox-section { display: flex; flex-direction: column; gap: 8px; }
-.ghc-inbox-list { display: flex; flex-direction: column; gap: 6px; }
-.ghc-inbox-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--ghc-rule); border-radius: 12px; background: var(--ghc-surface); }
-.ghc-inbox-kind { flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--ghc-tint); color: var(--ghc-accent); }
-.ghc-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; appearance: none; border: 0; background: transparent; padding: 0; text-align: left; color: inherit; font: inherit; border-radius: 6px; }
-.ghc-inbox-main-button { cursor: pointer; }
-.ghc-inbox-main-button:hover .ghc-inbox-title { color: var(--ghc-accent); }
-.ghc-inbox-title { font-size: 12.5px; font-weight: 600; color: var(--ghc-ink); overflow-wrap: anywhere; }
-.ghc-inbox-meta { font-size: 11px; color: var(--ghc-muted); }
-.ghc-inbox-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #3f66f0); color: var(--dsw-alias-label-primary-foreground, #fff); font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.rl-inbox-page { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--rl-bg); }
+.rl-inbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 24px; display: flex; flex-direction: column; gap: 18px; }
+.rl-inbox-section { display: flex; flex-direction: column; gap: 8px; }
+.rl-inbox-list { display: flex; flex-direction: column; gap: 6px; }
+.rl-inbox-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); }
+.rl-inbox-kind { flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); }
+.rl-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; appearance: none; border: 0; background: transparent; padding: 0; text-align: left; color: inherit; font: inherit; border-radius: 6px; }
+.rl-inbox-main-button { cursor: pointer; }
+.rl-inbox-main-button:hover .rl-inbox-title { color: var(--rl-accent); }
+.rl-inbox-title { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-inbox-meta { font-size: 11px; color: var(--rl-muted); }
+.rl-inbox-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #3f66f0); color: var(--dsw-alias-label-primary-foreground, #fff); font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 
-.ghc-inbox-entry { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 6px; padding: 7px 10px; appearance: none; border: 0; border-radius: 10px; background: transparent; color: var(--ghc-ink); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
-.ghc-inbox-entry:hover { background: var(--ghc-hover); }
-.ghc-inbox-entry:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 1px; }
-.ghc-inbox-entry-label { flex: 1; min-width: 0; }
+.rl-inbox-entry { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 6px; padding: 7px 10px; appearance: none; border: 0; border-radius: 10px; background: transparent; color: var(--rl-ink); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.rl-inbox-entry:hover { background: var(--rl-hover); }
+.rl-inbox-entry:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.rl-inbox-entry-label { flex: 1; min-width: 0; }
 
 @container ghc (max-width: 560px) {
-  .ghc-body { flex-direction: column; }
-  .ghc-body:not(.has-selection) .ghc-main-slot { display: none; }
-  .ghc-body.has-selection .ghc-sidebar { display: none; }
-  .ghc-sidebar { width: auto; flex: 1 1 auto; max-height: none; border-right: 0; border-bottom: 0; }
-  .ghc-back { display: inline-flex; }
-  .ghc-header { gap: 6px; padding: 10px 10px 8px; }
-  .ghc-workspace-select { max-width: 150px; }
-  .ghc-workspace-manual { flex-basis: 100%; }
-  .ghc-sidebar-head { padding: 10px 12px; }
-  .ghc-scroll { padding: 0 12px 12px; }
-  .ghc-composer { padding: 8px 12px 10px; }
-  .ghc-thread-head { padding: 10px 12px 10px; }
-  .ghc-members { padding: 12px; }
-  .ghc-branch { padding: 10px 12px; }
-  .ghc-form-screen { padding: 16px 12px 20px; }
-  .ghc-form-card { padding: 18px 16px; border-radius: 14px; gap: 16px; }
-  .ghc-form-foot { flex-wrap: wrap; }
+  .rl-body { flex-direction: column; }
+  .rl-body:not(.has-selection) .rl-main-slot { display: none; }
+  .rl-body.has-selection .rl-sidebar { display: none; }
+  .rl-sidebar { width: auto; flex: 1 1 auto; max-height: none; border-right: 0; border-bottom: 0; }
+  .rl-back { display: inline-flex; }
+  .rl-header { gap: 6px; padding: 10px 10px 8px; }
+  .rl-workspace-select { max-width: 150px; }
+  .rl-workspace-manual { flex-basis: 100%; }
+  .rl-sidebar-head { padding: 10px 12px; }
+  .rl-scroll { padding: 0 12px 12px; }
+  .rl-composer { padding: 8px 12px 10px; }
+  .rl-thread-head { padding: 10px 12px 10px; }
+  .rl-members { padding: 12px; }
+  .rl-branch { padding: 10px 12px; }
+  .rl-form-screen { padding: 16px 12px 20px; }
+  .rl-form-card { padding: 18px 16px; border-radius: 14px; gap: 16px; }
+  .rl-form-foot { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ghc-root *, .ghc-root *::before, .ghc-root *::after { transition: none !important; animation: none !important; }
-  .ghc-scroll { scroll-behavior: auto; }
+  .rl-root *, .rl-root *::before, .rl-root *::after { transition: none !important; animation: none !important; }
+  .rl-scroll { scroll-behavior: auto; }
 }
 `
 
@@ -1311,38 +1342,38 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
     }
 
     function SkeletonList() {
-      return h('div', { className: 'ghc-list', 'aria-hidden': 'true' },
-        [0, 1, 2, 3, 4].map((i) => h('div', { key: i, className: 'ghc-skel-row' },
-          h('div', { className: 'ghc-skel', style: { width: '34%' } }),
-          h('div', { className: 'ghc-skel', style: { width: '82%', marginTop: 6 } }),
-          h('div', { className: 'ghc-skel', style: { width: '58%', marginTop: 6 } }),
+      return h('div', { className: 'rl-list', 'aria-hidden': 'true' },
+        [0, 1, 2, 3, 4].map((i) => h('div', { key: i, className: 'rl-skel-row' },
+          h('div', { className: 'rl-skel', style: { width: '34%' } }),
+          h('div', { className: 'rl-skel', style: { width: '82%', marginTop: 6 } }),
+          h('div', { className: 'rl-skel', style: { width: '58%', marginTop: 6 } }),
         )),
       )
     }
 
     function ThreadList({ threads, selected, onSelect, loading, error }) {
       if (loading) return h(SkeletonList)
-      if (error) return h('div', { className: 'ghc-empty ghc-error' }, error)
-      if (!threads.length) return h('div', { className: 'ghc-empty' }, '这个仓库还没有 issue 或 PR。')
-      return h('div', { className: 'ghc-list' },
+      if (error) return h('div', { className: 'rl-empty rl-error' }, error)
+      if (!threads.length) return h('div', { className: 'rl-empty' }, '这个仓库还没有 issue 或 PR。')
+      return h('div', { className: 'rl-list' },
         threads.map((t) => h('button', {
           key: t.number, type: 'button',
-          className: 'ghc-item'
+          className: 'rl-item'
             + (selected === t.number ? ' is-active' : '')
             + (t.archived ? ' is-archived' : ''),
           'aria-current': selected === t.number ? 'true' : undefined,
           onClick: () => onSelect(t.number), title: t.title,
         },
-          h('div', { className: 'ghc-item-kicker' },
-            h('span', { className: 'ghc-num' }, '#' + t.number),
-            h('span', { className: 'ghc-badge' }, t.isPull ? 'PR' : 'Issue'),
-            t.state && t.state !== 'open' ? h('span', { className: 'ghc-badge' }, t.state) : null,
+          h('div', { className: 'rl-item-kicker' },
+            h('span', { className: 'rl-num' }, '#' + t.number),
+            h('span', { className: 'rl-badge' }, t.isPull ? 'PR' : 'Issue'),
+            t.state && t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
           ),
-          h('div', { className: 'ghc-item-title' }, t.title),
+          h('div', { className: 'rl-item-title' }, t.title),
           // Author + relative time, nothing else: the comment count is only
           // interesting once you are inside, and a wall-clock timestamp is the
           // noisiest way to say "recent". Full time stays on hover.
-          h('div', { className: 'ghc-meta', title: t.updatedAt ? when(t.updatedAt) : undefined },
+          h('div', { className: 'rl-meta', title: t.updatedAt ? when(t.updatedAt) : undefined },
             '@' + t.author + (t.updatedAt ? ' · ' + relativeWhen(t.updatedAt) : '')),
         )),
       )
@@ -1358,20 +1389,20 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const [imgFailed, setImgFailed] = useState(false)
       const tone = avatarTone(facts.login)
       const avatar = facts.avatarUrl && !imgFailed
-        ? h('img', { className: 'ghc-usercard-avatar', src: facts.avatarUrl, alt: '', onError: () => setImgFailed(true) })
-        : h('span', { className: 'ghc-usercard-avatar ghc-usercard-avatar-fallback', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, facts.login.slice(0, 1).toUpperCase())
-      return h('div', { className: 'ghc-usercard', role: 'dialog', 'aria-label': '@' + facts.login, style: { top: anchor.top + 'px', left: anchor.left + 'px' } },
-        h('div', { className: 'ghc-usercard-head' },
+        ? h('img', { className: 'rl-usercard-avatar', src: facts.avatarUrl, alt: '', onError: () => setImgFailed(true) })
+        : h('span', { className: 'rl-usercard-avatar rl-usercard-avatar-fallback', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, facts.login.slice(0, 1).toUpperCase())
+      return h('div', { className: 'rl-usercard', role: 'dialog', 'aria-label': '@' + facts.login, style: { top: anchor.top + 'px', left: anchor.left + 'px' } },
+        h('div', { className: 'rl-usercard-head' },
           avatar,
-          h('div', { className: 'ghc-usercard-id', minWidth: 0 },
-            h('div', { className: 'ghc-usercard-name' }, facts.displayName),
-            h('div', { className: 'ghc-meta' }, '@' + facts.login),
+          h('div', { className: 'rl-usercard-id', minWidth: 0 },
+            h('div', { className: 'rl-usercard-name' }, facts.displayName),
+            h('div', { className: 'rl-meta' }, '@' + facts.login),
           ),
         ),
-        h('div', { className: 'ghc-meta' }, facts.messageCount + ' 条消息' + (facts.isMember ? ' · 成员' : '')),
-        h('div', { className: 'ghc-usercard-actions' },
-          h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini', onClick: () => onMention(facts.login) }, '@ 提及'),
-          h('a', { className: 'ghc-btn ghc-btn-mini', href: facts.profileUrl, target: '_blank', rel: 'noopener noreferrer' }, '主页 ↗'),
+        h('div', { className: 'rl-meta' }, facts.messageCount + ' 条消息' + (facts.isMember ? ' · 成员' : '')),
+        h('div', { className: 'rl-usercard-actions' },
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => onMention(facts.login) }, '@ 提及'),
+          h('a', { className: 'rl-btn rl-btn-mini', href: facts.profileUrl, target: '_blank', rel: 'noopener noreferrer' }, '主页 ↗'),
         ),
       )
     }
@@ -1415,11 +1446,11 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         window.addEventListener('resize', follow)
         return () => { window.removeEventListener('scroll', follow, true); window.removeEventListener('resize', follow) }
       }, [open])
-      return h('span', { className: 'ghc-author-wrap', onMouseEnter: show, onMouseLeave: hide },
+      return h('span', { className: 'rl-author-wrap', onMouseEnter: show, onMouseLeave: hide },
         h('button', {
           ref: btnRef,
-          type: 'button', className: 'ghc-author', 'aria-expanded': open ? 'true' : 'false',
-          'data-ghc-popover-toggle': '',
+          type: 'button', className: 'rl-author', 'aria-expanded': open ? 'true' : 'false',
+          'data-rl-popover-toggle': '',
           // Keyboard focus opens the card; a mouse click also focuses, and
           // must not re-open what the click just toggled.
           onFocus: (e) => { try { if (e.target.matches(':focus-visible')) show() } catch { show() } },
@@ -1453,7 +1484,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       useEffect(() => {
         if (menuId === null && pickerId === null) return undefined
         const onDown = (e) => {
-          if (e.target && e.target.closest && e.target.closest('.ghc-msg-menu, .ghc-reaction-picker, .ghc-usercard, [data-ghc-popover-toggle]')) return
+          if (e.target && e.target.closest && e.target.closest('.rl-msg-menu, .rl-reaction-picker, .rl-usercard, [data-rl-popover-toggle]')) return
           setMenuId(null)
           setPickerId(null)
         }
@@ -1581,10 +1612,10 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         const targetAuthor = replyTarget ? replyTarget.author : undefined
         Promise.resolve(onSend(target, targetAuthor)).then(() => { setReplyTarget(null); setQuoteOriginal(false) }).catch(() => {})
       }
-      const backButton = onBack ? h('button', { type: 'button', className: 'ghc-back', onClick: onBack }, '← 返回') : null
-      if (loading && !detail) return h('div', { className: 'ghc-main' }, backButton, h(SkeletonList))
-      if (error) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty ghc-error' }, error))
-      if (!detail) return h('div', { className: 'ghc-main' }, backButton, h('div', { className: 'ghc-empty' }, '选择一个频道'))
+      const backButton = onBack ? h('button', { type: 'button', className: 'rl-back', onClick: onBack }, '← 返回') : null
+      if (loading && !detail) return h('div', { className: 'rl-main' }, backButton, h(SkeletonList))
+      if (error) return h('div', { className: 'rl-main' }, backButton, h('div', { className: 'rl-empty rl-error' }, error))
+      if (!detail) return h('div', { className: 'rl-main' }, backButton, h('div', { className: 'rl-empty' }, '选择一个频道'))
       const t = detail.thread
       const mentionMatch = /(?:^|\s)@([A-Za-z0-9_.-]*)$/.exec(draft || '')
       const people = Array.from(new Set([viewerLogin, t.author, ...detail.comments.map((c) => c.author)])).filter(Boolean)
@@ -1645,12 +1676,12 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         const isMine = Boolean(viewerLogin && c.author === viewerLogin)
         const editing = editingId === c.id
         const items = reactions[c.id] || []
-        return h('div', { key: c.id, className: 'ghc-msg' + (grouped ? ' is-grouped' : '') },
+        return h('div', { key: c.id, className: 'rl-msg' + (grouped ? ' is-grouped' : '') },
           grouped
-            ? h('span', { className: 'ghc-msg-avatar ghc-msg-avatar-empty', 'aria-hidden': 'true' })
-            : h('span', { className: 'ghc-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
-          h('div', { className: 'ghc-msg-body' },
-            grouped ? null : h('div', { className: 'ghc-msg-head' },
+            ? h('span', { className: 'rl-msg-avatar rl-msg-avatar-empty', 'aria-hidden': 'true' })
+            : h('span', { className: 'rl-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
+          h('div', { className: 'rl-msg-body' },
+            grouped ? null : h('div', { className: 'rl-msg-head' },
               h(AuthorButton, {
                 id: 'h:' + c.id,
                 login: c.author,
@@ -1658,85 +1689,85 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
                 cardId, setCardId,
                 onMention: mentionSomeone,
               }),
-              c.agent ? h('span', { className: 'ghc-agent-badge' }, 'AGENT') : null,
-              /\[bot\]$/.test(c.author) ? h('span', { className: 'ghc-bot-badge' }, 'BOT') : null,
-              c.createdAt ? h('time', { className: 'ghc-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
+              c.agent ? h('span', { className: 'rl-agent-badge' }, 'AGENT') : null,
+              /\[bot\]$/.test(c.author) ? h('span', { className: 'rl-bot-badge' }, 'BOT') : null,
+              c.createdAt ? h('time', { className: 'rl-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
             ),
             editing
-              ? h('div', { className: 'ghc-msg-edit' },
-                  h('textarea', { className: 'ghc-textarea ghc-edit-textarea', value: editDraft, onChange: (e) => setEditDraft(e.target.value), 'aria-label': '编辑评论' }),
-                  h('div', { className: 'ghc-msg-edit-actions' },
-                    h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini', onClick: () => { setEditingId(null); setEditDraft('') } }, '取消'),
-                    h('button', { type: 'button', className: 'ghc-send ghc-send-text', disabled: busyId === 'edit:' + c.id || !editDraft.trim(), onClick: () => saveEdit(c) }, busyId === 'edit:' + c.id ? '保存中…' : '保存'),
+              ? h('div', { className: 'rl-msg-edit' },
+                  h('textarea', { className: 'rl-textarea rl-edit-textarea', value: editDraft, onChange: (e) => setEditDraft(e.target.value), 'aria-label': '编辑评论' }),
+                  h('div', { className: 'rl-msg-edit-actions' },
+                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => { setEditingId(null); setEditDraft('') } }, '取消'),
+                    h('button', { type: 'button', className: 'rl-send rl-send-text', disabled: busyId === 'edit:' + c.id || !editDraft.trim(), onClick: () => saveEdit(c) }, busyId === 'edit:' + c.id ? '保存中…' : '保存'),
                   ),
                 )
-              : h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(c.body, 'm' + c.id + '-', { mention: mentionNode })),
+              : h('div', { className: 'rl-body-text rl-md' }, renderMarkdown(c.body, 'm' + c.id + '-', { mention: mentionNode })),
             // Hover bar stays at ONE level: add-reaction, reply, and a "more"
             // menu. Quick emojis and the long tail of actions live one click
             // deeper so the bar never covers half a line in a 360px column.
-            h('div', { className: 'ghc-msg-actions', role: 'toolbar', 'aria-label': '消息操作' },
+            h('div', { className: 'rl-msg-actions', role: 'toolbar', 'aria-label': '消息操作' },
               reactionsEnabled ? h('button', {
-                type: 'button', className: 'ghc-msg-act ghc-msg-act-icon', title: '表情回应', 'aria-label': '添加表情回应',
+                type: 'button', className: 'rl-msg-act rl-msg-act-icon', title: '表情回应', 'aria-label': '添加表情回应',
                 'aria-expanded': pickerId === c.id ? 'true' : 'false', disabled: busyId === 'react:' + c.id,
-                'data-ghc-popover-toggle': '',
+                'data-rl-popover-toggle': '',
                 onClick: () => { setMenuId(null); setPickerId((cur) => (cur === c.id ? null : c.id)) },
               }, h(SmilePlusIcon)) : null,
-              h('button', { type: 'button', className: 'ghc-msg-act ghc-msg-act-reply', onClick: () => {
+              h('button', { type: 'button', className: 'rl-msg-act rl-msg-act-reply', onClick: () => {
                 const rid = rootIdOf.get(c.id) || c.id
                 setReplyTarget({ id: rid, author: c.author, body: String(c.body || '') })
                 if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
               } }, h(ReplyIcon), h('span', null, '回复')),
-              h('span', { className: 'ghc-msg-actions-sep', 'aria-hidden': 'true' }),
-              h('div', { className: 'ghc-menu-wrap' },
+              h('span', { className: 'rl-msg-actions-sep', 'aria-hidden': 'true' }),
+              h('div', { className: 'rl-menu-wrap' },
                 h('button', {
-                  type: 'button', className: 'ghc-msg-act ghc-msg-act-icon', title: '更多', 'aria-label': '更多操作',
+                  type: 'button', className: 'rl-msg-act rl-msg-act-icon', title: '更多', 'aria-label': '更多操作',
                   'aria-haspopup': 'menu', 'aria-expanded': menuId === c.id ? 'true' : 'false',
-                  'data-ghc-popover-toggle': '',
+                  'data-rl-popover-toggle': '',
                   onClick: () => { setPickerId(null); setMenuId((cur) => (cur === c.id ? null : c.id)) },
                 }, h(MoreIcon)),
-                menuId === c.id ? h('div', { className: 'ghc-menu ghc-msg-menu', role: 'menu', 'aria-label': '更多操作' },
-                  h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); copyLink(c) } }, h(LinkIcon), '复制链接'),
-                  isMine ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
-                  isMine ? h('button', { type: 'button', className: 'ghc-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); startEdit(c) } }, h(EditIcon), '编辑') : null,
-                  isMine ? h('button', { type: 'button', className: 'ghc-menu-item ghc-menu-item-danger', role: 'menuitem', disabled: busyId === 'del:' + c.id, onClick: () => { setMenuId(null); removeComment(c) } }, h(TrashIcon), '删除') : null,
+                menuId === c.id ? h('div', { className: 'rl-menu rl-msg-menu', role: 'menu', 'aria-label': '更多操作' },
+                  h('button', { type: 'button', className: 'rl-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); copyLink(c) } }, h(LinkIcon), '复制链接'),
+                  isMine ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
+                  isMine ? h('button', { type: 'button', className: 'rl-menu-item', role: 'menuitem', onClick: () => { setMenuId(null); startEdit(c) } }, h(EditIcon), '编辑') : null,
+                  isMine ? h('button', { type: 'button', className: 'rl-menu-item rl-menu-item-danger', role: 'menuitem', disabled: busyId === 'del:' + c.id, onClick: () => { setMenuId(null); removeComment(c) } }, h(TrashIcon), '删除') : null,
                 ) : null,
               ),
             ),
             // Reactions row: only the pills that exist. Adding one is the
             // smile toggle in the hover bar (same picker); no standing "＋"
             // pill at rest — it duplicated that button and always occupied a row.
-            reactionsEnabled && (items.length || pickerId === c.id) ? h('div', { className: 'ghc-reactions' },
+            reactionsEnabled && (items.length || pickerId === c.id) ? h('div', { className: 'rl-reactions' },
               items.map((r) => h('button', {
-                key: r.content, type: 'button', className: 'ghc-reaction', title: '切换 ' + (REACTION_EMOJI[r.content] || r.content),
+                key: r.content, type: 'button', className: 'rl-reaction', title: '切换 ' + (REACTION_EMOJI[r.content] || r.content),
                 disabled: busyId === 'react:' + c.id, onClick: () => doReact(c.id, r.content),
               },
-                h('span', { className: 'ghc-reaction-emoji', 'aria-hidden': 'true' }, REACTION_EMOJI[r.content] || r.content),
-                h('span', { className: 'ghc-reaction-count' }, r.count),
-                h('span', { className: 'ghc-sr' }, (REACTION_EMOJI[r.content] || r.content) + ' ' + r.count),
+                h('span', { className: 'rl-reaction-emoji', 'aria-hidden': 'true' }, REACTION_EMOJI[r.content] || r.content),
+                h('span', { className: 'rl-reaction-count' }, r.count),
+                h('span', { className: 'rl-sr' }, (REACTION_EMOJI[r.content] || r.content) + ' ' + r.count),
               )),
-              pickerId === c.id ? h('div', { className: 'ghc-reaction-picker', role: 'group', 'aria-label': '选择表情' },
+              pickerId === c.id ? h('div', { className: 'rl-reaction-picker', role: 'group', 'aria-label': '选择表情' },
                 Object.keys(REACTION_EMOJI).map((content) => h('button', {
-                  key: content, type: 'button', className: 'ghc-reaction-option', title: '用 ' + REACTION_EMOJI[content] + ' 回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
+                  key: content, type: 'button', className: 'rl-reaction-option', title: '用 ' + REACTION_EMOJI[content] + ' 回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
                   onClick: () => { setPickerId(null); doReact(c.id, content) },
                 }, REACTION_EMOJI[content])),
-                h('button', { type: 'button', className: 'ghc-reaction-option ghc-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, '×'),
+                h('button', { type: 'button', className: 'rl-reaction-option rl-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, '×'),
               ) : null,
             ) : null,
-            depth === 0 && (childrenOf.get(c.id) || []).length ? h('div', { className: 'ghc-thread-replies' },
-              h('button', { type: 'button', className: 'ghc-thread-toggle', 'aria-expanded': collapsedThreads[c.id] ? 'false' : 'true', onClick: () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] })) },
-                h(ThreadIcon, { size: 14, className: 'ghc-thread-icon' }),
-                h('span', { className: 'ghc-thread-label' }, (childrenOf.get(c.id) || []).length + ' 条回复'),
+            depth === 0 && (childrenOf.get(c.id) || []).length ? h('div', { className: 'rl-thread-replies' },
+              h('button', { type: 'button', className: 'rl-thread-toggle', 'aria-expanded': collapsedThreads[c.id] ? 'false' : 'true', onClick: () => setCollapsedThreads((prev) => ({ ...prev, [c.id]: !prev[c.id] })) },
+                h(ThreadIcon, { size: 14, className: 'rl-thread-icon' }),
+                h('span', { className: 'rl-thread-label' }, (childrenOf.get(c.id) || []).length + ' 条回复'),
                 (() => {
                   const kids = childrenOf.get(c.id) || []
                   const last = kids[kids.length - 1]
                   if (!last) return null
                   const tone = avatarTone(last.author)
-                  return h('span', { className: 'ghc-thread-last', title: '最后回复 @' + last.author + ' · ' + when(last.createdAt) },
-                    h('span', { className: 'ghc-msg-avatar ghc-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
-                    h('span', { className: 'ghc-thread-when' }, relativeWhen(last.createdAt)),
+                  return h('span', { className: 'rl-thread-last', title: '最后回复 @' + last.author + ' · ' + when(last.createdAt) },
+                    h('span', { className: 'rl-msg-avatar rl-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
+                    h('span', { className: 'rl-thread-when' }, relativeWhen(last.createdAt)),
                   )
                 })(),
-                h('span', { className: 'ghc-thread-caret', 'aria-hidden': 'true' }, collapsedThreads[c.id] ? '▸' : '▾'),
+                h('span', { className: 'rl-thread-caret', 'aria-hidden': 'true' }, collapsedThreads[c.id] ? '▸' : '▾'),
               ),
               collapsedThreads[c.id] ? null : (childrenOf.get(c.id) || []).map((r, ri) => renderMessage(r, ri, 1)),
             ) : null,
@@ -1745,15 +1776,15 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       }
 
 
-      return h('div', { className: 'ghc-main' },
-        h('div', { className: 'ghc-thread-head' + (channelActions ? ' is-channel' : '') },
+      return h('div', { className: 'rl-main' },
+        h('div', { className: 'rl-thread-head' + (channelActions ? ' is-channel' : '') },
           backButton,
           // Row 1: star · name · ⋯ on the right. The ⋯ menu lives here, on the
           // title row, so the header never grows an actions row of its own.
-          h('div', { className: 'ghc-thread-title' },
+          h('div', { className: 'rl-thread-title' },
             channelActions && channelActions.onToggleSub ? h('button', {
               type: 'button',
-              className: 'ghc-sub ' + (channelActions.subscribed ? 'is-on' : ''),
+              className: 'rl-sub ' + (channelActions.subscribed ? 'is-on' : ''),
               title: channelActions.subscribed ? '取消订阅' : '订阅',
               'aria-label': (channelActions.subscribed ? '取消订阅 ' : '订阅 ') + t.title,
               'aria-pressed': channelActions.subscribed ? 'true' : 'false',
@@ -1761,40 +1792,40 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
             }, channelActions.subscribed ? '★' : '☆') : null,
             // A channel's name already reads "#lobby"; the issue number is
             // storage detail, so only issue/PR threads show "#12 · title".
-            h('span', { className: 'ghc-grow' }, channelActions ? t.title : '#' + t.number + ' · ' + t.title),
+            h('span', { className: 'rl-grow' }, channelActions ? t.title : '#' + t.number + ' · ' + t.title),
             // The panel only shows the conversation; open the full issue/PR
             // on the provider for diffs, checks and everything else.
             !channelActions && t.url ? h('a', {
-              className: 'ghc-title-link', href: t.url, target: '_blank', rel: 'noreferrer noopener',
+              className: 'rl-title-link', href: t.url, target: '_blank', rel: 'noreferrer noopener',
               title: openLinkTitle({ provider: repoProvider(repo), private: repoInfo && repoInfo.private, login: viewerLogin }),
               'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
             }, '↗') : null,
-            t.state !== 'open' ? h('span', { className: 'ghc-badge' }, t.state) : null,
-            onWake || channelActions || issueActions ? h('div', { className: 'ghc-menu-wrap', ref: menuRef },
+            t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
+            onWake || channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
               h('button', {
-                type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-menu-btn',
+                type: 'button', className: 'rl-btn rl-btn-ghost rl-menu-btn',
                 'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多',
                 onClick: () => setChannelMenuOpen((v) => !v),
               }, '⋯'),
-              channelMenuOpen ? h('div', { className: 'ghc-menu', role: 'menu' },
-                onWake ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); onWake() } }, '让 Agent 直接处理（不经审核）') : null,
-                issueActions && issueActions.canClose ? h('button', { type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); issueActions.onToggle() } }, issueActions.closed ? '重新打开' : (issueActions.isPull ? '关闭 PR' : '关闭 Issue')) : null,
-                onWake && (channelActions || issueActions) ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
+              channelMenuOpen ? h('div', { className: 'rl-menu', role: 'menu' },
+                onWake ? h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setChannelMenuOpen(false); onWake() } }, '让 Agent 直接处理（不经审核）') : null,
+                issueActions && issueActions.canClose ? h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setChannelMenuOpen(false); issueActions.onToggle() } }, issueActions.closed ? '重新打开' : (issueActions.isPull ? '关闭 PR' : '关闭 Issue')) : null,
+                onWake && (channelActions || issueActions) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 channelActions ? [
-                  h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'ghc-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
+                  h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } }, '编辑频道'),
                   h('button', {
                     key: 'pin',
                     type: 'button', role: 'menuitemcheckbox', 'aria-checked': channelActions.pinned ? 'true' : 'false',
-                    className: 'ghc-menu-item' + (channelActions.pinned ? ' is-checked' : ''),
+                    className: 'rl-menu-item' + (channelActions.pinned ? ' is-checked' : ''),
                     onClick: () => { setChannelMenuOpen(false); channelActions.onTogglePin() },
-                  }, h('span', { className: 'ghc-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : ''), '置顶'),
+                  }, h('span', { className: 'rl-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : ''), '置顶'),
                 ] : null,
                 // Archive is personal and local, so it is the one list action
                 // every thread has — even where closing is not permitted.
-                (channelActions || issueActions) ? h('div', { className: 'ghc-menu-sep', role: 'separator' }) : null,
+                (channelActions || issueActions) ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 (channelActions || issueActions) ? h('button', {
                   type: 'button', role: 'menuitem',
-                  className: 'ghc-menu-item',
+                  className: 'rl-menu-item',
                   onClick: () => { setChannelMenuOpen(false); (channelActions || issueActions).onArchive() },
                 }, (channelActions || issueActions).archived ? '取消归档' : '归档') : null,
               ) : null,
@@ -1803,8 +1834,8 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           // Row 2: a channel shows its topic as one quiet line (what Slack
           // does); an issue/PR thread shows its author and age. Never both.
           channelActions
-            ? (t.body ? h('div', { className: 'ghc-topic', title: t.body }, t.body) : null)
-            : h('div', { className: 'ghc-meta' }, (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt)),
+            ? (t.body ? h('div', { className: 'rl-topic', title: t.body }, t.body) : null)
+            : h('div', { className: 'rl-meta' }, (t.isPull ? 'PR' : 'Issue') + ' · @' + t.author + ' · ' + when(t.createdAt)),
         ),
         repo && detail ? h(ThreadContextPanel, {
           repo, number: detail.number,
@@ -1813,25 +1844,25 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
             ? roots.map((c) => ({ id: c.id, label: '@' + c.author + ' · ' + String(c.body || '').replace(/\s+/g, ' ').trim().slice(0, 36) }))
             : [],
         }) : null,
-        h('div', { className: 'ghc-scroll', ref: scrollRef },
+        h('div', { className: 'rl-scroll', ref: scrollRef },
           // Issues keep the body as a card (it is the report itself); channels
           // already showed their topic in the header.
-          !channelActions && t.body ? h('div', { className: 'ghc-topic ghc-topic-body' },
-            h('div', { className: 'ghc-body-text ghc-md' }, renderMarkdown(t.body, 'topic-', { mention: mentionNode })),
+          !channelActions && t.body ? h('div', { className: 'rl-topic rl-topic-body' },
+            h('div', { className: 'rl-body-text rl-md' }, renderMarkdown(t.body, 'topic-', { mention: mentionNode })),
           ) : null,
           roots.map((c, idx) => [
-            dividers.has(idx) ? h('div', { key: 'd' + idx, className: 'ghc-day', role: 'separator', 'aria-label': dividers.get(idx) },
-              h('span', { className: 'ghc-day-pill' }, dividers.get(idx)),
+            dividers.has(idx) ? h('div', { key: 'd' + idx, className: 'rl-day', role: 'separator', 'aria-label': dividers.get(idx) },
+              h('span', { className: 'rl-day-pill' }, dividers.get(idx)),
             ) : null,
             renderMessage(c, idx, 0),
           ]),
         ),
-        h('div', { className: 'ghc-composer' },
-          replyTarget ? h('div', { className: 'ghc-reply-banner', title: replyTarget.body },
+        h('div', { className: 'rl-composer' },
+          replyTarget ? h('div', { className: 'rl-reply-banner', title: replyTarget.body },
             h(ReplyIcon),
-            h('span', { className: 'ghc-reply-banner-text' }, replyBannerLabel(replyTarget)),
+            h('span', { className: 'rl-reply-banner-text' }, replyBannerLabel(replyTarget)),
             h('button', {
-              type: 'button', className: 'ghc-msg-act ghc-reply-quote-toggle', 'aria-pressed': quoteOriginal ? 'true' : 'false',
+              type: 'button', className: 'rl-msg-act rl-reply-quote-toggle', 'aria-pressed': quoteOriginal ? 'true' : 'false',
               title: quoteOriginal ? '不再引用原文' : '把对方的话以引用形式放进输入框',
               onClick: () => {
                 const next = !quoteOriginal
@@ -1844,37 +1875,37 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
                 if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
               },
             }, h(QuoteIcon), '引用原文'),
-            h('button', { type: 'button', className: 'ghc-msg-act', onClick: () => { setReplyTarget(null); setQuoteOriginal(false) } }, '取消'),
+            h('button', { type: 'button', className: 'rl-msg-act', onClick: () => { setReplyTarget(null); setQuoteOriginal(false) } }, '取消'),
           ) : null,
-          flash ? h('div', { className: 'ghc-composer-flash' }, flash) : null,
-          h('div', { className: 'ghc-composer-box' },
+          flash ? h('div', { className: 'rl-composer-flash' }, flash) : null,
+          h('div', { className: 'rl-composer-box' },
             h('textarea', {
               ref: draftRef, rows: 1,
-              className: 'ghc-textarea', value: draft, placeholder: '发消息到 ' + t.title, 'aria-label': '写评论',
+              className: 'rl-textarea', value: draft, placeholder: '发消息到 ' + t.title, 'aria-label': '写评论',
               onChange: (e) => setDraft(e.target.value),
               onKeyDown: (e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendNow() }
               },
             }),
-            mentionCandidates.length ? h('div', { className: 'ghc-mentions' },
+            mentionCandidates.length ? h('div', { className: 'rl-mentions' },
               mentionCandidates.map((login) => h('button', {
-                key: login, type: 'button', className: 'ghc-mention-item', onClick: () => addMention(login),
+                key: login, type: 'button', className: 'rl-mention-item', onClick: () => addMention(login),
               }, '@' + login)),
               viewerLogin ? h('button', {
-                key: '__agent__', type: 'button', className: 'ghc-mention-item ghc-mention-agent', onClick: addAgentMention,
+                key: '__agent__', type: 'button', className: 'rl-mention-item rl-mention-agent', onClick: addAgentMention,
               }, '我的 Agent') : null,
             ) : null,
-            h('div', { className: 'ghc-composer-toolbar' },
-              h('div', { className: 'ghc-composer-tools' },
-                h('button', { type: 'button', className: 'ghc-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => setDraft((draft || '') + '@') }, h(AtIcon)),
-                h('button', { type: 'button', className: 'ghc-tool', title: '加粗', 'aria-label': '加粗', onClick: () => wrapSelection('**') }, h(BoldIcon)),
-                h('button', { type: 'button', className: 'ghc-tool', title: '斜体', 'aria-label': '斜体', onClick: () => wrapSelection('*') }, h(ItalicIcon)),
-                h('button', { type: 'button', className: 'ghc-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h(CodeIcon)),
+            h('div', { className: 'rl-composer-toolbar' },
+              h('div', { className: 'rl-composer-tools' },
+                h('button', { type: 'button', className: 'rl-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => setDraft((draft || '') + '@') }, h(AtIcon)),
+                h('button', { type: 'button', className: 'rl-tool', title: '加粗', 'aria-label': '加粗', onClick: () => wrapSelection('**') }, h(BoldIcon)),
+                h('button', { type: 'button', className: 'rl-tool', title: '斜体', 'aria-label': '斜体', onClick: () => wrapSelection('*') }, h(ItalicIcon)),
+                h('button', { type: 'button', className: 'rl-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h(CodeIcon)),
               ),
-              h('div', { className: 'ghc-composer-actions' },
-                draftNote ? h('span', { className: 'ghc-meta', role: 'status' }, draftNote) : null,
-                sending ? h('span', { className: 'ghc-meta' }, '发送中…') : null,
-                h('button', { type: 'button', className: 'ghc-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
+              h('div', { className: 'rl-composer-actions' },
+                draftNote ? h('span', { className: 'rl-meta', role: 'status' }, draftNote) : null,
+                sending ? h('span', { className: 'rl-meta' }, '发送中…') : null,
+                h('button', { type: 'button', className: 'rl-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
             ),
           ),
@@ -1884,12 +1915,12 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
 
     /** Create a brand-new issue in the current repo (title required, body optional). */
     function Welcome({ onNewChannel, onNewIssue }) {
-      return h('div', { className: 'ghc-main ghc-welcome' },
-        h('div', { className: 'ghc-welcome-inner' },
-          h('div', { className: 'ghc-welcome-mark' }, h(ChatIcon, { size: 22 })),
-          h('div', { className: 'ghc-welcome-actions' },
-            h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary ghc-welcome-btn', onClick: onNewChannel }, '新建频道'),
-            h('button', { type: 'button', className: 'ghc-welcome-link', onClick: onNewIssue }, '新建 Issue'),
+      return h('div', { className: 'rl-main rl-welcome' },
+        h('div', { className: 'rl-welcome-inner' },
+          h('div', { className: 'rl-welcome-mark' }, h(ChatIcon, { size: 22 })),
+          h('div', { className: 'rl-welcome-actions' },
+            h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-welcome-btn', onClick: onNewChannel }, '新建频道'),
+            h('button', { type: 'button', className: 'rl-welcome-link', onClick: onNewIssue }, '新建 Issue'),
           ),
         ),
       )
@@ -1915,25 +1946,25 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         }
       }
 
-      return h('div', { className: 'ghc-main' },
-        h('div', { className: 'ghc-form-screen' },
-          h('div', { className: 'ghc-form-card' },
-            h('div', { className: 'ghc-form-head' },
-              h('h2', { className: 'ghc-form-title' }, '新建 Issue'),
+      return h('div', { className: 'rl-main' },
+        h('div', { className: 'rl-form-screen' },
+          h('div', { className: 'rl-form-card' },
+            h('div', { className: 'rl-form-head' },
+              h('h2', { className: 'rl-form-title' }, '新建 Issue'),
             ),
-            h('div', { className: 'ghc-form-body' },
-              h('label', { className: 'ghc-field' },
-                h('input', { className: 'ghc-input ghc-input-title', placeholder: '标题', 'aria-label': '标题', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
+            h('div', { className: 'rl-form-body' },
+              h('label', { className: 'rl-field' },
+                h('input', { className: 'rl-input rl-input-title', placeholder: '标题', 'aria-label': '标题', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
               ),
-              h('label', { className: 'ghc-field' },
-                h('textarea', { className: 'ghc-textarea ghc-form-textarea', placeholder: '正文', 'aria-label': '正文', value: body, onChange: (e) => setBody(e.target.value) }),
+              h('label', { className: 'rl-field' },
+                h('textarea', { className: 'rl-textarea rl-form-textarea', placeholder: '正文', 'aria-label': '正文', value: body, onChange: (e) => setBody(e.target.value) }),
               ),
-              err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
+              err ? h('div', { className: 'rl-form-error' }, '创建失败：' + err) : null,
             ),
-            h('div', { className: 'ghc-form-foot' },
-              h('div', { className: 'ghc-form-actions' },
-                h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-                h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建 Issue'),
+            h('div', { className: 'rl-form-foot' },
+              h('div', { className: 'rl-form-actions' },
+                h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+                h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建 Issue'),
               ),
             ),
           ),
@@ -1944,32 +1975,32 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
     /** Slack-style channel list: each row is a channel issue in the chat repo. */
     function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onPin }) {
       if (loading) return h(SkeletonList)
-      if (error) return h('div', { className: 'ghc-empty ghc-error' }, error)
-      if (!channels.length) return h('div', { className: 'ghc-empty' }, '还没有频道')
-      return h('div', { className: 'ghc-list' },
+      if (error) return h('div', { className: 'rl-empty rl-error' }, error)
+      if (!channels.length) return h('div', { className: 'rl-empty' }, '还没有频道')
+      return h('div', { className: 'rl-list' },
         channels.map((c) => h('button', {
           key: c.number, type: 'button',
-          className: 'ghc-item'
+          className: 'rl-item'
             + (selected === c.number ? ' is-active' : '')
             + (c.subscribed === false ? ' is-unsubscribed' : '')
             + (c.archived ? ' is-archived' : ''),
           'aria-current': selected === c.number ? 'true' : undefined,
           onClick: () => onSelect(c.number), title: c.title,
         },
-          h('div', { className: 'ghc-item-title' },
-            h('span', { className: 'ghc-grow' },
-              c.pinned ? h('span', { className: 'ghc-badge', style: { marginRight: 6 } }, '置顶') : null,
+          h('div', { className: 'rl-item-title' },
+            h('span', { className: 'rl-grow' },
+              c.pinned ? h('span', { className: 'rl-badge', style: { marginRight: 6 } }, '置顶') : null,
               c.title,
               // A closed channel issue is the repo owner's doing, not this
               // viewer's archive; name it plainly and keep the two apart.
-              c.state && c.state !== 'open' ? h('span', { className: 'ghc-badge', style: { marginLeft: 6 } }, '已关闭') : null,
-              c.unread ? h('span', { className: 'ghc-dot', title: '有未读' }) : null,
+              c.state && c.state !== 'open' ? h('span', { className: 'rl-badge', style: { marginLeft: 6 } }, '已关闭') : null,
+              c.unread ? h('span', { className: 'rl-dot', title: '有未读' }) : null,
             ),
             // Subscription shortcut on the row; the same action also lives in
             // the channel's ⋯ menu.
             onToggleSub && c.subscribed !== undefined ? h('span', {
               role: 'button', tabIndex: 0,
-              className: 'ghc-sub ' + (c.subscribed ? 'is-on' : ''),
+              className: 'rl-sub ' + (c.subscribed ? 'is-on' : ''),
               title: c.subscribed ? '取消订阅这个频道' : '订阅这个频道',
               'aria-label': (c.subscribed ? '取消订阅 ' : '订阅 ') + c.title,
               'aria-pressed': c.subscribed ? 'true' : 'false',
@@ -1978,7 +2009,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
             }, c.subscribed ? '★' : '☆') : null,
             onPin ? h('span', {
               role: 'button', tabIndex: 0,
-              className: 'ghc-row-act' + (c.pinned ? ' is-on' : ''),
+              className: 'rl-row-act' + (c.pinned ? ' is-on' : ''),
               title: c.pinned ? '取消置顶' : '置顶',
               'aria-label': (c.pinned ? '取消置顶 ' : '置顶 ') + c.title,
               'aria-pressed': c.pinned ? 'true' : 'false',
@@ -2011,25 +2042,25 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         }
       }
 
-      return h('div', { className: 'ghc-main' },
-        h('div', { className: 'ghc-form-screen' },
-          h('div', { className: 'ghc-form-card' },
-            h('div', { className: 'ghc-form-head' },
-              h('h2', { className: 'ghc-form-title' }, '新建频道'),
+      return h('div', { className: 'rl-main' },
+        h('div', { className: 'rl-form-screen' },
+          h('div', { className: 'rl-form-card' },
+            h('div', { className: 'rl-form-head' },
+              h('h2', { className: 'rl-form-title' }, '新建频道'),
             ),
-            h('div', { className: 'ghc-form-body' },
-              h('label', { className: 'ghc-field' },
-                h('input', { className: 'ghc-input ghc-input-title', placeholder: '频道名', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
+            h('div', { className: 'rl-form-body' },
+              h('label', { className: 'rl-field' },
+                h('input', { className: 'rl-input rl-input-title', placeholder: '频道名', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
               ),
-              h('label', { className: 'ghc-field' },
-                h('textarea', { className: 'ghc-textarea ghc-form-textarea-sm', placeholder: 'Topic', 'aria-label': 'Topic', value: topic, onChange: (e) => setTopic(e.target.value) }),
+              h('label', { className: 'rl-field' },
+                h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: 'Topic', 'aria-label': 'Topic', value: topic, onChange: (e) => setTopic(e.target.value) }),
               ),
-              err ? h('div', { className: 'ghc-form-error' }, '创建失败：' + err) : null,
+              err ? h('div', { className: 'rl-form-error' }, '创建失败：' + err) : null,
             ),
-            h('div', { className: 'ghc-form-foot' },
-              h('div', { className: 'ghc-form-actions' },
-                h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-                h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建频道'),
+            h('div', { className: 'rl-form-foot' },
+              h('div', { className: 'rl-form-actions' },
+                h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+                h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建频道'),
               ),
             ),
           ),
@@ -2057,25 +2088,25 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         }
       }
 
-      return h('div', { className: 'ghc-main' },
-        h('div', { className: 'ghc-form-screen' },
-          h('div', { className: 'ghc-form-card' },
-            h('div', { className: 'ghc-form-head' },
-              h('h2', { className: 'ghc-form-title' }, '编辑频道'),
+      return h('div', { className: 'rl-main' },
+        h('div', { className: 'rl-form-screen' },
+          h('div', { className: 'rl-form-card' },
+            h('div', { className: 'rl-form-head' },
+              h('h2', { className: 'rl-form-title' }, '编辑频道'),
             ),
-            h('div', { className: 'ghc-form-body' },
-              h('label', { className: 'ghc-field' },
-                h('input', { className: 'ghc-input ghc-input-title', placeholder: '频道名', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value) }),
+            h('div', { className: 'rl-form-body' },
+              h('label', { className: 'rl-field' },
+                h('input', { className: 'rl-input rl-input-title', placeholder: '频道名', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value) }),
               ),
-              h('label', { className: 'ghc-field' },
-                h('textarea', { className: 'ghc-textarea ghc-form-textarea-sm', placeholder: 'Topic', 'aria-label': 'Topic', value: topic, onChange: (e) => setTopic(e.target.value) }),
+              h('label', { className: 'rl-field' },
+                h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: 'Topic', 'aria-label': 'Topic', value: topic, onChange: (e) => setTopic(e.target.value) }),
               ),
-              err ? h('div', { className: 'ghc-form-error' }, '保存失败：' + err) : null,
+              err ? h('div', { className: 'rl-form-error' }, '保存失败：' + err) : null,
             ),
-            h('div', { className: 'ghc-form-foot' },
-              h('div', { className: 'ghc-form-actions' },
-                h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-                h('button', { type: 'button', className: 'ghc-btn ghc-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存'),
+            h('div', { className: 'rl-form-foot' },
+              h('div', { className: 'rl-form-actions' },
+                h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+                h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存'),
               ),
             ),
           ),
@@ -2098,33 +2129,33 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const deviated = tone === 'deviated'
       const inline = variant === 'inline'
       return h('div', {
-        className: 'ghc-repo-strip' + (inline ? ' ghc-repo-strip--inline' : '') + (deviated ? ' is-deviated' : ''),
+        className: 'rl-repo-strip' + (inline ? ' rl-repo-strip--inline' : '') + (deviated ? ' is-deviated' : ''),
         'data-tone': tone,
         role: 'status',
         // Read the visible label, so what a screen reader announces matches
         // what sighted users see (当前项目 / 默认 / 已切换).
         'aria-label': label + ' ' + repo,
       },
-        h('span', { className: 'ghc-repo-dot', 'aria-hidden': 'true' }),
-        h('div', { className: 'ghc-col ghc-grow' },
-          h('div', { className: 'ghc-repo-line' },
+        h('span', { className: 'rl-repo-dot', 'aria-hidden': 'true' }),
+        h('div', { className: 'rl-col rl-grow' },
+          h('div', { className: 'rl-repo-line' },
             (() => {
               const repoUrl = repoWebUrl(repo)
               return repoUrl
-                ? h('a', { className: 'ghc-repo-name', href: repoUrl, target: '_blank', rel: 'noreferrer noopener', title: '在 ' + (repo.startsWith('gitee:') ? 'Gitee' : 'GitHub') + ' 打开 ' + repo }, repo)
-                : h('span', { className: 'ghc-repo-name', title: repo }, repo)
+                ? h('a', { className: 'rl-repo-name', href: repoUrl, target: '_blank', rel: 'noreferrer noopener', title: '在 ' + (repo.startsWith('gitee:') ? 'Gitee' : 'GitHub') + ' 打开 ' + repo }, repo)
+                : h('span', { className: 'rl-repo-name', title: repo }, repo)
             })(),
           ),
           inline
             ? null
-            : h('span', { className: 'ghc-meta ghc-repo-src' },
+            : h('span', { className: 'rl-meta rl-repo-src' },
                 label,
-                deviated && backTo ? h('span', { className: 'ghc-repo-back-hint' }, ' · 项目仓库 ' + backTo) : null,
+                deviated && backTo ? h('span', { className: 'rl-repo-back-hint' }, ' · 项目仓库 ' + backTo) : null,
               ),
         ),
         showBack
           ? h('button', {
-              type: 'button', className: 'ghc-btn ghc-btn-ghost ghc-repo-back',
+              type: 'button', className: 'rl-btn rl-btn-ghost rl-repo-back',
               title: '回到当前项目 ' + backTo, onClick: onBack,
             }, backLabel || (inline ? '回到项目' : '← 回到当前项目'))
           : null,
@@ -2139,11 +2170,11 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
      */
     function WorkspacePicker({ repo, groups, strip, otherRepo, repoDraft, setRepoDraft, onPick, onOther, onCancelOther, onBack }) {
       const deviated = strip.tone === 'deviated'
-      return h('div', { className: 'ghc-workspace' + (deviated ? ' is-deviated' : ''), 'data-tone': strip.tone || 'none' },
-        h('div', { className: 'ghc-row' },
-          h('span', { className: 'ghc-repo-dot', 'aria-hidden': 'true' }),
+      return h('div', { className: 'rl-workspace' + (deviated ? ' is-deviated' : ''), 'data-tone': strip.tone || 'none' },
+        h('div', { className: 'rl-row' },
+          h('span', { className: 'rl-repo-dot', 'aria-hidden': 'true' }),
           h('select', {
-            className: 'ghc-select ghc-workspace-select', 'aria-label': '工作区',
+            className: 'rl-select rl-workspace-select', 'aria-label': '工作区',
             title: strip.tone === 'anchor' && strip.label === '当前项目' ? '跟随当前项目的 git remote' : '切换工作区',
             value: otherRepo ? '__other__' : (repo || ''),
             onChange: (e) => { const v = e.target.value; if (v === '__other__') onOther(); else if (v) onPick(v) },
@@ -2157,14 +2188,14 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           ),
         ),
         otherRepo
-          ? h('div', { className: 'ghc-row ghc-workspace-manual' },
+          ? h('div', { className: 'rl-row rl-workspace-manual' },
               h('input', {
-                className: 'ghc-input', placeholder: 'owner/name 或 gitee:owner/name', 'aria-label': '工作区', autoFocus: true,
+                className: 'rl-input', placeholder: 'owner/name 或 gitee:owner/name', 'aria-label': '工作区', autoFocus: true,
                 value: repoDraft, onChange: (e) => setRepoDraft(e.target.value),
                 onKeyDown: (e) => { if (e.key === 'Enter') onPick(repoDraft.trim()); if (e.key === 'Escape') onCancelOther() },
               }),
-              h('button', { type: 'button', className: 'ghc-btn', onClick: () => onPick(repoDraft.trim()) }, '打开'),
-              h('button', { type: 'button', className: 'ghc-btn ghc-btn-ghost', onClick: onCancelOther }, '取消'),
+              h('button', { type: 'button', className: 'rl-btn', onClick: () => onPick(repoDraft.trim()) }, '打开'),
+              h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: onCancelOther }, '取消'),
             )
           : null,
       )
@@ -2218,50 +2249,50 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         return () => { cancelled = true }
       }, [repo, channelNumber])
 
-      if (phase === 'loading') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '正在读取成员…'))
-      if (phase === 'error') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty ghc-error' }, '无法读取成员：' + error))
+      if (phase === 'loading') return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '正在读取成员…'))
+      if (phase === 'error') return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty rl-error' }, '无法读取成员：' + error))
 
       const strip = repoStatus(facts)
 
-      return h('div', { className: 'ghc-root' },
-        h('div', { className: 'ghc-header' },
+      return h('div', { className: 'rl-root' },
+        h('div', { className: 'rl-header' },
           h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'ghc-title' }, '仓库成员'),
-          h('span', { className: 'ghc-grow' }),
+          h('h2', { className: 'rl-title' }, '仓库成员'),
+          h('span', { className: 'rl-grow' }),
           strip.tone === 'none'
-            ? h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo)
+            ? h('span', { className: 'rl-meta rl-repo', title: repo }, repo)
             : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' }),
         ),
-        error ? h('div', { className: 'ghc-notice' }, error) : null,
-        h('div', { className: 'ghc-members' },
-          h('section', { className: 'ghc-col' },
-            h('h3', { className: 'ghc-section-title' }, '仓库成员' + (data ? ' · ' + data.members.length : '')),
+        error ? h('div', { className: 'rl-notice' }, error) : null,
+        h('div', { className: 'rl-members' },
+          h('section', { className: 'rl-col' },
+            h('h3', { className: 'rl-section-title' }, '仓库成员' + (data ? ' · ' + data.members.length : '')),
             !data
               ? h(SkeletonList)
               : data.members.length === 0
-                ? h('div', { className: 'ghc-empty' }, '这个仓库还没有协作者。')
-                : h('div', { className: 'ghc-member-list' },
-                    data.members.map((m) => h('div', { key: m.login, className: 'ghc-member' },
-                      m.avatarUrl ? h('img', { className: 'ghc-avatar', src: m.avatarUrl, alt: '' }) : h('span', { className: 'ghc-avatar' }),
-                      h('span', { className: 'ghc-member-name' }, '@' + m.login + (m.name && m.name !== m.login ? ' · ' + m.name : '')),
-                      h('span', { className: 'ghc-grow' }),
-                      h('span', { className: 'ghc-badge' }, m.role),
+                ? h('div', { className: 'rl-empty' }, '这个仓库还没有协作者。')
+                : h('div', { className: 'rl-member-list' },
+                    data.members.map((m) => h('div', { key: m.login, className: 'rl-member' },
+                      m.avatarUrl ? h('img', { className: 'rl-avatar', src: m.avatarUrl, alt: '' }) : h('span', { className: 'rl-avatar' }),
+                      h('span', { className: 'rl-member-name' }, '@' + m.login + (m.name && m.name !== m.login ? ' · ' + m.name : '')),
+                      h('span', { className: 'rl-grow' }),
+                      h('span', { className: 'rl-badge' }, m.role),
                     )),
                   ),
           ),
-          channels.length ? h('section', { className: 'ghc-col' },
-            h('h3', { className: 'ghc-section-title' }, '频道参与者'),
-            h('select', { className: 'ghc-select', value: channelNumber, 'aria-label': '频道', onChange: (e) => setChannelNumber(e.target.value) },
+          channels.length ? h('section', { className: 'rl-col' },
+            h('h3', { className: 'rl-section-title' }, '频道参与者'),
+            h('select', { className: 'rl-select', value: channelNumber, 'aria-label': '频道', onChange: (e) => setChannelNumber(e.target.value) },
               h('option', { value: '' }, '选择频道'),
               channels.map((c) => h('option', { key: c.number, value: String(c.number) }, c.title)),
             ),
             channelNumber && data && data.participants
-              ? h('div', { className: 'ghc-col' },
-                  h('div', { className: 'ghc-member-list' },
-                    data.participants.map((p) => h('div', { key: p.login, className: 'ghc-member' },
-                      h('span', { className: 'ghc-member-name' }, '@' + p.login),
-                      h('span', { className: 'ghc-grow' }),
-                      h('span', { className: 'ghc-meta' }, p.messages + ' 条'),
+              ? h('div', { className: 'rl-col' },
+                  h('div', { className: 'rl-member-list' },
+                    data.participants.map((p) => h('div', { key: p.login, className: 'rl-member' },
+                      h('span', { className: 'rl-member-name' }, '@' + p.login),
+                      h('span', { className: 'rl-grow' }),
+                      h('span', { className: 'rl-meta' }, p.messages + ' 条'),
                     )),
                   ),
                 )
@@ -2348,54 +2379,54 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       }
       const strip = repoStatus(facts)
 
-      return h('div', { className: 'ghc-root' },
-        h('div', { className: 'ghc-header' },
+      return h('div', { className: 'rl-root' },
+        h('div', { className: 'rl-header' },
           h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'ghc-title' }, '记忆'),
-          h('span', { className: 'ghc-grow' }),
+          h('h2', { className: 'rl-title' }, '记忆'),
+          h('span', { className: 'rl-grow' }),
           repo && strip.tone !== 'none'
             ? h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
-            : (repo ? h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo) : null),
+            : (repo ? h('span', { className: 'rl-meta rl-repo', title: repo }, repo) : null),
         ),
-        error ? h('div', { className: 'ghc-notice' }, error) : null,
-        h('div', { className: 'ghc-memory' },
-          loading && !contexts.length ? h('div', { className: 'ghc-empty' }, '正在读取…') : null,
-          !loading && !contexts.length ? h('div', { className: 'ghc-empty' }, '还没有可编辑的记忆。') : null,
-          contexts.map((ctx) => h('section', { key: ctx.scope, className: 'ghc-memory-scope' },
-            h('h3', { className: 'ghc-section-title' }, ctx.label),
+        error ? h('div', { className: 'rl-notice' }, error) : null,
+        h('div', { className: 'rl-memory' },
+          loading && !contexts.length ? h('div', { className: 'rl-empty' }, '正在读取…') : null,
+          !loading && !contexts.length ? h('div', { className: 'rl-empty' }, '还没有可编辑的记忆。') : null,
+          contexts.map((ctx) => h('section', { key: ctx.scope, className: 'rl-memory-scope' },
+            h('h3', { className: 'rl-section-title' }, ctx.label),
             (ctx.slots || []).map((slot) => {
               const key = ctx.scope + ':' + slot.slot
               const draft = drafts[key] ?? ''
               const changed = draft !== (slot.content || '')
               const revs = Array.isArray(slot.revisions) ? slot.revisions : []
               const shown = revs.slice(-5).reverse()
-              return h('div', { key: slot.slot, className: 'ghc-memory-slot' },
-                h('div', { className: 'ghc-memory-slot-head' },
-                  h('span', { className: 'ghc-memory-slot-label' }, slot.label),
-                  h('span', { className: 'ghc-memory-slot-meta' },
+              return h('div', { key: slot.slot, className: 'rl-memory-slot' },
+                h('div', { className: 'rl-memory-slot-head' },
+                  h('span', { className: 'rl-memory-slot-label' }, slot.label),
+                  h('span', { className: 'rl-memory-slot-meta' },
                     slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
                 ),
                 h('textarea', {
-                  className: 'ghc-memory-textarea', value: draft, 'aria-label': slot.label,
+                  className: 'rl-memory-textarea', value: draft, 'aria-label': slot.label,
                   onChange: (e) => setDrafts((prev) => ({ ...prev, [key]: e.target.value })),
                 }),
-                h('div', { className: 'ghc-memory-slot-foot' },
-                  h('span', { className: 'ghc-meta' }, draft.length + '/' + maxChars),
-                  h('span', { className: 'ghc-grow' }),
+                h('div', { className: 'rl-memory-slot-foot' },
+                  h('span', { className: 'rl-meta' }, draft.length + '/' + maxChars),
+                  h('span', { className: 'rl-grow' }),
                   h('button', {
-                    type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost',
+                    type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost',
                     disabled: busyKey === key || !changed || draft.length > maxChars,
                     onClick: () => saveSlot(ctx.scope, slot.slot),
                   }, busyKey === key ? '保存中…' : '保存'),
                 ),
-                revs.length ? h('details', { className: 'ghc-memory-history' },
+                revs.length ? h('details', { className: 'rl-memory-history' },
                   h('summary', null, '历史 · ' + revs.length),
-                  h('div', { className: 'ghc-memory-history-list' },
-                    shown.map((rev, ri) => h('div', { key: ri, className: 'ghc-memory-rev' },
-                      h('span', { className: 'ghc-meta' }, (rev.by === 'agent' ? 'Agent' : '你') + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
-                      h('span', { className: 'ghc-memory-rev-text' }, rev.content || '（空）'),
+                  h('div', { className: 'rl-memory-history-list' },
+                    shown.map((rev, ri) => h('div', { key: ri, className: 'rl-memory-rev' },
+                      h('span', { className: 'rl-meta' }, (rev.by === 'agent' ? 'Agent' : '你') + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
+                      h('span', { className: 'rl-memory-rev-text' }, rev.content || '（空）'),
                       h('button', {
-                        type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', disabled: busyKey === key,
+                        type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busyKey === key,
                         onClick: () => restoreSlot(ctx.scope, slot.slot, revs.length - 1 - ri),
                       }, '恢复'),
                     )),
@@ -2465,37 +2496,37 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const hasContent = slots.some((s) => String((s && s.content) || '').trim())
       if (!hasContent && !error) return null
 
-      return h('details', { className: 'ghc-thread-context' },
+      return h('details', { className: 'rl-thread-context' },
         h('summary', null, '任务上下文'),
-        h('div', { className: 'ghc-thread-context-body' },
-          error ? h('div', { className: 'ghc-notice' }, error) : null,
+        h('div', { className: 'rl-thread-context-body' },
+          error ? h('div', { className: 'rl-notice' }, error) : null,
           isChannel && rootOptions && rootOptions.length ? h('select', {
-            className: 'ghc-select', 'aria-label': '选择消息线程', value: selectedRoot,
+            className: 'rl-select', 'aria-label': '选择消息线程', value: selectedRoot,
             onChange: (e) => setSelectedRoot(e.target.value),
           },
             h('option', { value: '' }, '基础线程'),
             rootOptions.map((r) => h('option', { key: r.id, value: String(r.id) }, r.label)),
           ) : null,
           loading && !slots.length
-            ? h('div', { className: 'ghc-meta' }, '正在读取…')
+            ? h('div', { className: 'rl-meta' }, '正在读取…')
             : slots.map((slot) => {
                 const draft = drafts[slot.slot] ?? ''
                 const changed = draft !== (slot.content || '')
-                return h('div', { key: slot.slot, className: 'ghc-memory-slot' },
-                  h('div', { className: 'ghc-memory-slot-head' },
-                    h('span', { className: 'ghc-memory-slot-label' }, slot.label),
-                    h('span', { className: 'ghc-memory-slot-meta' },
+                return h('div', { key: slot.slot, className: 'rl-memory-slot' },
+                  h('div', { className: 'rl-memory-slot-head' },
+                    h('span', { className: 'rl-memory-slot-label' }, slot.label),
+                    h('span', { className: 'rl-memory-slot-meta' },
                       slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
                   ),
                   h('textarea', {
-                    className: 'ghc-memory-textarea', value: draft, 'aria-label': slot.label,
+                    className: 'rl-memory-textarea', value: draft, 'aria-label': slot.label,
                     onChange: (e) => setDrafts((prev) => ({ ...prev, [slot.slot]: e.target.value })),
                   }),
-                  h('div', { className: 'ghc-memory-slot-foot' },
-                    h('span', { className: 'ghc-meta' }, draft.length + '/' + maxChars),
-                    h('span', { className: 'ghc-grow' }),
+                  h('div', { className: 'rl-memory-slot-foot' },
+                    h('span', { className: 'rl-meta' }, draft.length + '/' + maxChars),
+                    h('span', { className: 'rl-grow' }),
                     h('button', {
-                      type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost',
+                      type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost',
                       disabled: busySlot === slot.slot || !changed || draft.length > maxChars,
                       onClick: () => saveSlot(slot.slot),
                     }, busySlot === slot.slot ? '保存中…' : '保存'),
@@ -2539,42 +2570,42 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           .finally(() => setBusyId(null))
       }
 
-      return h('div', { className: 'ghc-root' },
-        h('div', { className: 'ghc-header' },
+      return h('div', { className: 'rl-root' },
+        h('div', { className: 'rl-header' },
           h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'ghc-title' }, 'Agent 动态' + (entries.length ? ' · ' + entries.length : '')),
-          h('span', { className: 'ghc-grow' }),
-          h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', onClick: load, title: '刷新' }, '刷新'),
+          h('h2', { className: 'rl-title' }, 'Agent 动态' + (entries.length ? ' · ' + entries.length : '')),
+          h('span', { className: 'rl-grow' }),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: load, title: '刷新' }, '刷新'),
         ),
-        error ? h('div', { className: 'ghc-notice' }, error) : null,
+        error ? h('div', { className: 'rl-notice' }, error) : null,
         loading && !entries.length
-          ? h('div', { className: 'ghc-empty' }, '正在读取…')
+          ? h('div', { className: 'rl-empty' }, '正在读取…')
           : entries.length === 0
-            ? h('div', { className: 'ghc-empty' }, '还没有 Agent 动态。')
-            : h('div', { className: 'ghc-activity' },
+            ? h('div', { className: 'rl-empty' }, '还没有 Agent 动态。')
+            : h('div', { className: 'rl-activity' },
                 entries.map((e) => {
                   const iso = new Date(e.at).toISOString()
-                  return h('article', { key: e.id, className: 'ghc-activity-item' },
-                    h('div', { className: 'ghc-activity-head' },
+                  return h('article', { key: e.id, className: 'rl-activity-item' },
+                    h('div', { className: 'rl-activity-head' },
                       e.kind === 'reply'
-                        ? h('span', { className: 'ghc-agent-badge' }, 'AGENT')
+                        ? h('span', { className: 'rl-agent-badge' }, 'AGENT')
                         : e.kind === 'memory'
-                          ? h('span', { className: 'ghc-badge' }, '记忆')
-                          : h('span', { className: 'ghc-badge' }, '唤醒'),
-                      h('span', { className: 'ghc-activity-title ghc-grow' },
+                          ? h('span', { className: 'rl-badge' }, '记忆')
+                          : h('span', { className: 'rl-badge' }, '唤醒'),
+                      h('span', { className: 'rl-activity-title rl-grow' },
                         e.kind === 'memory'
                           ? '更新了记忆 · ' + (MEMORY_SCOPE_NAMES[e.scope] || e.scope) + ' · ' + ((MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot)
                           : (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number),
-                      h('time', { className: 'ghc-meta', dateTime: iso, title: when(iso) }, relativeWhen(iso)),
+                      h('time', { className: 'rl-meta', dateTime: iso, title: when(iso) }, relativeWhen(iso)),
                     ),
                     (e.kind === 'reply' || e.kind === 'memory') && e.body
-                      ? h('div', { className: 'ghc-activity-body ghc-body-text ghc-md' }, renderMarkdown(e.body, 'act' + e.id + '-'))
+                      ? h('div', { className: 'rl-activity-body rl-body-text rl-md' }, renderMarkdown(e.body, 'act' + e.id + '-'))
                       : null,
                     e.kind === 'reply'
-                      ? h('div', { className: 'ghc-activity-actions' },
-                          e.url ? h('a', { className: 'ghc-activity-link', href: e.url, target: '_blank', rel: 'noreferrer' }, '打开评论') : null,
-                          h('span', { className: 'ghc-grow' }),
-                          e.commentId != null ? h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', disabled: busyId === e.id, onClick: () => remove(e) }, busyId === e.id ? '删除中…' : '删除回复') : null,
+                      ? h('div', { className: 'rl-activity-actions' },
+                          e.url ? h('a', { className: 'rl-activity-link', href: e.url, target: '_blank', rel: 'noreferrer' }, '打开评论') : null,
+                          h('span', { className: 'rl-grow' }),
+                          e.commentId != null ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busyId === e.id, onClick: () => remove(e) }, busyId === e.id ? '删除中…' : '删除回复') : null,
                         )
                       : null,
                   )
@@ -3100,7 +3131,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           })
       }, [repo, myLoginEarly])
 
-      if (status.phase === 'loading') return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '正在连接…'))
+      if (status.phase === 'loading') return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '正在连接…'))
 
       const connected = status.connected
       const repos = status.repos || []
@@ -3163,24 +3194,24 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const workspaceGroups = { github: [], gitee: [] }
       for (const r of workspaceList) workspaceGroups[repoProvider(r, status.provider)].push(r)
 
-      return h('div', { className: 'ghc-root' },
-        h('div', { className: 'ghc-header' },
+      return h('div', { className: 'rl-root' },
+        h('div', { className: 'rl-header' },
           h(ChatIcon, { size: 20 }),
-          h('h2', { className: 'ghc-title' }, '接力'),
-          h('span', { className: 'ghc-grow' }),
+          h('h2', { className: 'rl-title' }, '接力'),
+          h('span', { className: 'rl-grow' }),
           // Navigation lives in the host's right-sidebar tab strip (聊天 / 分支 /
           // 成员 / 动态 / 记忆 are each a registered tab), so the header carries
           // no overflow menu. The signed-in identity is quiet status, not an action.
           connected && currentViewer
-            ? h('span', { className: 'ghc-identity', title: '以 @' + currentViewer.login + ' 身份', 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login)
+            ? h('span', { className: 'rl-identity', title: '以 @' + currentViewer.login + ' 身份', 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login)
             : null,
         ),
-        !connected ? h('div', { className: 'ghc-notice' },
+        !connected ? h('div', { className: 'rl-notice' },
           '未连接代码托管账号' + (status.error ? '：' + status.error : '') + '。请检查插件配置的访问令牌或登录状态后重载插件。',
         ) : null,
-        h('div', { className: 'ghc-body' + (hasMain ? ' has-selection' : '') },
-          h('div', { className: 'ghc-sidebar' },
-            h('div', { className: 'ghc-sidebar-head' },
+        h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
+          h('div', { className: 'rl-sidebar' },
+            h('div', { className: 'rl-sidebar-head' },
               h(WorkspacePicker, {
                 repo, groups: workspaceGroups, strip, otherRepo, repoDraft, setRepoDraft,
                 onOther: () => { setOtherRepo(true); setRepoDraft('') },
@@ -3196,32 +3227,32 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
                 onBack: backToProject,
               }),
             ),
-            h('div', { className: 'ghc-sidebar-scroll' },
+            h('div', { className: 'rl-sidebar-scroll' },
                   h('button', {
-                    type: 'button', className: 'ghc-inbox-entry',
+                    type: 'button', className: 'rl-inbox-entry',
                     onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
-                  }, h(InboxIcon, { size: 16 }), h('span', { className: 'ghc-inbox-entry-label' }, '收件箱'), h(InboxBadge)),
-                  h('section', { className: 'ghc-section' },
-                    h('div', { className: 'ghc-section-head' },
-                      h('h3', { className: 'ghc-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
-                      h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
+                  }, h(InboxIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '收件箱'), h(InboxBadge)),
+                  h('section', { className: 'rl-section' },
+                    h('div', { className: 'rl-section-head' },
+                      h('h3', { className: 'rl-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
+                      h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
                     ),
                     h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: selectChannel, loading: channelsLoading, error: channelsError, onPin: (c) => togglePin(channelKey(c.number)) }),
-                    archivedChannelCount ? h('button', { type: 'button', className: 'ghc-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + archivedChannelCount) : null,
+                    archivedChannelCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + archivedChannelCount) : null,
                   ),
-                  h('section', { className: 'ghc-section' },
-                    h('div', { className: 'ghc-section-head' },
-                      h('h3', { className: 'ghc-section-title' }, 'Issue / PR' + (visibleThreads.length ? ' · ' + visibleThreads.length : '')),
-                      h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '+'),
+                  h('section', { className: 'rl-section' },
+                    h('div', { className: 'rl-section-head' },
+                      h('h3', { className: 'rl-section-title' }, 'Issue / PR' + (visibleThreads.length ? ' · ' + visibleThreads.length : '')),
+                      h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '+'),
                     ),
                     h(ThreadList, { threads: visibleThreads, selected: mode === 'threads' ? selected : null, onSelect: selectIssue, loading: threadsLoading, error: threadsError }),
-                    archivedThreadCount ? h('button', { type: 'button', className: 'ghc-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + archivedThreadCount) : null,
-                    closedThreadCount ? h('button', { type: 'button', className: 'ghc-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
+                    archivedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + archivedThreadCount) : null,
+                    closedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
                   ),
                 ),
           ),
-          h('div', { className: 'ghc-main-slot' },
-            sendError ? h('div', { className: 'ghc-notice' }, '发送失败：' + sendError) : null,
+          h('div', { className: 'rl-main-slot' },
+            sendError ? h('div', { className: 'rl-notice' }, '发送失败：' + sendError) : null,
             mode === 'channels' && newChannelOpen
               ? h(NewChannelForm, { repo, onDone: onChannelCreated, onCancel: () => setNewChannelOpen(false) })
               : mode === 'channels' && editingChannel && detail
@@ -3318,36 +3349,36 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo])
 
-      if (!ready) return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '加载分支…'))
-      if (error && !data) return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty ghc-error' }, '无法读取分支：' + error))
-      if (!repo) return h('div', { className: 'ghc-root' }, h('div', { className: 'ghc-empty' }, '未选择仓库'))
+      if (!ready) return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '加载分支…'))
+      if (error && !data) return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty rl-error' }, '无法读取分支：' + error))
+      if (!repo) return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '未选择仓库'))
 
       const strip = repoStatus(facts)
-      return h('div', { className: 'ghc-root' },
-        h('div', { className: 'ghc-header' },
+      return h('div', { className: 'rl-root' },
+        h('div', { className: 'rl-header' },
           h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'ghc-title' }, '仓库分支'),
-          h('span', { className: 'ghc-grow' }),
+          h('h2', { className: 'rl-title' }, '仓库分支'),
+          h('span', { className: 'rl-grow' }),
           strip.tone === 'none'
-            ? h('span', { className: 'ghc-meta ghc-repo', title: repo }, repo)
+            ? h('span', { className: 'rl-meta rl-repo', title: repo }, repo)
             : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' }),
         ),
-        error ? h('div', { className: 'ghc-notice' }, error) : null,
+        error ? h('div', { className: 'rl-notice' }, error) : null,
         !data
           ? h(SkeletonList)
-          : h('div', { className: 'ghc-branch-list' },
+          : h('div', { className: 'rl-branch-list' },
               data.branches.length === 0
-                ? h('div', { className: 'ghc-empty' }, '这个仓库没有分支。')
-                : data.branches.map((b) => h('div', { key: b.name, className: 'ghc-branch' },
-                    h('div', { className: 'ghc-branch-head' },
-                      h('span', { className: 'ghc-branch-name' }, b.name),
-                      b.isDefault ? h('span', { className: 'ghc-badge' }, '默认') : null,
-                      b.pr ? h('span', { className: 'ghc-meta ghc-repo' }, 'PR #' + b.pr.number + ' · ' + b.pr.title) : null,
-                      h('span', { className: 'ghc-grow' }),
-                      h('a', { className: 'ghc-link', href: b.url, target: '_blank', rel: 'noreferrer' }, '在网页打开'),
+                ? h('div', { className: 'rl-empty' }, '这个仓库没有分支。')
+                : data.branches.map((b) => h('div', { key: b.name, className: 'rl-branch' },
+                    h('div', { className: 'rl-branch-head' },
+                      h('span', { className: 'rl-branch-name' }, b.name),
+                      b.isDefault ? h('span', { className: 'rl-badge' }, '默认') : null,
+                      b.pr ? h('span', { className: 'rl-meta rl-repo' }, 'PR #' + b.pr.number + ' · ' + b.pr.title) : null,
+                      h('span', { className: 'rl-grow' }),
+                      h('a', { className: 'rl-link', href: b.url, target: '_blank', rel: 'noreferrer' }, '在网页打开'),
                     ),
-                    h('div', { className: 'ghc-branch-msg' }, b.message || '（无提交信息）'),
-                    h('div', { className: 'ghc-meta' }, (b.author ? '@' + b.author + ' · ' : '') + (b.date ? when(b.date) : '') + (b.sha ? ' · ' + b.sha.slice(0, 7) : '')),
+                    h('div', { className: 'rl-branch-msg' }, b.message || '（无提交信息）'),
+                    h('div', { className: 'rl-meta' }, (b.author ? '@' + b.author + ' · ' : '') + (b.date ? when(b.date) : '') + (b.sha ? ' · ' + b.sha.slice(0, 7) : '')),
                   ))
             ),
       )
@@ -3377,7 +3408,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         return () => { cancelled = true; clearInterval(timer) }
       }, [])
       if (!count) return null
-      return h('span', { className: 'ghc-inbox-badge', 'aria-label': count + ' 条待处理' }, count > 99 ? '99+' : String(count))
+      return h('span', { className: 'rl-inbox-badge', 'aria-label': count + ' 条待处理' }, count > 99 ? '99+' : String(count))
     }
 
     /** Left-sidebar Agent inbox: pending GitHub notifications + recent Agent activity. */
@@ -3406,47 +3437,47 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       const ago = (iso) => relativeWhen(iso)
       const memLabel = (e) => (MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot || ''
 
-      return h('div', { className: 'ghc-root ghc-inbox-page' },
-        h('div', { className: 'ghc-header' },
+      return h('div', { className: 'rl-root rl-inbox-page' },
+        h('div', { className: 'rl-header' },
           h(InboxIcon, { size: 20 }),
-          h('h2', { className: 'ghc-title' }, '收件箱' + (inbox.length ? ' · ' + inbox.length : '')),
-          h('span', { className: 'ghc-grow' }),
-          h('button', { type: 'button', className: 'ghc-btn ghc-btn-mini ghc-btn-ghost', onClick: () => setTick((v) => v + 1) }, '刷新'),
+          h('h2', { className: 'rl-title' }, '收件箱' + (inbox.length ? ' · ' + inbox.length : '')),
+          h('span', { className: 'rl-grow' }),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => setTick((v) => v + 1) }, '刷新'),
         ),
-        error ? h('div', { className: 'ghc-notice' }, error) : null,
-        h('div', { className: 'ghc-inbox-body' },
-          h('section', { className: 'ghc-inbox-section' },
-            h('h3', { className: 'ghc-section-title' }, '待处理' + (inbox.length ? ' · ' + inbox.length : '')),
+        error ? h('div', { className: 'rl-notice' }, error) : null,
+        h('div', { className: 'rl-inbox-body' },
+          h('section', { className: 'rl-inbox-section' },
+            h('h3', { className: 'rl-section-title' }, '待处理' + (inbox.length ? ' · ' + inbox.length : '')),
             loading
-              ? h('div', { className: 'ghc-empty' }, '正在读取…')
+              ? h('div', { className: 'rl-empty' }, '正在读取…')
               : inbox.length === 0
-                ? h('div', { className: 'ghc-empty' }, '没有待处理的通知。')
-                : h('div', { className: 'ghc-inbox-list' }, inbox.map((e) => h('div', { key: e.seq, className: 'ghc-inbox-row' },
-                    h('span', { className: 'ghc-inbox-kind' }, INBOX_REASONS[e.reason] || e.reason || '通知'),
-                    h('button', { type: 'button', className: 'ghc-inbox-main', onClick: () => openEntry(e) },
-                      h('span', { className: 'ghc-inbox-title' }, e.title || (e.repo + '#' + e.number)),
-                      h('span', { className: 'ghc-inbox-meta' }, e.repo + ' #' + e.number + (e.receivedAt ? ' · ' + ago(new Date(e.receivedAt).toISOString()) : '')),
+                ? h('div', { className: 'rl-empty' }, '没有待处理的通知。')
+                : h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: e.seq, className: 'rl-inbox-row' },
+                    h('span', { className: 'rl-inbox-kind' }, INBOX_REASONS[e.reason] || e.reason || '通知'),
+                    h('button', { type: 'button', className: 'rl-inbox-main', onClick: () => openEntry(e) },
+                      h('span', { className: 'rl-inbox-title' }, e.title || (e.repo + '#' + e.number)),
+                      h('span', { className: 'rl-inbox-meta' }, e.repo + ' #' + e.number + (e.receivedAt ? ' · ' + ago(new Date(e.receivedAt).toISOString()) : '')),
                     ),
                   ))),
           ),
-          h('section', { className: 'ghc-inbox-section' },
-            h('h3', { className: 'ghc-section-title' }, 'Agent 动态' + (activity.length ? ' · ' + activity.length : '')),
+          h('section', { className: 'rl-inbox-section' },
+            h('h3', { className: 'rl-section-title' }, 'Agent 动态' + (activity.length ? ' · ' + activity.length : '')),
             loading
               ? null
               : activity.length === 0
-                ? h('div', { className: 'ghc-empty' }, '还没有 Agent 动态。')
-                : h('div', { className: 'ghc-inbox-list' }, activity.slice(0, 20).map((e) => {
+                ? h('div', { className: 'rl-empty' }, '还没有 Agent 动态。')
+                : h('div', { className: 'rl-inbox-list' }, activity.slice(0, 20).map((e) => {
                     const canOpen = e.repo && e.number && e.kind !== 'memory'
                     const title = e.kind === 'memory'
                       ? '更新了记忆 · ' + (MEMORY_SCOPE_NAMES[e.scope] || e.scope) + ' · ' + memLabel(e)
                       : (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number + (e.title ? '「' + e.title + '」' : '')
-                    const body = h('div', { className: 'ghc-inbox-main' },
-                      h('span', { className: 'ghc-inbox-title' }, title),
-                      h('span', { className: 'ghc-inbox-meta' }, ago(new Date(e.at).toISOString())),
+                    const body = h('div', { className: 'rl-inbox-main' },
+                      h('span', { className: 'rl-inbox-title' }, title),
+                      h('span', { className: 'rl-inbox-meta' }, ago(new Date(e.at).toISOString())),
                     )
-                    return h('div', { key: e.id, className: 'ghc-inbox-row' },
-                      h('span', { className: 'ghc-inbox-kind' }, e.kind === 'memory' ? '记忆' : e.kind === 'reply' ? 'AGENT' : '唤醒'),
-                      canOpen ? h('button', { type: 'button', className: 'ghc-inbox-main ghc-inbox-main-button', onClick: () => openEntry(e) }, body.props.children) : body,
+                    return h('div', { key: e.id, className: 'rl-inbox-row' },
+                      h('span', { className: 'rl-inbox-kind' }, e.kind === 'memory' ? '记忆' : e.kind === 'reply' ? 'AGENT' : '唤醒'),
+                      canOpen ? h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openEntry(e) }, body.props.children) : body,
                     )
                   })),
           ),
@@ -3471,7 +3502,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
     function HeaderOpenButton(props) {
       return h('button', {
         type: 'button',
-        className: 'ghc-header-action',
+        className: 'rl-header-action',
         title: '在右侧栏打开接力（对话与输入框保持可见）',
         onClick: () => { if (props && typeof props.open === 'function') props.open() },
       }, h(ChatIcon, { size: 15 }), h('span', null, '接力'))
@@ -3493,6 +3524,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       replyBannerLabel,
       replyBody,
       openLinkTitle,
+      migrateStoragePrefix,
       threadActions,
       userCardFacts,
       userCardAnchor,
@@ -3510,6 +3542,8 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       // DSH composer stays visible while you read GitHub threads.
       inject: ['slots', 'sidebarRightTabs', 'sidebarRight'],
       apply(ctx) {
+        // Before any store reads: bring the former prefix's local state along.
+        migrateStoragePrefix()
         // Scoped stylesheet for this plugin's UI (tokens from the host theme).
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}

@@ -84,7 +84,7 @@ const findAll = (node, pred, out = []) => {
 }
 const byClass = (cls) => (n) => typeof n.props?.className === 'string' && n.props.className.split(' ').includes(cls)
 const byLabel = (label) => (n) => n.type === 'button' && n.props['aria-label'] === label
-const menuLabels = (tree) => findAll(find(tree, byClass('ghc-msg-menu')), (n) => n.props.role === 'menuitem')
+const menuLabels = (tree) => findAll(find(tree, byClass('rl-msg-menu')), (n) => n.props.role === 'menuitem')
   .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
 
 // ---- fixture ------------------------------------------------------------------
@@ -101,26 +101,26 @@ const render = (p = own) => R.render(mod.ThreadView, p)
 
 // ---- 1. rest ------------------------------------------------------------------
 let tree = render()
-assert.equal(find(tree, byClass('ghc-msg-menu')), null, 'more-menu closed at rest')
-assert.equal(find(tree, byClass('ghc-reaction-picker')), null, 'picker closed at rest')
+assert.equal(find(tree, byClass('rl-msg-menu')), null, 'more-menu closed at rest')
+assert.equal(find(tree, byClass('rl-reaction-picker')), null, 'picker closed at rest')
 assert.ok(find(tree, byLabel('添加表情回应')) && find(tree, byLabel('更多操作')), 'both toggles render')
 assert.equal((listeners.mousedown || []).length, 0, 'no document listeners while nothing is open')
 
 // ---- 2. open picker -----------------------------------------------------------
 find(tree, byLabel('添加表情回应')).props.onClick()
 tree = render()
-assert.ok(find(tree, byClass('ghc-reaction-picker')), 'picker opens')
-assert.equal(find(tree, byClass('ghc-msg-menu')), null, 'menu stays closed')
+assert.ok(find(tree, byClass('rl-reaction-picker')), 'picker opens')
+assert.equal(find(tree, byClass('rl-msg-menu')), null, 'menu stays closed')
 assert.equal(find(tree, byLabel('添加表情回应')).props['aria-expanded'], 'true')
 assert.equal(find(tree, byLabel('更多操作')).props['aria-expanded'], 'false')
-const options = findAll(find(tree, byClass('ghc-reaction-picker')), (n) => n.type === 'button' && n.props.className === 'ghc-reaction-option')
+const options = findAll(find(tree, byClass('rl-reaction-picker')), (n) => n.type === 'button' && n.props.className === 'rl-reaction-option')
 assert.equal(options.length, 8, 'picker lists all 8 GitHub reactions')
 
 // ---- 3. open menu → picker closes ---------------------------------------------
 find(tree, byLabel('更多操作')).props.onClick()
 tree = render()
-assert.ok(find(tree, byClass('ghc-msg-menu')), 'menu opens')
-assert.equal(find(tree, byClass('ghc-reaction-picker')), null, 'opening the menu closes the picker')
+assert.ok(find(tree, byClass('rl-msg-menu')), 'menu opens')
+assert.equal(find(tree, byClass('rl-reaction-picker')), null, 'opening the menu closes the picker')
 
 // ---- 4. own message: four actions --------------------------------------------
 const ownLabels = menuLabels(tree)
@@ -129,27 +129,27 @@ assert.deepEqual(ownLabels, ['引用', '复制链接', '编辑', '删除'], 'own
 // ---- 5. Escape closes ----------------------------------------------------------
 ;(listeners.keydown || []).forEach((fn) => fn({ key: 'Escape' }))
 tree = render()
-assert.equal(find(tree, byClass('ghc-msg-menu')), null, 'Escape closes the menu')
+assert.equal(find(tree, byClass('rl-msg-menu')), null, 'Escape closes the menu')
 
 // ---- 6. outside press vs inside press -----------------------------------------
 find(tree, byLabel('添加表情回应')).props.onClick()
 tree = render()
-assert.ok(find(tree, byClass('ghc-reaction-picker')), 'picker reopened')
+assert.ok(find(tree, byClass('rl-reaction-picker')), 'picker reopened')
 const press = (inside) => (listeners.mousedown || []).forEach((fn) => fn({ target: { closest: (sel) => (inside ? sel : null) } }))
 press(true)
 tree = render()
-assert.ok(find(tree, byClass('ghc-reaction-picker')), 'press inside the picker leaves it open')
+assert.ok(find(tree, byClass('rl-reaction-picker')), 'press inside the picker leaves it open')
 press(false)
 tree = render()
-assert.equal(find(tree, byClass('ghc-reaction-picker')), null, 'outside press closes the picker')
+assert.equal(find(tree, byClass('rl-reaction-picker')), null, 'outside press closes the picker')
 
 // ---- 7. toggle closes on second click -----------------------------------------
 find(tree, byLabel('更多操作')).props.onClick()
 tree = render()
-assert.ok(find(tree, byClass('ghc-msg-menu')), 'menu open')
+assert.ok(find(tree, byClass('rl-msg-menu')), 'menu open')
 find(tree, byLabel('更多操作')).props.onClick()
 tree = render()
-assert.equal(find(tree, byClass('ghc-msg-menu')), null, 'clicking the toggle again closes')
+assert.equal(find(tree, byClass('rl-msg-menu')), null, 'clicking the toggle again closes')
 
 // ---- 8. choosing an emoji calls doReact (optimistic pill flip) and closes ----
 // doReact hits api() → fetch; stub fetch so it resolves without a server.
@@ -161,14 +161,14 @@ globalThis.fetch = async (url, init) => {
 find(tree, byLabel('添加表情回应')).props.onClick()
 tree = render()
 // The existing heart pill is seeded; pick "rocket" (not yet present) → optimistic +1.
-const rocket = find(find(tree, byClass('ghc-reaction-picker')), (n) => n.type === 'button' && n.props['aria-label'] === '用 🚀 回应')
+const rocket = find(find(tree, byClass('rl-reaction-picker')), (n) => n.type === 'button' && n.props['aria-label'] === '用 🚀 回应')
 assert.ok(rocket, 'rocket option present')
 rocket.props.onClick()
 tree = render()
-assert.equal(find(tree, byClass('ghc-reaction-picker')), null, 'choosing closes the picker')
+assert.equal(find(tree, byClass('rl-reaction-picker')), null, 'choosing closes the picker')
 assert.deepEqual(posted, { repo: 'acme/chat', commentId: 1, content: 'rocket' }, 'POST carries the REST content name')
-const pills = findAll(find(tree, byClass('ghc-reactions')), byClass('ghc-reaction'))
-  .filter((n) => !n.props.className.includes('ghc-reaction-add'))
+const pills = findAll(find(tree, byClass('rl-reactions')), byClass('rl-reaction'))
+  .filter((n) => !n.props.className.includes('rl-reaction-add'))
   .map((n) => n.children.filter((c) => c && c.type === 'span').map((c) => c.children[0]).join(''))
 assert.ok(pills.some((p) => p.includes('🚀') && p.includes('1')), 'rocket appears optimistically with count 1')
 
@@ -191,12 +191,12 @@ assert.deepEqual(otherLabels, ['引用', '复制链接'], "someone else's messag
   const mod3 = captured.factory((n) => { if (n === 'react') return R3.React; throw new Error(n) })
   // The ⋯ menu sits on the title row inside the thread head.
   // Pin is a menuitemcheckbox (it carries aria-checked); collect both roles.
-  const headLabels = (t) => findAll(find(t, byClass('ghc-thread-head')), (n) => n.props.role === 'menuitem' || n.props.role === 'menuitemcheckbox')
+  const headLabels = (t) => findAll(find(t, byClass('rl-thread-head')), (n) => n.props.role === 'menuitem' || n.props.role === 'menuitemcheckbox')
     .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
   // The head menu's slot survives across scenarios in this harness; make
   // `open` idempotent so one scenario never starts with the menu half-toggled.
   const open = (t) => {
-    const btn = find(find(t, byClass('ghc-thread-head')), (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')
+    const btn = find(find(t, byClass('rl-thread-head')), (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')
     if (btn.props['aria-expanded'] !== 'true') btn.props.onClick()
   }
   let archived = []
@@ -216,7 +216,7 @@ assert.deepEqual(otherLabels, ['引用', '复制链接'], "someone else's messag
   assert.ok(labels.includes('关闭 Issue'), 'writer sees 关闭 Issue')
   assert.ok(labels.includes('归档'), 'archive is offered')
   // Archive toggles locally and the item flips to 取消归档.
-  find(find(t3, byClass('ghc-thread-head')), (n) => n.props.role === 'menuitem' && n.children.join('').includes('归档') && !n.children.join('').includes('取消')).props.onClick()
+  find(find(t3, byClass('rl-thread-head')), (n) => n.props.role === 'menuitem' && n.children.join('').includes('归档') && !n.children.join('').includes('取消')).props.onClick()
   assert.deepEqual(archived, ['acme/chat#7'], 'archive key stored')
   t3 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: true }) })
   open(t3); t3 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: true }) })

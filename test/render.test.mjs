@@ -1,4 +1,4 @@
-// Render regression for the "仓库聊天白屏" (blank right-sidebar panel).
+// Render regression for the "接力白屏" (blank right-sidebar panel).
 // The stub React here actually *expands* the
 // tree: function components are invoked, so a throw inside any child (which
 // is exactly what blanks a slot in the real app) surfaces with its stack.
@@ -110,7 +110,7 @@ let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
 const assert = (c, m) => { if (!c) { console.error('  FAIL', m); process.exitCode = 1 } else ok(m) }
 assert(/频道/.test(flat), 'channel section renders in the ready state')
-assert(!/ghc-sub/.test(flat), 'no subscription ★ on channel rows (it lives on the thread page)')
+assert(!/rl-sub/.test(flat), 'no subscription ★ on channel rows (it lives on the thread page)')
 assert(!/条消息/.test(flat), 'no message-count / time meta line on channel rows')
 assert(!/全部/.test(flat), 'no show-all switch: every visible channel is listed, subscription only orders/tones it')
 assert(/#设计/.test(flat), 'an unsubscribed channel stays in the list')
@@ -120,13 +120,13 @@ assert(!/正在连接/.test(flat), 'panel left the loading state')
 // The workspace switcher is merged into one control in the sidebar head.
 { const n = (flat.match(/aria-label":"工作区"/g) || []).length
   assert(n === 1, `exactly one workspace switcher (found ${n})`)
-  assert(/ghc-workspace"/.test(flat) && !/ghc-workspace-note/.test(flat), 'picker has no extra status note (removed by request)')
-  const header = flat.slice(0, flat.indexOf('ghc-body'))
+  assert(/rl-workspace"/.test(flat) && !/rl-workspace-note/.test(flat), 'picker has no extra status note (removed by request)')
+  const header = flat.slice(0, flat.indexOf('rl-body'))
   assert(!/aria-label":"工作区"/.test(header), 'the header no longer carries a switcher') }
 // Navigation belongs to the host tab strip: the chat header has no overflow
 // menu, and the signed-in identity is shown as quiet status.
-assert(!/aria-haspopup":"menu"/.test(flat.slice(0, flat.indexOf('ghc-body'))), 'chat header has no ⋯ overflow menu')
-assert(!/ghc-menu-note/.test(flat), 'no menu note (identity moved into the header)')
-assert(/ghc-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in identity as quiet status')
+assert(!/aria-haspopup":"menu"/.test(flat.slice(0, flat.indexOf('rl-body'))), 'chat header has no ⋯ overflow menu')
+assert(!/rl-menu-note/.test(flat), 'no menu note (identity moved into the header)')
+assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in identity as quiet status')
 console.log(`client render: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
 process.exit(process.exitCode ?? 0)

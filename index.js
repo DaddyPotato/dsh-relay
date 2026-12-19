@@ -12,7 +12,7 @@
  *   - registers the panel's JSON API on DSH's own web server
  * The browser half lives in client.js.
  *
- * @module @local/dsh-github-chat
+ * @module @local/dsh-relay
  */
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -37,7 +37,7 @@ import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS } from './lib/
 
 const execFileAsync = promisify(execFile)
 
-export const name = 'github-chat'
+export const name = 'relay'
 export const inject = ['tools', 'agents']
 
 export const Config = Schema.object({
@@ -65,7 +65,7 @@ export const Config = Schema.object({
   channelLabel: Schema.string().default('channel'),
   /**
    * What happens to a new mention/review request/assignment. `inbox` (default)
-   * parks it until a human runs /gh-accept; `steer` delivers straight into the
+   * parks it until a human runs /relay-accept; `steer` delivers straight into the
    * default Session and wakes the Agent.
    */
   inbound: Schema.union(['inbox', 'steer']).default('inbox'),
@@ -83,9 +83,9 @@ export const Config = Schema.object({
   giteeToken: Schema.string().default(''),
   /** Register the panel's JSON API on DSH's web server. */
   httpApi: Schema.boolean().default(true),
-  /** Local Agent memory file. Empty = ~/.dsh/github-chat/memory.json. */
+  /** Local Agent memory file. Empty = ~/.dsh/relay/memory.json. */
   memoryFile: Schema.string().default(''),
-  /** Directory for human-readable Markdown mirrors of memory slots. Empty = ~/.dsh/github-chat/memory. */
+  /** Directory for human-readable Markdown mirrors of memory slots. Empty = ~/.dsh/relay/memory. */
   memoryFilesDir: Schema.string().default(''),
 })
 
@@ -169,8 +169,8 @@ export function apply(ctx, config) {
   const inbox = new Inbox()
   const activity = new AgentActivity()
   const memoryStore = new MemoryStore({
-    file: String(config.memoryFile ?? '').trim() || join(homedir(), '.dsh', 'github-chat', 'memory.json'),
-    mirrorDir: String(config.memoryFilesDir ?? '').trim() || join(homedir(), '.dsh', 'github-chat', 'memory'),
+    file: String(config.memoryFile ?? '').trim() || join(homedir(), '.dsh', 'relay', 'memory.json'),
+    mirrorDir: String(config.memoryFilesDir ?? '').trim() || join(homedir(), '.dsh', 'relay', 'memory'),
   })
   const state = {
     ready: null,
@@ -205,7 +205,7 @@ export function apply(ctx, config) {
         rootCommentId: args.rootCommentId == null ? '' : String(args.rootCommentId),
       })
     } catch (err) {
-      warn('github-chat: memory digest failed', String(err?.message ?? err))
+      warn('relay: memory digest failed', String(err?.message ?? err))
       return ''
     }
   }
@@ -333,12 +333,12 @@ export function apply(ctx, config) {
   const eventText = (ev) => {
     const head = `${ev.title}\n${ev.url}\n`
     const base = (ev.reason === 'mention' || ev.reason === 'manual')
-      ? head + 'The user explicitly asked for you (@you /agent or a manual wake). Use gh_chat_read to read the thread, then gh_chat_reply to reply; do not stay silent.'
-      : head + 'Use gh_chat_read to read the thread, then gh_chat_reply to reply if the user asks.'
+      ? head + 'The user explicitly asked for you (@you /agent or a manual wake). Use relay_read to read the thread, then relay_reply to reply; do not stay silent.'
+      : head + 'Use relay_read to read the thread, then relay_reply to reply if the user asks.'
     const digest = memoryDigest({ repo: ev.repo, number: ev.number, rootCommentId: ev.rootCommentId })
     if (!digest) return base
     return base + '\n\n' + digest
-      + '\n\nAfter handling this thread, update memory with gh_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'
+      + '\n\nAfter handling this thread, update memory with relay_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'
   }
 
   /** Deliver one event into a Session by id; returns { messageId } or { error }. */
@@ -352,7 +352,7 @@ export function apply(ctx, config) {
       kind: 'wake', repo: ev.repo, number: ev.number, title: ev.title || '', reason: ev.reason || '',
       url: ev.url || '', at: Date.now(),
     })
-    log('github-chat: delivered to Session', sessionId, `${ev.repo}#${ev.number}`)
+    log('relay: delivered to Session', sessionId, `${ev.repo}#${ev.number}`)
     return result
   }
 
@@ -374,7 +374,7 @@ export function apply(ctx, config) {
         const text = latest ? latest.body : (thread?.body || '')
         const route = mentionRoute(text, viewerLogin)
         if (route !== 'agent') {
-          log('github-chat: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `${ev.repo}#${ev.number}`)
+          log('relay: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `${ev.repo}#${ev.number}`)
           return
         }
         const channelLabel = String(config.channelLabel ?? 'channel').trim() || 'channel'
@@ -388,24 +388,24 @@ export function apply(ctx, config) {
           if (cur && cur.id != null) ev = { ...ev, rootCommentId: String(cur.id) }
         }
       } catch (err) {
-        warn('github-chat: mention routing failed; not delivering to the Agent', String(err?.message ?? err))
+        warn('relay: mention routing failed; not delivering to the Agent', String(err?.message ?? err))
         return
       }
     }
     if (config.inbound === 'steer') {
       const sid = registry.defaultSessionId()
       if (!sid) {
-        warn('github-chat: notification dropped — no addressable Session; it remains unread on GitHub')
+        warn('relay: notification dropped — no addressable Session; it remains unread on GitHub')
         return
       }
       deliverTo(sid, ev)
       return
     }
     const entry = inbox.push(ev)
-    log('github-chat: new notification parked in inbox', `#${entry.seq}`, `${ev.repo}#${ev.number}`, ev.reason, '— run /gh-inbox to review')
+    log('relay: new notification parked in inbox', `#${entry.seq}`, `${ev.repo}#${ev.number}`, ev.reason, '— run /relay-inbox to review')
   }
 
-  /** Deliver one parked event into the Agent whose composer ran /gh-accept. */
+  /** Deliver one parked event into the Agent whose composer ran /relay-accept. */
   const acceptInto = (agent, entry) => {
     const message = createUserMessage({
       content: [
@@ -428,7 +428,7 @@ export function apply(ctx, config) {
 
   ctx.inject(['commands'], (scope) => {
     scope.commands.register({
-      name: 'gh-inbox',
+      name: 'relay-inbox',
       description: 'List GitHub notifications waiting for your decision',
       handler: () => {
         const entries = inbox.list()
@@ -437,12 +437,12 @@ export function apply(ctx, config) {
       },
     })
     scope.commands.register({
-      name: 'gh-accept',
+      name: 'relay-accept',
       description: 'Deliver a parked GitHub notification into this Session',
       input: { hint: '<number>' },
       handler: ({ agent, rawInput }) => {
         const seq = parseSeq(rawInput)
-        if (seq === null) return { kind: 'error', text: 'Usage: /gh-accept <number>  (see /gh-inbox)' }
+        if (seq === null) return { kind: 'error', text: 'Usage: /relay-accept <number>  (see /relay-inbox)' }
         const entry = inbox.take(seq)
         if (!entry) return { kind: 'error', text: `No parked GitHub notification #${seq}.` }
         const id = acceptInto(agent, entry)
@@ -450,12 +450,12 @@ export function apply(ctx, config) {
       },
     })
     scope.commands.register({
-      name: 'gh-dismiss',
+      name: 'relay-dismiss',
       description: 'Discard a parked GitHub notification without delivering it',
       input: { hint: '<number>' },
       handler: ({ rawInput }) => {
         const seq = parseSeq(rawInput)
-        if (seq === null) return { kind: 'error', text: 'Usage: /gh-dismiss <number>' }
+        if (seq === null) return { kind: 'error', text: 'Usage: /relay-dismiss <number>' }
         const entry = inbox.take(seq)
         return entry
           ? { kind: 'success', text: `Discarded #${seq} (${entry.repo}#${entry.number}).` }
@@ -474,9 +474,9 @@ export function apply(ctx, config) {
   }
 
   ctx.tools.register(defineTool({
-    name: 'gh_chat_list',
+    name: 'relay_list',
     host: 'independent',
-    description: 'List issues and pull requests of a configured repository as chat threads, newest activity first. Returns number, title, state, author, comment count and URL. Use gh_chat_read for one thread.',
+    description: 'List issues and pull requests of a configured repository as chat threads, newest activity first. Returns number, title, state, author, comment count and URL. Use relay_read for one thread.',
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified (github:owner/name or gitee:owner/name). May be omitted when exactly one repository is configured.' },
       state: { type: 'string', description: 'Filter by state: open, closed or all (default all).' },
@@ -504,7 +504,7 @@ export function apply(ctx, config) {
   }))
 
   ctx.tools.register(defineTool({
-    name: 'gh_chat_read',
+    name: 'relay_read',
     host: 'independent',
     description: 'Read one issue or pull request thread: its description, every conversation comment (author, body, time, URL), and the local memory digest for that thread.',
     parameters: {
@@ -551,7 +551,7 @@ export function apply(ctx, config) {
   }))
 
   ctx.tools.register(defineTool({
-    name: 'gh_memory_read',
+    name: 'relay_memory_read',
     host: 'independent',
     description: 'Read local Agent memory slots (我的工作方式 / 项目上下文 / 频道上下文 / 任务上下文). Omit scope to get the digest and all non-empty slots that apply to the current thread; pass scope (and slot) for full detail. Memory is local-only background notes and may be stale.',
     parameters: {
@@ -602,7 +602,7 @@ export function apply(ctx, config) {
   }))
 
   ctx.tools.register(defineTool({
-    name: 'gh_memory_write',
+    name: 'relay_memory_write',
     host: 'independent',
     description: 'Write one fixed memory slot (scope + slot + Markdown content). Empty content clears the slot. Agent may write all four scopes: personal (reply_style/collab_rules/common_background), workspace (design_style/requirements/conventions/decisions), channel (purpose/standing_context/decisions), thread (goal/status/open_questions/next_steps). Local-only, revisioned; the human can edit/restore it in the 记忆 panel.',
     parameters: {
@@ -646,9 +646,9 @@ export function apply(ctx, config) {
   }))
 
   ctx.tools.register(defineTool({
-    name: 'gh_memory_search',
+    name: 'relay_memory_search',
     host: 'independent',
-    description: 'Keyword search (no embeddings) over local memory slots for the current workspace and personal memory. Returns matching scope/slot labels and short excerpts; use gh_memory_read for full content.',
+    description: 'Keyword search (no embeddings) over local memory slots for the current workspace and personal memory. Returns matching scope/slot labels and short excerpts; use relay_memory_read for full content.',
     parameters: {
       query: { type: 'string', required: true, description: 'Keywords to look for (all tokens must appear, case-insensitive).' },
       repo: { type: 'string', description: 'Repository as owner/name; may be omitted when one repo is configured.' },
@@ -684,7 +684,7 @@ export function apply(ctx, config) {
   }))
 
   ctx.tools.register(defineTool({
-    name: 'gh_chat_reply',
+    name: 'relay_reply',
     host: 'independent',
     description: 'Post a comment on an issue or pull request as the signed-in account. This publishes a real comment visible to everyone with access to the repository — use it only when the user asks you to reply.',
     parameters: {
@@ -766,7 +766,7 @@ export function apply(ctx, config) {
     ctx.inject(['webServer'], (scope) => {
       scope.effect(() => scope.webServer.register({
         kind: 'prefix',
-        path: '/api/github-chat',
+        path: '/api/relay',
         handler,
       }))
     })
@@ -776,7 +776,7 @@ export function apply(ctx, config) {
 
   ctx.on('agent/created', ({ agent }) => {
     const entry = registry.register(agent)
-    if (entry) log('github-chat: session addressable', entry.name, entry.sessionId)
+    if (entry) log('relay: session addressable', entry.name, entry.sessionId)
   })
   ctx.on('agent/disposed', ({ agent }) => {
     registry.unregister(agent.id)
@@ -784,12 +784,12 @@ export function apply(ctx, config) {
 
   async function start() {
     checkRepos(config.repos ?? [])
-    try { await memoryStore.load() } catch (err) { warn('github-chat: memory store load failed:', String(err?.message ?? err)) }
+    try { await memoryStore.load() } catch (err) { warn('relay: memory store load failed:', String(err?.message ?? err)) }
 
     const existing = typeof ctx.agents?.list === 'function' ? ctx.agents.list() : []
     let adopted = 0
     for (const agent of existing) if (registry.register(agent)) adopted++
-    if (adopted) log('github-chat: adopted', adopted, 'existing session(s)')
+    if (adopted) log('relay: adopted', adopted, 'existing session(s)')
 
     const provider = config.provider === 'gitee' ? 'gitee' : 'github'
     const configToken = typeof config.token === 'string' ? config.token.trim() : ''
@@ -806,7 +806,7 @@ export function apply(ctx, config) {
       try {
         githubToken = await readGhToken()
       } catch (err) {
-        warn(`github-chat: GitHub not connected: ${err?.message ?? err}`)
+        warn(`relay: GitHub not connected: ${err?.message ?? err}`)
       }
     }
 
@@ -846,9 +846,9 @@ export function apply(ctx, config) {
     for (const [name, client] of Object.entries(clients)) {
       try {
         state.viewers[name] = await client.viewer()
-        log(`github-chat: connected to ${name} as`, state.viewers[name].login)
+        log(`relay: connected to ${name} as`, state.viewers[name].login)
       } catch (err) {
-        warn(`github-chat: ${name} connection check failed: ${err?.message ?? err}`)
+        warn(`relay: ${name} connection check failed: ${err?.message ?? err}`)
       }
     }
     state.viewer = state.viewers[provider] || Object.values(state.viewers)[0] || null
@@ -865,19 +865,19 @@ export function apply(ctx, config) {
       state.watcher = watcher
       const stop = watcher.start()
       ctx.effect(() => () => stop())
-      if (provider !== 'github' && clients.gitee) log('github-chat: GitHub watcher active alongside Gitee (default provider is Gitee)')
+      if (provider !== 'github' && clients.gitee) log('relay: GitHub watcher active alongside Gitee (default provider is Gitee)')
     } else {
-      log('github-chat: no GitHub client — notification watcher is disabled')
+      log('relay: no GitHub client — notification watcher is disabled')
     }
   }
 
   state.ready = start().catch((err) => {
     state.error = String(err?.message ?? err)
-    warn(`github-chat startup failed: ${state.error}`)
+    warn(`relay startup failed: ${state.error}`)
   })
 
   // Handle for other code (and tests) to inspect the plugin.
-  ctx.effect(() => ctx.provide('githubChat', { inbox, activity, memoryStore, state, onEvent, deliverEvent, formatEntry }))
+  ctx.effect(() => ctx.provide('relay', { inbox, activity, memoryStore, state, onEvent, deliverEvent, formatEntry }))
 
   ctx.effect(() => () => {
     inbox.clear()
