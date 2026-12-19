@@ -350,6 +350,7 @@ export function apply(ctx, config) {
       repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified (github:owner/name or gitee:owner/name). May be omitted when exactly one repository is configured.' },
       number: { type: 'string', required: true, description: 'Issue or pull request number/key (GitHub: digits; Gitee: alphanumeric like I9ABCD).' },
       body: { type: 'string', required: true, description: 'Comment text (Markdown).' },
+      replyTo: { type: 'string', description: 'Optional parent comment id — attach this reply to that comment\'s Slack-like thread (visible as a nested reply in the panel).' },
     },
     output: jsonOut({
       type: 'object',
@@ -368,7 +369,7 @@ export function apply(ctx, config) {
       if (typeof args.body !== 'string' || args.body.trim().length === 0) throw new ToolArgsError(['body must contain non-whitespace text'])
       if (args.body.length > MAX_COMMENT_CHARS) throw new ToolArgsError([`comment is too long (${args.body.length} characters; max ${MAX_COMMENT_CHARS})`])
       const repo = resolveRepoArg(args.repo)
-      const res = await state.service.postComment({ repo, number: args.number, body: args.body })
+      const res = await state.service.postComment({ repo, number: args.number, body: args.body, replyTo: args.replyTo })
       return { ...res, number: String(res.number) }
     },
   }))
