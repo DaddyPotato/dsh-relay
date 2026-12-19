@@ -83,4 +83,24 @@ await t('dispose stops all pollers', async () => {
   assert.equal(calls, after)
 })
 
+await t('a Gitee issue key like "gitee:acme/x#IL4DX2" keeps its string number (no NaN)', async () => {
+  const seen = []
+  let snap = snapOf(1)
+  const hub = new WatchHub({
+    getService: () => ({
+      async getThread({ repo, number }) { seen.push({ repo, number }); return snap },
+    }),
+    intervalMs: 20,
+  })
+  const events = []
+  const off = hub.watch('gitee:acme/x#IL4DX2', (ev) => events.push(ev))
+  assert.ok(await waitFor(() => seen.length >= 1))
+  assert.deepEqual(seen[0], { repo: 'gitee:acme/x', number: 'IL4DX2' }, 'number must stay the string ident, never NaN')
+  snap = snapOf(2)
+  assert.ok(await waitFor(() => events.length >= 1))
+  assert.equal(events[0].number, 'IL4DX2')
+  off()
+  hub.dispose()
+})
+
 console.log(`watch hub: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

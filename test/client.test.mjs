@@ -190,8 +190,14 @@ await t('chooseRepo: a manual pick wins over everything and sticks', () => {
   const r = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: 'x/y', manual: 'me/picked', hasSession: true })
   assert.deepEqual(r, { repo: 'me/picked', source: 'manual' })
 })
-await t('chooseRepo: a dedicated chatRepo makes every Session show the same room', () => {
+await t('chooseRepo: a project remote wins over chatRepo — different projects have different channels', () => {
   const r = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: 'x/y', manual: '', hasSession: true })
+  assert.deepEqual(r, { repo: 'x/y', source: 'project' })
+  const r2 = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: 'gitee:o/r', manual: '', hasSession: true })
+  assert.deepEqual(r2, { repo: 'gitee:o/r', source: 'project' })
+})
+await t('chooseRepo: chatRepo is the fallback for Sessions without a project remote', () => {
+  const r = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: '', manual: '', hasSession: true })
   assert.deepEqual(r, { repo: 'acme/chat', source: 'default' })
 })
 await t('chooseRepo: otherwise a Session follows its own git remote', () => {
