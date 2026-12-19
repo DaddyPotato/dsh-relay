@@ -2288,6 +2288,9 @@ window.__ModuleLoader__.load({
         try {
           const r = await api('/comment', { method: 'POST', body: { repo, number: detail.number, body: draft, replyTo } })
           setDraft('')
+          if (r && r.woke === false) setDraftNote('已发送，但没能唤醒 Agent：' + (r.wakeError || '没有活跃的 Session'))
+          else if (r && r.woke === true) setDraftNote('已发送，已唤醒 Agent 处理')
+          else setDraftNote('')
           // Optimistic echo: show the comment the server just created right
           // away, without waiting for the next thread refetch.
           if (r && r.comment) {
