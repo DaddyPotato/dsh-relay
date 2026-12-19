@@ -1503,6 +1503,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-wizard-link { appearance: none; border: 0; background: transparent; padding: 2px 0; color: var(--rl-muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rl-rule-strong); }
 .rl-wizard-link:hover { color: var(--rl-ink); }
 .rl-wizard-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-wizard-skip { align-self: flex-start; margin-top: 2px; }
+.rl-disconnected { display: flex; flex-direction: column; }
+.rl-disconnected-inner { width: 100%; }
+.rl-disconnected-actions { margin-top: 10px; flex-wrap: wrap; }
 .rl-wizard-hint { font-size: 11.5px; color: var(--rl-muted); line-height: 1.55; }
 .rl-wizard-note { font-size: 12px; color: var(--rl-accent); line-height: 1.5; }
 .rl-wizard-error { font-size: 12px; color: var(--rl-danger); line-height: 1.5; }
@@ -1575,6 +1579,30 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
   .rl-shell-bar { padding: 8px 10px; min-height: 48px; }
   .rl-workspace .rl-identity { max-width: 38%; padding: 3px 6px; font-size: 10.5px; }
 }
+
+/* ---- project tree ---- */
+.rl-projects { margin-top: 4px; }
+.rl-projects-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px; }
+.rl-projects-title { margin: 0; flex: 1; min-width: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--rl-muted); }
+.rl-projects-head .rl-identity { display: inline-flex; align-items: center; flex: 0 1 auto; max-width: 46%; padding: 2px 7px; border-radius: 999px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-project-row { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--rl-ink); font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; transition: background-color 140ms ease-out, color 140ms ease-out; }
+.rl-project-row:hover { background: var(--rl-hover); }
+.rl-project-row.is-active { background: var(--rl-tint); color: var(--rl-accent); }
+.rl-project-row:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
+.rl-project-caret { width: 12px; flex: 0 0 12px; text-align: center; font-size: 10px; color: var(--rl-muted); }
+.rl-project-row.is-active .rl-project-caret { color: var(--rl-accent); }
+.rl-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-project-children { margin: 2px 0 10px 14px; padding-left: 8px; border-left: 1px solid var(--rl-rule); }
+.rl-project-children .rl-section-head { padding: 6px 4px 4px; }
+.rl-project-children .rl-section-title { font-size: 10.5px; font-weight: 600; color: var(--rl-muted); }
+.rl-project-children .rl-list { padding: 0; }
+.rl-project-children .rl-section + .rl-section { margin-top: 10px; }
+.rl-project-children .rl-item { padding: 7px 8px; }
+.rl-project-add-btn { appearance: none; display: inline-flex; align-items: center; gap: 4px; margin: 6px 6px 0; padding: 5px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--rl-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.rl-project-add-btn:hover { color: var(--rl-accent); background: var(--rl-tint); }
+.rl-project-add-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-project-manual { margin: 6px 6px 2px; }
+.rl-project-manual .rl-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: 11px; }
 `
 
     const S = {
@@ -2947,7 +2975,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
      * `status` is null until the Host answers, so a gh-logged-in user never
      * sees a token field flash before it collapses to "connected".
      */
-    function SetupWizard({ api, onDone, openInbox, sessionId }) {
+    function SetupWizard({ api, onDone, openInbox, sessionId, onSkip }) {
       const [status, setStatus] = useState(null)
       const [tab, setTab] = useState('github')
       const [editingToken, setEditingToken] = useState(false)
@@ -3025,10 +3053,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           }),
           h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: saveToken }, busy ? '保存中…' : '保存'),
         ),
-        h('div', { className: 'rl-wizard-hint' },
-          tab === 'gitee'
-            ? '在 Gitee → 设置 → 私人令牌 生成，勾选 projects / issues 权限。'
-            : 'GitHub → Settings → Developer settings → Personal access tokens；本机已 gh auth login 的话无需填。'),
       )
 
       const showTokenForm = !anyConnected || (editingToken && !(tab === 'github' ? connectedGithub : connectedGitee))
@@ -3085,11 +3109,31 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 h('button', { type: 'button', className: 'rl-btn', disabled: busy || !manual.trim(), onClick: () => pickRepo(manual.trim()) }, '打开'),
               )
             : h('button', { type: 'button', className: 'rl-wizard-link', onClick: () => setManualOpen(true) }, '手动输入仓库'),
-          h('div', { className: 'rl-wizard-hint' }, '选一个之后，这个仓库的 issue 和频道就会出现在左侧。'),
         ) : null,
 
         error ? h('div', { className: 'rl-wizard-error', role: 'alert' }, error) : null,
         note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
+        // An out: the wizard is not a wall. Skipping lands on an empty panel
+        // that explains what will appear here and keeps one-tap re-entry.
+        onSkip ? h('button', { type: 'button', className: 'rl-wizard-link rl-wizard-skip', onClick: onSkip }, '暂时跳过，先看看') : null,
+      )
+    }
+
+    /**
+     * What a skipped (or otherwise unconnected) panel shows: where threads
+     * will appear, and the one action that gets there.
+     */
+    function DisconnectedPanel({ onConnect, openInbox }) {
+      return h('div', { className: 'rl-root rl-disconnected', role: 'region', 'aria-label': '未连接' },
+        h('div', { className: 'rl-wizard rl-disconnected-inner' },
+          h('div', { className: 'rl-wizard-eyebrow' }, h(ChatIcon, { size: 16 }), '接力'),
+          h('div', { className: 'rl-wizard-title' }, '还没有连接代码托管账号'),
+          h('div', { className: 'rl-wizard-sub' }, '连接 GitHub 或 Gitee 后，这个仓库的 issue 和频道就会出现在这里，Agent 也能读它们、帮你起草回复。'),
+          h('div', { className: 'rl-row rl-disconnected-actions' },
+            h('button', { type: 'button', className: 'rl-btn rl-btn-primary', onClick: onConnect }, '连接账号'),
+            openInbox ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: openInbox }, '打开收件箱') : null,
+          ),
+        ),
       )
     }
 
@@ -3241,7 +3285,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           }, '← 聊天') : null,
           h('span', { className: 'rl-grow' }),
         ),
-                h('div', { className: 'rl-shell-body', role: 'tabpanel' },
+        h('div', { className: 'rl-shell-body', role: 'tabpanel' },
           view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openInbox: () => { track('view.inbox'); setView('inbox') } })
             : view === 'branches' ? h(BranchesPanel, {})
               : view === 'members' ? h(MembersPanel, {})
@@ -3270,6 +3314,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
+      // The user may step past the first-run wizard; the choice sticks so a
+      // reload does not put the wall back. "连接账号" on the empty panel clears it.
+      const [skipWizard, setSkipWizard] = useState(() => { try { return localStorage.getItem('dsh-relay/skip-wizard') === '1' } catch { return false } })
       const [repo, setRepo] = useState('')
       // Where the current repo came from: 'project' follows this Session's git
       // remote, 'default' is config.repos[0] (only without a Session), 'manual'
@@ -3331,6 +3378,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [showArchivedThreads, setShowArchivedThreads] = useState(false)
       const [showClosedThreads, setShowClosedThreads] = useState(false)
       const [inboxJump, setInboxJump] = useState(null)
+      const [collapsedProject, setCollapsedProject] = useState('')
       modeRef.current = mode
       selectedRef.current = selected
 
@@ -3404,6 +3452,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setEditingChannel(false)
         setSearchResults(null)
         setSearchError('')
+        setCollapsedProject('')
       }, [repo])
 
       // Thread list for the chosen repository (always loaded alongside channels).
@@ -3804,7 +3853,19 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
       const connected = status.connected
       // No provider connected yet: the whole panel is the first-run setup.
-      if (!connected) return h(SetupWizard, { api, openInbox: props?.openInbox, sessionId: props && props.sessionId, onDone: () => setStatus({ phase: 'loading' }) })
+      if (!connected) {
+        if (!skipWizard) {
+          return h(SetupWizard, {
+            api, openInbox: props?.openInbox, sessionId: props && props.sessionId,
+            onDone: () => setStatus({ phase: 'loading' }),
+            onSkip: () => { try { localStorage.setItem('dsh-relay/skip-wizard', '1') } catch { /* private mode */ } setSkipWizard(true) },
+          })
+        }
+        return h(DisconnectedPanel, {
+          openInbox: props?.openInbox,
+          onConnect: () => { try { localStorage.removeItem('dsh-relay/skip-wizard') } catch { /* private mode */ } setSkipWizard(false) },
+        })
+      }
       const repos = status.repos || []
       // Which provider this repo routes to, and who "I" am there. Needed by
       // the subscription view below, so declared before it (TDZ).
@@ -3864,51 +3925,85 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       for (const r of repos) if (!workspaceList.includes(r)) workspaceList.push(r)
       const workspaceGroups = { github: [], gitee: [] }
       for (const r of workspaceList) workspaceGroups[repoProvider(r, status.provider)].push(r)
+      const repoBase = (r) => {
+        const bare = String(r || '').replace(/^(?:github|gitee):/i, '')
+        return bare.split('/').pop() || bare
+      }
+      const baseCounts = {}
+      for (const r of workspaceList) { const b = repoBase(r).toLowerCase(); baseCounts[b] = (baseCounts[b] || 0) + 1 }
+      const projectLabel = (r) => {
+        const bare = String(r || '').replace(/^(?:github|gitee):/i, '')
+        const base = bare.split('/').pop() || bare
+        return baseCounts[base.toLowerCase()] > 1 ? bare : base
+      }
+      const switchRepo = (nr) => {
+        if (!nr) return
+        track('repo.switch')
+        setOtherRepo(false)
+        if (strip.anchor && nr === strip.anchor.repo) { backToProject(); setCollapsedProject(''); return }
+        if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(nr)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
+        setThreadRepo(nr); setRepo(nr); setRepoSource('manual'); setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setNewOpen(false); setNewChannelOpen(false); setCollapsedProject('')
+      }
+      const channelSection = h('section', { className: 'rl-section' },
+        h('div', { className: 'rl-section-head' },
+          h('h3', { className: 'rl-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
+        ),
+        h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: (num) => { track('channel.open'); selectChannel(num) }, loading: channelsLoading, error: channelsError, onPin: (c) => togglePin(channelKey(c.number)), onNew: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }),
+        archivedChannelCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + archivedChannelCount) : null,
+      )
+      const issueSection = h('section', { className: 'rl-section' },
+        h('div', { className: 'rl-section-head' },
+          h('h3', { className: 'rl-section-title' }, 'Issue / PR' + (visibleThreads.length ? ' · ' + visibleThreads.length : '')),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '+'),
+        ),
+        h(ThreadList, { threads: visibleThreads, selected: mode === 'threads' ? selected : null, onSelect: (num) => { track('thread.open'); selectIssue(num) }, loading: threadsLoading, error: threadsError }),
+        archivedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + archivedThreadCount) : null,
+        closedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
+      )
 
       return h('div', { className: 'rl-root' },
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },
-            h('div', { className: 'rl-sidebar-head' },
-              h(WorkspacePicker, {
-                repo, groups: workspaceGroups, strip, otherRepo, repoDraft, setRepoDraft,
-                identity: connected && currentViewer ? currentViewer.login : '',
-                onOther: () => { setOtherRepo(true); setRepoDraft('') },
-                onCancelOther: () => { setOtherRepo(false); setRepoDraft('') },
-                onPick: (nr) => {
-                  if (!nr) return
-                  track('repo.switch')
-                  setOtherRepo(false)
-                  // Re-picking the anchor is the same as "back": restore its source.
-                  if (strip.anchor && nr === strip.anchor.repo) { backToProject(); return }
-                  if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(nr)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
-                  setThreadRepo(nr); setRepo(nr); setRepoSource('manual'); setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setNewOpen(false); setNewChannelOpen(false);
-                },
-                onBack: backToProject,
-              }),
-            ),
             h('div', { className: 'rl-sidebar-scroll' },
-                  h('button', {
-                    type: 'button', className: 'rl-inbox-entry',
-                    onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
-                  }, h(InboxIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '收件箱'), h(InboxBadge)),
-                  h('section', { className: 'rl-section' },
-                    h('div', { className: 'rl-section-head' },
-                      h('h3', { className: 'rl-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
-                      h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
-                    ),
-                    h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: (num) => { track('channel.open'); selectChannel(num) }, loading: channelsLoading, error: channelsError, onPin: (c) => togglePin(channelKey(c.number)), onNew: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }),
-                    archivedChannelCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + archivedChannelCount) : null,
-                  ),
-                  h('section', { className: 'rl-section' },
-                    h('div', { className: 'rl-section-head' },
-                      h('h3', { className: 'rl-section-title' }, 'Issue / PR' + (visibleThreads.length ? ' · ' + visibleThreads.length : '')),
-                      h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '+'),
-                    ),
-                    h(ThreadList, { threads: visibleThreads, selected: mode === 'threads' ? selected : null, onSelect: (num) => { track('thread.open'); selectIssue(num) }, loading: threadsLoading, error: threadsError }),
-                    archivedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + archivedThreadCount) : null,
-                    closedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
-                  ),
+              h('button', {
+                type: 'button', className: 'rl-inbox-entry',
+                onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
+              }, h(InboxIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '收件箱'), h(InboxBadge)),
+              h('div', { className: 'rl-projects' },
+                h('div', { className: 'rl-projects-head' },
+                  h('h3', { className: 'rl-projects-title' }, '项目'),
+                  connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
                 ),
+                workspaceList.map((r) => {
+                  const active = r === repo
+                  const open = active && collapsedProject !== r
+                  return [
+                    h('button', {
+                      key: 'project:' + r, type: 'button',
+                      className: 'rl-project-row' + (active ? ' is-active' : ''),
+                      'aria-expanded': active ? (open ? 'true' : 'false') : 'false',
+                      title: r.replace(/^(?:github|gitee):/i, ''),
+                      onClick: () => { if (active) setCollapsedProject(open ? r : ''); else switchRepo(r) },
+                    },
+                      h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+                      h('span', { className: 'rl-project-name' }, projectLabel(r)),
+                    ),
+                    active && open ? h('div', { key: 'children:' + r, className: 'rl-project-children' }, channelSection, issueSection) : null,
+                  ]
+                }),
+                h('button', { type: 'button', className: 'rl-project-add-btn', onClick: () => { setOtherRepo(true); setRepoDraft('') } }, '＋ 添加项目'),
+                otherRepo ? h('div', { className: 'rl-row rl-workspace-manual rl-project-manual' },
+                  h('input', {
+                    className: 'rl-input', placeholder: 'owner/name', 'aria-label': '添加项目', autoFocus: true,
+                    value: repoDraft, onChange: (e) => setRepoDraft(e.target.value),
+                    onKeyDown: (e) => { if (e.key === 'Enter') switchRepo(repoDraft.trim()); if (e.key === 'Escape') { setOtherRepo(false); setRepoDraft('') } },
+                  }),
+                  h('button', { type: 'button', className: 'rl-btn', onClick: () => switchRepo(repoDraft.trim()) }, '打开'),
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => { setOtherRepo(false); setRepoDraft('') } }, '取消'),
+                ) : null,
+              ),
+            ),
           ),
           h('div', { className: 'rl-main-slot' },
             sendError ? h('div', { className: 'rl-notice' }, '发送失败：' + sendError) : null,
@@ -4366,6 +4461,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       chooseRepo,
       paneChrome,
       SetupWizard,
+      DisconnectedPanel,
       dayDividers,
       sameSelection,
       partitionByArchive,
