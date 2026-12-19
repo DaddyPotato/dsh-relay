@@ -523,6 +523,12 @@ window.__ModuleLoader__.load({
     function TrashIcon() {
       return h(LineIcon, null, h('path', { d: 'M5 7h14M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2' }))
     }
+    function GearIcon({ size = 15 }) {
+      return h(LineIcon, { size },
+        h('circle', { cx: 12, cy: 12, r: 3 }),
+        h('path', { d: 'M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1' }),
+      )
+    }
     function MoreIcon() {
       return h(LineIcon, null,
         h('circle', { cx: 5, cy: 12, r: 1.4, fill: 'currentColor', stroke: 'none' }),
@@ -875,6 +881,30 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 .rl-shell-tab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
 .rl-shell-sep { width: 1px; align-self: stretch; margin: 4px 6px 6px; background: var(--rl-rule); }
 .rl-shell-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.rl-shell { position: relative; }
+.rl-settings-fab { position: absolute; left: 10px; bottom: 10px; z-index: 7; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-panel); color: var(--rl-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); transition: color 120ms ease-out, border-color 120ms ease-out; }
+.rl-settings-fab:hover, .rl-settings-fab.is-active { color: var(--rl-accent); border-color: var(--rl-accent); }
+.rl-settings-fab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-settings-fab svg { display: block; }
+.rl-settings-page { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--rl-paper); }
+.rl-settings-header { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; }
+.rl-settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 54px; display: flex; flex-direction: column; gap: 18px; }
+.rl-settings-section { display: flex; flex-direction: column; gap: 8px; }
+.rl-settings-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rl-setting-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--rl-rule); border-radius: 10px; background: var(--rl-panel); }
+.rl-setting-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rl-setting-label { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); }
+.rl-setting-ok { font-size: 11px; color: var(--rl-accent); }
+.rl-setting-off { font-size: 11px; color: var(--rl-muted); }
+.rl-settings-repos { display: flex; flex-wrap: wrap; gap: 5px; }
+.rl-settings-repo { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 10.5px; font-weight: 600; }
+.rl-settings-add-repo { display: flex; gap: 6px; align-items: center; }
+.rl-settings-add-repo .rl-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: 11.5px; }
+.rl-usage-list { display: flex; flex-direction: column; border: 1px solid var(--rl-rule); border-radius: 10px; background: var(--rl-panel); padding: 6px 10px; }
+.rl-usage-total { padding: 4px 2px 6px; color: var(--rl-muted); font-size: 11px; }
+.rl-usage-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 2px; border-top: 1px solid var(--rl-rule); font-size: 12px; }
+.rl-usage-label { color: var(--rl-ink); }
+.rl-usage-count { color: var(--rl-accent); font-weight: 700; font-variant-numeric: tabular-nums; }
 .rl-thread-head { display: flex; flex-direction: column; gap: 5px; padding: 14px 18px 12px; border-bottom: 1px solid var(--rl-rule-strong); flex-shrink: 0; background: var(--rl-paper); }
 .rl-thread-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
 .rl-thread-title .rl-grow { min-width: 0; }
@@ -1397,24 +1427,51 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
   .rl-scroll { scroll-behavior: auto; }
 }
 
-/* ---- first-run setup wizard ---- */
-.rl-wizard { max-width: 420px; margin: 40px auto 24px; padding: 22px 22px 18px; display: flex; flex-direction: column; gap: 16px;
-  background: var(--rl-surface); border: 1px solid var(--rl-rule); border-radius: 14px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08); }
-.rl-wizard-head { display: flex; flex-direction: column; gap: 4px; }
-.rl-wizard-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: var(--rl-ink); }
-.rl-wizard-sub { font-size: 12px; color: var(--rl-muted); line-height: 1.6; }
-.rl-wizard-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
-.rl-wizard-step { display: flex; flex-direction: column; gap: 8px; }
-.rl-wizard-step-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--rl-ink); }
-.rl-wizard-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%;
-  background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 700; }
-.rl-wizard-tabs { display: flex; gap: 6px; }
-.rl-wizard-tab { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: 12px; font-weight: 600;
-  padding: 5px 11px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-.rl-wizard-tab:hover { color: var(--rl-ink); background: var(--rl-hover); }
-.rl-wizard-tab.is-active { color: var(--rl-accent); background: var(--rl-tint); }
-.rl-wizard-tab.is-ready .rl-wizard-check { color: var(--rl-accent); font-size: 11px; }
-.rl-wizard-tab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+/* ---- first-run setup wizard ----
+   One column, two sections. The account section collapses to a single
+   "connected" line once a provider is signed in; the repo section is a list
+   of real repositories so the first decision is a tap, not a form. */
+.rl-wizard { max-width: 440px; margin: 28px auto 24px; padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 20px; }
+.rl-wizard-head { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 2px; }
+.rl-wizard-eyebrow { display: inline-flex; align-items: center; gap: 6px; color: var(--rl-accent); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+.rl-wizard-title { font-size: 17px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; color: var(--rl-ink); }
+.rl-wizard-sub { font-size: 12.5px; color: var(--rl-muted); line-height: 1.6; max-width: 34em; }
+.rl-wizard .rl-inbox-entry { margin-top: 6px; }
+.rl-wizard-section { display: flex; flex-direction: column; gap: 8px; }
+.rl-wizard-section-title { margin: 0 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--rl-muted); }
+.rl-provider-list { display: flex; flex-direction: column; gap: 2px; }
+.rl-provider { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 8px 4px 10px; border-radius: 10px; }
+.rl-provider:hover { background: var(--rl-hover); }
+.rl-provider-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-rule-strong); }
+.rl-provider.is-on .rl-provider-dot { background: var(--rl-accent); box-shadow: none; }
+.rl-provider-name { flex: 1 1 auto; font-size: 12.5px; font-weight: 600; color: var(--rl-ink); }
+.rl-provider-state { font-size: 12px; color: var(--rl-muted); white-space: nowrap; }
+.rl-provider-state b { font-weight: 600; color: var(--rl-ink); }
+.rl-token-form { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 2px 18px; }
+.rl-wizard .rl-row .rl-input { flex: 1 1 auto; min-width: 0; }
+.rl-repo-list { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; }
+.rl-repo-row { appearance: none; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 10px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--rl-ink); text-align: left; cursor: pointer; transition: background-color 120ms ease-out; }
+.rl-repo-row:hover:not(:disabled) { background: var(--rl-hover); }
+.rl-repo-row:active:not(:disabled) { background: var(--rl-active); }
+.rl-repo-row:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
+.rl-repo-row:disabled { cursor: default; }
+.rl-repo-row.is-picked { background: var(--rl-tint); }
+.rl-repo-row-project { margin-bottom: 4px; background: var(--rl-surface-2); }
+.rl-repo-row-project:hover:not(:disabled) { background: var(--rl-tint-strong); }
+.rl-repo-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.rl-repo-name { font-family: var(--rl-mono); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-repo-side { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; color: var(--rl-muted); font-size: 11px; }
+.rl-badge-accent { background: var(--rl-tint); color: var(--rl-accent); }
+.rl-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--rl-tint-strong); border-top-color: var(--rl-accent); animation: rl-spin 700ms linear infinite; }
+@keyframes rl-spin { to { transform: rotate(360deg); } }
+.rl-wizard-link { appearance: none; border: 0; background: transparent; padding: 2px 0; color: var(--rl-muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rl-rule-strong); }
+.rl-wizard-link:hover { color: var(--rl-ink); }
+.rl-wizard-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-wizard-hint { font-size: 11.5px; color: var(--rl-muted); line-height: 1.55; }
+.rl-wizard-note { font-size: 12px; color: var(--rl-accent); line-height: 1.5; }
+.rl-wizard-error { font-size: 12px; color: var(--rl-danger); line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .rl-spinner { animation: none; } }
 .rl-row { display: flex; gap: 8px; align-items: center; }
 .rl-row .rl-input { flex: 1 1 auto; min-width: 0; }
 .rl-wizard-hint { font-size: 11px; color: var(--rl-muted); line-height: 1.55; }
@@ -2898,7 +2955,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         h('section', { className: 'rl-wizard-section', 'aria-labelledby': 'rl-wizard-account' },
           h('h3', { id: 'rl-wizard-account', className: 'rl-wizard-section-title' }, '账号'),
           status === null
-            ? h('div', { className: 'rl-skeleton rl-skeleton-line', style: { width: '60%' } })
+            ? h('div', { className: 'rl-skel', style: { width: '60%' } })
             : h('div', { className: 'rl-provider-list' },
                 h(ProviderLine, { id: 'github', label: 'GitHub' }),
                 h(ProviderLine, { id: 'gitee', label: 'Gitee' }),
@@ -2913,7 +2970,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             h('span', { className: 'rl-repo-side' }, busy && picked === project ? h('span', { className: 'rl-spinner', 'aria-label': '打开中' }) : '›'),
           ) : null,
           repos === null
-            ? h('div', { className: 'rl-skeleton rl-skeleton-line' })
+            ? h('div', { className: 'rl-skel' })
             : repos.length
               ? h('div', { className: 'rl-repo-list', role: 'list' }, repos.map((r) => h('div', { role: 'listitem', key: r.ref }, RepoRow(r))))
               : h('div', { className: 'rl-wizard-hint' }, reposError ? '拉不到仓库列表：' + reposError : '这个账号下还没有仓库。'),
@@ -2931,6 +2988,122 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       )
     }
 
+
+    const RELAY_VIEW_STORAGE = 'dsh-relay/view'
+    const RELAY_VIEWS = {
+      chat: { label: '聊天', group: 0 },
+      branches: { label: '分支', group: 1 },
+      members: { label: '成员', group: 1 },
+      inbox: { label: '收件箱', group: 2 },
+      memory: { label: '记忆', group: 3 },
+      activity: { label: '动态', group: 3 },
+      settings: { label: '设置', group: 4 },
+    }
+    const RELAY_VIEW_ORDER = ['chat', 'branches', 'members', 'inbox', 'memory', 'activity']
+
+    const USAGE_LABELS = {
+      'comment.send': '发送评论', 'comment.reply': '回复评论', 'comment.edit.start': '开始编辑', 'comment.edit.save': '保存编辑', 'comment.delete': '删除评论',
+      'agent.wake': '让 Agent 处理', 'agent.wake.ok': '唤醒成功', 'agent.wake.fail': '唤醒失败',
+      'mention.agent': '@我的 Agent', 'mention.user': '@提及成员', 'mention.toolbar': '工具栏 @',
+      'message.reply': '回复消息', 'message.quote': '引用原文', 'message.copy_link': '复制链接',
+      'reaction.toggle': '表情回应', 'format.bold': '加粗', 'format.italic': '斜体', 'format.code': '行内代码',
+      'channel.open': '打开频道', 'thread.open': '打开线程', 'channel.create': '新建频道', 'channel.edit': '编辑频道',
+      'channel.subscribe': '订阅频道', 'issue.create': '新建 Issue', 'issue.close': '关闭 Issue', 'issue.reopen': '重新打开',
+      'thread.pin': '置顶', 'thread.archive': '归档', 'search.run': '搜索', 'repo.switch': '切换仓库',
+      'memory.write': '写入记忆', 'memory.restore': '恢复记忆', 'followup.create': '新建跟进', 'followup.action': '跟进行动',
+      'inbox.open_thread': '收件箱打开线程', 'tab.relay': '打开接力', 'view.chat': '查看聊天', 'view.branches': '查看分支',
+      'view.members': '查看成员', 'view.inbox': '查看收件箱', 'view.memory': '查看记忆', 'view.activity': '查看动态', 'view.settings': '查看设置',
+    }
+
+    /** Settings view: account/login, default repos, local usage stats, notification prefs. */
+    function SettingsPanel() {
+      const [status, setStatus] = useState(null)
+      const [usage, setUsage] = useState(null)
+      const [tab, setTab] = useState('')
+      const [token, setToken] = useState('')
+      const [repo, setRepo] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [note, setNote] = useState('')
+      const [error, setError] = useState('')
+      const loadStatus = () => api('/setup/status').then((d) => { setStatus(d); return d }).catch((e) => { setError(String((e && e.message) || e)) })
+      const loadUsage = () => api('/usage').then((d) => setUsage(d)).catch(() => {})
+      useEffect(() => {
+        let cancelled = false
+        api('/setup/status').then((d) => { if (!cancelled) setStatus(d) }).catch(() => {})
+        api('/usage').then((d) => { if (!cancelled) setUsage(d) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [])
+      const saveToken = async (provider) => {
+        if (!token.trim() || busy) return
+        setBusy(true); setError(''); setNote('')
+        try {
+          const r = await api('/setup/token', { method: 'POST', body: { provider, token: token.trim() } })
+          setToken(''); setTab('')
+          await loadStatus()
+          setNote(r && r.connected ? (provider === 'gitee' ? 'Gitee' : 'GitHub') + ' 已连接 @' + ((r.viewer && r.viewer.login) || '') : '令牌已保存，但连接失败；请检查权限')
+        } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy(false) }
+      }
+      const addRepo = async () => {
+        if (!repo.trim() || busy) return
+        setBusy(true); setError(''); setNote('')
+        try {
+          await api('/setup/repo', { method: 'POST', body: { repo: repo.trim() } })
+          setRepo(''); await loadStatus(); setNote('已添加默认仓库')
+        } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy(false) }
+      }
+      const providerRow = (id, label) => {
+        const ok = Boolean(status && status[id])
+        const viewer = status && status.viewers && status.viewers[id]
+        return h('div', { className: 'rl-setting-row' },
+          h('div', { className: 'rl-setting-main' },
+            h('span', { className: 'rl-setting-label' }, label),
+            h('span', { className: ok ? 'rl-setting-ok' : 'rl-setting-off' }, ok ? '已连接 @' + ((viewer && viewer.login) || id) : '未连接'),
+          ),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => { track('settings.account'); setTab(tab === id ? '' : id); setToken(''); setError(''); setNote('') } }, ok ? '更换令牌' : '连接'),
+        )
+      }
+      const actions = (usage && Array.isArray(usage.actions) ? usage.actions : []).slice(0, 20)
+      const repoList = (status && Array.isArray(status.repos) ? status.repos : [])
+      return h('div', { className: 'rl-root rl-settings-page' },
+        h('div', { className: 'rl-settings-header' },
+          h(GearIcon, { size: 18 }), h('h2', { className: 'rl-title' }, '设置'), h('span', { className: 'rl-grow' }),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => { loadStatus(); loadUsage() } }, '刷新'),
+        ),
+        h('div', { className: 'rl-settings-body' },
+          error ? h('div', { className: 'rl-form-error', role: 'alert' }, error) : null,
+          note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-wizard-section-title' }, '账号'),
+            providerRow('github', 'GitHub'),
+            providerRow('gitee', 'Gitee'),
+            tab ? h('div', { className: 'rl-token-form' },
+              h('input', { type: 'password', className: 'rl-input', 'aria-label': '令牌', placeholder: tab === 'gitee' ? '粘贴 Gitee 私人令牌' : '粘贴 GitHub token', value: token, onChange: (e) => setToken(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && token.trim()) saveToken(tab) } }),
+              h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: () => saveToken(tab) }, busy ? '保存中…' : '保存令牌'),
+              h('div', { className: 'rl-wizard-hint' }, tab === 'gitee' ? '在 Gitee → 设置 → 私人令牌 生成，勾选 projects / issues 权限。' : 'GitHub → Settings → Developer settings → Personal access tokens；本机已 gh auth login 的话无需填写。'),
+            ) : null,
+            h('div', { className: 'rl-settings-repos' }, repoList.length ? repoList.map((r) => h('span', { key: r, className: 'rl-settings-repo' }, r)) : h('span', { className: 'rl-wizard-hint' }, '还没有默认仓库')),
+            h('div', { className: 'rl-settings-add-repo' },
+              h('input', { className: 'rl-input', 'aria-label': '添加默认仓库', placeholder: 'owner/name 或 gitee:owner/name', value: repo, onChange: (e) => setRepo(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') addRepo() } }),
+              h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy || !repo.trim(), onClick: addRepo }, '添加仓库'),
+            ),
+          ),
+          h('section', { className: 'rl-settings-section' },
+            h('div', { className: 'rl-settings-section-head' }, h('h3', { className: 'rl-wizard-section-title' }, '使用统计'), h('span', { className: 'rl-wizard-hint' }, '仅本机 · 动作名 + 次数')),
+            usage && usage.total ? h('div', { className: 'rl-usage-list' },
+              h('div', { className: 'rl-usage-total' }, '总点击 ' + usage.total + ' 次'),
+              actions.map((a) => h('div', { key: a.action, className: 'rl-usage-row' },
+                h('span', { className: 'rl-usage-label' }, USAGE_LABELS[a.action] || a.action),
+                h('span', { className: 'rl-usage-count' }, a.count),
+              )),
+            ) : h('div', { className: 'rl-empty' }, usage ? '还没有使用统计。' : '正在读取…'),
+          ),
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-wizard-section-title' }, '通知'),
+            h(AlertSettings, {}),
+          ),
+        ),
+      )
+    }
 
     function RelayShell(props) {
       const [view, setView] = useState(() => {
@@ -2963,8 +3136,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               : view === 'members' ? h(MembersPanel, {})
                 : view === 'inbox' ? h(InboxPanel, { openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
                   : view === 'memory' ? h(MemoryPanel, {})
-                    : h(AgentActivityPanel, {}),
+                    : view === 'settings' ? h(SettingsPanel, {})
+                      : h(AgentActivityPanel, {}),
         ),
+        h('button', {
+          type: 'button', className: 'rl-settings-fab' + (view === 'settings' ? ' is-active' : ''),
+          title: '设置', 'aria-label': '设置', 'aria-current': view === 'settings' ? 'page' : undefined,
+          onClick: () => go('settings'),
+        }, h(GearIcon, { size: 14 }), h('span', null, '设置')),
       )
     }
 
