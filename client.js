@@ -69,14 +69,12 @@ window.__ModuleLoader__.load({
       " 条消息": " messages",
       " · 成员": " · members",
       "@ 提及": "@ Mention",
-      "主页 ↗": "Profile ↗",
       "没有可复制的链接": "No link to copy",
       "当前环境不支持复制": "Copying is not supported here",
       "链接已复制": "Link copied",
       "复制失败": "Copy failed",
       "删除这条评论？": "Delete this comment?",
       "文本": "text",
-      "← 返回": "← Back",
       "选择一个频道": "Select a channel",
       "Agent 起草": "Agent drafted",
       "Agent 起草，由你确认后发出": "Agent drafted — confirm before sending",
@@ -289,7 +287,6 @@ window.__ModuleLoader__.load({
       "还没有使用统计。": "No usage data yet.",
       "通知": "Notifications",
       "工具": "Tools",
-      "← 聊天": "← Chat",
       "已发送，但没能唤醒 Agent：": "Sent, but could not wake the Agent: ",
       "没有活跃的 Session": "No active Session",
       "已发送，已唤醒 Agent 处理": "Sent — Agent woken to handle it",
@@ -300,7 +297,6 @@ window.__ModuleLoader__.load({
       "隐藏已归档": "Hide archived",
       "隐藏已关闭": "Hide closed",
       "项目": "Projects",
-      "＋ 添加项目": "＋ Add project",
       "添加项目": "Add project",
       "发送失败：": "Send failed: ",
       "加载分支…": "Loading branches…",
@@ -511,7 +507,37 @@ window.__ModuleLoader__.load({
       "跟随系统时使用浏览器语言（{lang}）": "Use the browser language while on System ({lang})",
       "系统语言：": "System language: ",
       "中文": "中文",
-      "English": "English"
+      "English": "English",
+      "返回": "Back",
+      "重试": "Retry",
+      "主页": "Profile",
+      "话题": "Topic",
+      "可选": "optional",
+      "界面语言": "Interface language",
+      "没能读出这条会话": "Couldn’t load this conversation",
+      "回到当前项目": "Back to current project",
+      "回到默认": "Back to default",
+      "我的跟进": "My follow-ups",
+      "还没有跟进。": "No follow-ups yet.",
+      "点「新建跟进」设一个提醒；到时间它会出现在这里。": "Set a reminder with “New follow-up”; it shows up here when it is due.",
+      "别人 @ 你、请求你评审或指派给你时，会先停在这里等你处理。": "Mentions, review requests and assignments wait here for you",
+      "Agent 起草回复、处理消息或改写记忆后，记录会留在这里。": "Replies the Agent drafted, messages it handled and memory it rewrote are recorded here.",
+      "在聊天里让自己的 Agent 用 relay_task 建一条。": "Ask your Agent in the chat to create one with relay_task.",
+      "让自己的 Agent 用 relay_request 问另一位成员。": "Ask your Agent to send one with relay_request.",
+      "会作为新 Issue 发到 {repo}": "Opens as a new issue in {repo}",
+      "频道是 {repo} 里的一个 issue，评论就是消息": "A channel is an issue in {repo}; its comments are the messages",
+      "最多 {n} 字": "Up to {n} characters",
+      "一句话说清要解决什么": "One line on what needs solving",
+      "背景、复现步骤、期望结果": "Context, steps to reproduce, what you expected",
+      "这个频道聊什么": "What this channel is for",
+      "回到聊天": "Back to chat",
+      "有人拉你进仓库或组织时，会先停在这里等你回应。": "When someone invites you to a repository or an organization, it waits here for your answer.",
+      "负责人": "Owner",
+      "依赖": "Depends on",
+      "验收条件": "Acceptance",
+      "GitHub 登录名，例如 chen": "GitHub login, e.g. chen",
+      "owner/repo#number，逗号分隔": "owner/repo#number, comma-separated",
+      "在设置里添加默认仓库，或在带 git remote 的项目里打开接力。": "Add a default repository under 设置, or open Relay in a project that has a git remote."
 }
     const RULES = [
       [/^(\d+)\s*分钟前$/, '$1 min ago'],
@@ -967,18 +993,6 @@ window.__ModuleLoader__.load({
       } catch { /* usage must never break the UI */ }
     }
 
-    const C = {
-      base: 'var(--dsw-alias-bg-base)',
-      layer1: 'var(--dsw-alias-bg-layer-1)',
-      layer2: 'var(--dsw-alias-bg-layer-2)',
-      border: 'var(--dsw-alias-border-l1)',
-      border2: 'var(--dsw-alias-border-l2)',
-      text: 'var(--dsw-alias-label-primary)',
-      text2: 'var(--dsw-alias-label-secondary)',
-      brand: 'var(--dsw-alias-brand-primary)',
-      error: 'var(--dsw-alias-state-error-primary)',
-    }
-
     // Deterministic pastel avatar per author (name -> colour pair).
     const AVATAR_TONES = [
       ['#e0edff', '#1d4ed8'], ['#ede9fe', '#6d28d9'], ['#fce7f3', '#be185d'],
@@ -993,7 +1007,6 @@ window.__ModuleLoader__.load({
 
     const SAFE_URL = /^https?:\/\//i
     const REACTION_EMOJI = { '+1': '👍', '-1': '👎', laugh: '😄', hooray: '🎉', confused: '😕', heart: '❤️', rocket: '🚀', eyes: '👀' }
-    const QUICK_REACTIONS = ['+1', 'heart', 'hooray', 'rocket', 'eyes']
 
     /**
      * Text we POST to wake the Agent: "@login /agent". The slash form is the
@@ -1113,10 +1126,7 @@ window.__ModuleLoader__.load({
     }
 
     function SendIcon({ size }) {
-      return h('svg', {
-        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
-      },
+      return h(LineIcon, { size },
         h('path', { d: 'M22 2 11 13' }),
         h('path', { d: 'M22 2 15 22l-4-9-9-4Z' }),
       )
@@ -1124,10 +1134,7 @@ window.__ModuleLoader__.load({
 
     /** Four-point spark: "let the Agent write this". */
     function SparkIcon({ size }) {
-      return h('svg', {
-        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
-      },
+      return h(LineIcon, { size },
         h('path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z' }),
         h('path', { d: 'M19 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z' }),
       )
@@ -1135,10 +1142,7 @@ window.__ModuleLoader__.load({
 
     /** Person outline with a "+" — invite someone in. */
     function InviteIcon({ size = 15 }) {
-      return h('svg', {
-        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
-      },
+      return h(LineIcon, { size },
         h('circle', { cx: 9, cy: 8, r: 3.5 }),
         h('path', { d: 'M3 20a6 6 0 0 1 12 0' }),
         h('path', { d: 'M18 9v6M15 12h6' }),
@@ -1146,10 +1150,7 @@ window.__ModuleLoader__.load({
     }
 
     function PinIcon({ size = 15 }) {
-      return h('svg', {
-        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
-      },
+      return h(LineIcon, { size },
         h('path', { d: 'M12 17v5' }),
         h('path', { d: 'M9 10.76V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v5.76a4 4 0 0 0 1.47 3.11l.53.38V16H5v-1.75l.53-.38A4 4 0 0 0 9 10.76Z' }),
       )
@@ -1175,17 +1176,11 @@ window.__ModuleLoader__.load({
     }
 
     function ChatIcon({ size }) {
-      const s = size || 18
-      return h('svg', {
-        width: s, height: s, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true,
-      },
-        h('path', {
-          d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7A2.5 2.5 0 0 1 17.5 15H12l-4 3.5V15H6.5A2.5 2.5 0 0 1 4 12.5z',
-          stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round',
-        }),
-        h('circle', { cx: 8.5, cy: 9, r: 1.2, fill: 'currentColor' }),
-        h('circle', { cx: 12, cy: 9, r: 1.2, fill: 'currentColor' }),
-        h('circle', { cx: 15.5, cy: 9, r: 1.2, fill: 'currentColor' }),
+      return h(LineIcon, { size: size || 18 },
+        h('path', { d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7A2.5 2.5 0 0 1 17.5 15H12l-4 3.5V15H6.5A2.5 2.5 0 0 1 4 12.5z' }),
+        h('circle', { cx: 8.5, cy: 9, r: 1.1, fill: 'currentColor', stroke: 'none' }),
+        h('circle', { cx: 12, cy: 9, r: 1.1, fill: 'currentColor', stroke: 'none' }),
+        h('circle', { cx: 15.5, cy: 9, r: 1.1, fill: 'currentColor', stroke: 'none' }),
       )
     }
 
@@ -1275,6 +1270,37 @@ window.__ModuleLoader__.load({
         h('circle', { cx: 10.5, cy: 11.5, r: 7 }),
         h('path', { d: 'M7.5 13a3.5 3.5 0 0 0 6 0M8 9.5h.01M13 9.5h.01' }),
         h('path', { d: 'M19 3v5M16.5 5.5h5' }),
+      )
+    }
+    /** Navigation set: disclosure, add, close, done, open-out, back, refresh. */
+    function ChevronIcon({ size = 12, className }) {
+      return h(LineIcon, { size, className }, h('path', { d: 'm9 6 6 6-6 6' }))
+    }
+    function PlusIcon({ size = 15 }) {
+      return h(LineIcon, { size }, h('path', { d: 'M12 5v14M5 12h14' }))
+    }
+    function XIcon({ size = 14 }) {
+      return h(LineIcon, { size }, h('path', { d: 'M6 6l12 12M18 6 6 18' }))
+    }
+    function CheckIcon({ size = 14 }) {
+      return h(LineIcon, { size }, h('path', { d: 'm5 12.5 4.5 4.5L19 7.5' }))
+    }
+    function ExternalIcon({ size = 15 }) {
+      return h(LineIcon, { size }, h('path', { d: 'M14 5h5v5' }), h('path', { d: 'M19 5l-8 8' }), h('path', { d: 'M9 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-2' }))
+    }
+    function ArrowLeftIcon({ size = 15 }) {
+      return h(LineIcon, { size }, h('path', { d: 'M19 12H5' }), h('path', { d: 'm11 6-6 6 6 6' }))
+    }
+    function RefreshIcon({ size = 15 }) {
+      return h(LineIcon, { size }, h('path', { d: 'M20 11a8 8 0 0 0-14.3-4.9L4 8' }), h('path', { d: 'M4 4v4h4' }), h('path', { d: 'M4 13a8 8 0 0 0 14.3 4.9L20 16' }), h('path', { d: 'M20 20v-4h-4' }))
+    }
+    /** Subscribe: the outline is "not subscribed", the fill is "subscribed". */
+    function StarIcon({ size = 15, filled }) {
+      return h(LineIcon, { size },
+        h('path', {
+          d: 'M12 3.6l2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8Z',
+          fill: filled ? 'currentColor' : 'none',
+        }),
       )
     }
 
@@ -1493,1154 +1519,829 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-.rl-root {
-  --rl-paper: var(--dsw-alias-bg-base);
-  --rl-panel: var(--dsw-alias-bg-layer-1);
-  --rl-wash: var(--dsw-alias-bg-layer-2);
+/* =====================================================================
+   Relay · Soft Wave — DESIGN.md as one stylesheet.
+   Tokens come from the host theme aliases; accent, type scale, radius,
+   depth and motion are Soft Wave's own. No override layers: a rule lives
+   here once, under the section that owns it.
+   ===================================================================== */
+.rl-root, .rl-header-action {
+  /* Color — host aliases */
+  --rl-bg: var(--dsw-alias-bg-base);
+  --rl-surface: var(--dsw-alias-bg-layer-1);
+  --rl-surface-2: var(--dsw-alias-bg-layer-2);
   --rl-ink: var(--dsw-alias-label-primary);
   --rl-muted: var(--dsw-alias-label-secondary);
   --rl-rule: var(--dsw-alias-border-l1);
   --rl-rule-strong: var(--dsw-alias-border-l2);
-  --rl-accent: var(--dsw-alias-brand-primary);
-  --rl-on-accent: var(--dsw-alias-label-primary-foreground, #fff);
+  --rl-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, var(--rl-ink) 6%, var(--rl-bg)));
+  --rl-active: var(--dsw-alias-interactive-bg-active, color-mix(in srgb, var(--rl-ink) 10%, var(--rl-bg)));
   --rl-danger: var(--dsw-alias-state-error-primary);
-  --rl-fill: var(--dsw-alias-button-primary-fill);
-  --rl-fill-hover: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill));
-  --rl-hover: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
-  --rl-active: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
-  --rl-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  /* Soft Wave aliases */
-  --rl-bg: var(--rl-paper);
-  --rl-surface: var(--rl-panel);
-  --rl-surface-2: var(--rl-wash);
-  container-type: inline-size; container-name: ghc;
+  --rl-danger-ink: var(--dsw-alias-state-error-primary);
+  --rl-danger-tint: color-mix(in srgb, var(--rl-danger) 10%, var(--rl-bg));
+  --rl-skeleton: var(--dsw-alias-bg-skeleton, var(--rl-surface-2));
+  --rl-code-bg: var(--dsw-alias-markdown-code-block, var(--rl-surface-2));
+  --rl-code-inline-bg: var(--dsw-alias-markdown-inline-code, var(--rl-surface-2));
+  /* Accent — Soft Wave's own blue (the host brand token is monochrome) */
+  --rl-accent: #3f66f0;
+  --rl-accent-hover: #2f50d8;
+  --rl-accent-ink: var(--rl-accent);
+  --rl-on-accent: #fff;
+  --rl-tint: color-mix(in srgb, var(--rl-accent) 13%, var(--rl-bg));
+  --rl-tint-strong: color-mix(in srgb, var(--rl-accent) 22%, var(--rl-bg));
+  /* Type — the host UI sans; six sizes, three weights */
+  --rl-fs-11: 11px; --rl-fs-11-5: 11.5px; --rl-fs-12-5: 12.5px;
+  --rl-fs-13-5: 13.5px; --rl-fs-15: 15px; --rl-fs-18: 18px;
+  /* Radius — 8 badge/action · 10 rows/controls · 12–14 cards/composer · 999 pills */
+  --rl-r-action: 8px; --rl-r-row: 10px; --rl-r-card: 12px; --rl-r-lg: 14px; --rl-pill: 999px;
+  /* Motion — one duration, one easing */
+  --rl-dur: 140ms; --rl-ease: ease-out;
+  /* Depth — one soft layer, for menus and the primary button only */
+  --rl-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
+  --rl-shadow-btn: 0 4px 12px rgba(28, 43, 74, 0.2);
+  /* Layout — surface brief: one gutter, one reading measure */
+  --rl-gutter: 22px; --rl-measure: 760px;
+}
+/* The host's light theme gives bg, layer-1 and layer-2 one and the same
+   colour, so Soft Wave derives its two surface steps from ink + bg. */
+body:not([data-ds-dark-theme]) :is(.rl-root, .rl-header-action) {
+  --rl-surface: color-mix(in srgb, var(--rl-ink) 3%, var(--rl-bg));
+  --rl-surface-2: color-mix(in srgb, var(--rl-ink) 7%, var(--rl-bg));
+  --rl-danger-ink: color-mix(in srgb, var(--rl-danger) 80%, var(--rl-ink));
+}
+/* Dark: the brand blue lifts to stay AA on dark ground. */
+body[data-ds-dark-theme] :is(.rl-root, .rl-header-action) {
+  --rl-accent-ink: color-mix(in srgb, var(--rl-accent) 60%, #fff);
+  --rl-shadow: 0 8px 24px rgba(0, 0, 0, 0.44), 0 0 0 1px var(--dsw-alias-border-l2, rgba(255, 255, 255, 0.12));
+  --rl-shadow-btn: 0 4px 12px rgba(0, 0, 0, 0.32);
+}
+
+/* ---- base ---- */
+.rl-root {
+  container-type: inline-size; container-name: rl;
   display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; box-sizing: border-box;
-  background: var(--rl-paper); color: var(--rl-ink);
-  font-size: 13px; line-height: 1.45; text-align: left;
+  background: var(--rl-bg); color: var(--rl-ink);
+  font-family: inherit; font-size: var(--rl-fs-13-5); line-height: 1.5; text-align: left;
   -webkit-font-smoothing: antialiased;
 }
-.rl-root *, .rl-root *::before, .rl-root *::after { box-sizing: border-box; }
-.rl-root :where(button, input, select, textarea) { font: inherit; color: inherit; }
+.rl-root *, .rl-root *::before, .rl-root *::after, .rl-header-action, .rl-header-action *, .rl-header-action *::before, .rl-header-action *::after { box-sizing: border-box; }
+.rl-root :where(h1, h2, h3, h4, p) { margin: 0; }
+.rl-root :where(button, input, select, textarea) { font: inherit; color: inherit; letter-spacing: inherit; }
 .rl-root ::selection { background: var(--rl-accent); color: var(--rl-on-accent); }
+.rl-root :is(a, button, summary, [role="button"], [tabindex]):focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-header-action:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-root :is(button, a, summary, [role="button"]) { -webkit-tap-highlight-color: transparent; }
 .rl-grow { flex: 1; min-width: 0; }
-.rl-meta { color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10.5px; line-height: 1.5; font-variant-numeric: tabular-nums; }
-.rl-scroll, .rl-list, .rl-members, .rl-branch-list { scrollbar-width: thin; scrollbar-color: var(--rl-rule-strong) transparent; }
-
-/* ---- masthead ---- */
-.rl-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; padding: 12px 16px 10px; border-bottom: 1px solid var(--rl-rule-strong); flex-shrink: 0; background: var(--rl-paper); }
-.rl-header > svg { color: var(--rl-accent); flex: 0 0 auto; }
-.rl-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; white-space: nowrap; }
-/* Signed-in identity: quiet status text, deliberately not a control (no hover). */
-.rl-identity { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-muted); font-size: 11.5px; font-weight: 500; letter-spacing: 0; }
-/* Sits at the end of the workspace row now that the view has no title bar. */
-.rl-workspace .rl-identity { flex: 0 1 auto; margin-left: auto; font-size: 11px; }
-.rl-viewer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; font-size: 10px; }
-.rl-seg { display: inline-flex; align-items: stretch; gap: 0; padding: 0; background: transparent; }
-.rl-seg-btn { appearance: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--rl-muted); font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 0; cursor: pointer; transition: color 120ms ease-out, border-color 120ms ease-out; white-space: nowrap; }
-.rl-seg-btn:hover { color: var(--rl-ink); }
-.rl-seg-btn.is-active { color: var(--rl-ink); border-bottom-color: var(--rl-accent); }
-.rl-seg-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+.rl-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rl-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-meta { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.rl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rl-scroll, .rl-list, .rl-members, .rl-branch-list, .rl-sidebar-scroll, .rl-page-body, .rl-form-screen, .rl-wizard, .rl-account-repo-list, .rl-repo-list { scrollbar-width: thin; scrollbar-color: var(--rl-rule-strong) transparent; }
 
 /* ---- controls ---- */
-.rl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--rl-rule-strong); background: var(--rl-panel); color: var(--rl-ink); font-size: 12px; font-weight: 600; line-height: 1.4; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out; }
+.rl-btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--rl-r-action); background: var(--rl-surface-2); color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease), opacity var(--rl-dur) var(--rl-ease); }
 .rl-btn:hover:not(:disabled) { background: var(--rl-hover); }
 .rl-btn:active:not(:disabled) { background: var(--rl-active); }
 .rl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.rl-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-.rl-btn-primary { background: var(--rl-fill); border-color: var(--rl-fill); color: var(--rl-on-accent); font-weight: 700; min-height: 32px; padding: 6px 18px; }
-.rl-btn-primary:hover:not(:disabled) { background: var(--rl-fill-hover); border-color: var(--rl-fill-hover); }
-.rl-btn-ghost { background: transparent; border-color: transparent; color: var(--rl-muted); }
-.rl-btn-ghost:hover:not(:disabled) { color: var(--rl-ink); background: var(--rl-hover); }
-.rl-link { color: var(--rl-accent); text-decoration: none; font-size: 12px; }
-.rl-link:hover { text-decoration: underline; }
-.rl-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; border-radius: 2px; }
+.rl-btn svg { flex: 0 0 auto; }
+/* The one primary CTA per screen: a pill, accent fill, the button shadow. */
+.rl-btn-primary { background: var(--rl-accent); color: var(--rl-on-accent); border-radius: var(--rl-pill); box-shadow: var(--rl-shadow-btn); transition: background-color var(--rl-dur) var(--rl-ease), transform var(--rl-dur) var(--rl-ease), opacity var(--rl-dur) var(--rl-ease); }
+.rl-btn-primary:hover:not(:disabled) { background: var(--rl-accent-hover); }
+.rl-btn-primary:active:not(:disabled) { background: var(--rl-accent-hover); transform: translateY(1px); box-shadow: none; }
+/* Soft: a tinted secondary — brand-coloured, never the primary. */
+.rl-btn-soft { background: var(--rl-tint); color: var(--rl-accent-ink); }
+.rl-btn-soft:hover:not(:disabled) { background: var(--rl-tint-strong); }
+.rl-btn-ghost { background: transparent; color: var(--rl-muted); }
+.rl-btn-ghost:hover:not(:disabled) { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-btn-mini { min-height: 24px; padding: 0 8px; gap: 4px; font-size: var(--rl-fs-11); }
+.rl-btn-primary.rl-btn-mini { padding: 0 12px; }
+.rl-icon-btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--rl-muted); font: inherit; cursor: pointer; }
+.rl-icon-btn:hover:not(:disabled) { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-icon-btn svg { display: block; }
+a.rl-btn { cursor: pointer; }
+.rl-link { display: inline-flex; align-items: center; gap: 4px; color: var(--rl-accent-ink); font-size: var(--rl-fs-12-5); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.rl-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* Fields: a filled control with a real edge, so it reads on every ground. */
+.rl-input, .rl-select, .rl-textarea { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--rl-rule-strong); border-radius: var(--rl-r-row); background: var(--rl-surface-2); color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-13-5); line-height: 1.5; transition: border-color var(--rl-dur) var(--rl-ease), background-color var(--rl-dur) var(--rl-ease); }
+.rl-textarea { min-height: 96px; resize: vertical; }
+.rl-input::placeholder, .rl-textarea::placeholder, .rl-memory-textarea::placeholder { color: var(--rl-muted); opacity: 1; }
+.rl-root :is(.rl-input, .rl-select, .rl-textarea, .rl-memory-textarea, .rl-edit-textarea):focus-visible { outline: none; border-color: var(--rl-accent); background: var(--rl-bg); box-shadow: 0 0 0 3px var(--rl-tint); }
+.rl-select { appearance: none; padding-right: 28px; background-repeat: no-repeat; background-position: right 10px center; background-size: 12px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888a8f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+/* Badges (radius 8) and pills (999). Numbers are tabular. */
+.rl-badge { display: inline-flex; align-items: center; flex: 0 0 auto; height: 18px; padding: 0 6px; border-radius: var(--rl-r-action); background: var(--rl-surface-2); color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rl-badge-accent { background: var(--rl-tint); color: var(--rl-accent-ink); }
+.rl-dot { display: inline-block; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-accent); }
+/* Avatars: a pastel disc decided by the name, plus the initial. */
+.rl-avatar { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; object-fit: cover; font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1; }
+/* Checkbox as a switch (radius 999 is on the scale; the native box is not styled). */
+.rl-check { position: relative; display: flex; align-items: center; gap: 10px; min-height: 28px; color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 500; cursor: pointer; }
+.rl-check input { position: relative; flex: 0 0 auto; appearance: none; width: 32px; height: 18px; margin: 0; border-radius: var(--rl-pill); background: var(--rl-surface-2); box-shadow: inset 0 0 0 1px var(--rl-rule-strong); cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-check input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--rl-bg); transition: transform var(--rl-dur) var(--rl-ease); }
+.rl-check input:checked { background: var(--rl-accent); box-shadow: none; }
+.rl-check input:checked::after { transform: translateX(14px); }
+.rl-check input:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* ---- two-pane index ---- */
-.rl-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
-.rl-sidebar { width: 232px; flex: 0 0 232px; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--rl-rule); background: var(--rl-panel); }
-.rl-sidebar-head { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; }
-.rl-col { display: flex; flex-direction: column; gap: 8px; }
-.rl-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.rl-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; }
-.rl-sidebar-head .rl-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rl-select, .rl-input { width: 100%; min-width: 0; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--rl-rule-strong); background: var(--rl-paper); color: var(--rl-ink); font-size: 12px; line-height: 1.4; }
-.rl-input::placeholder, .rl-textarea::placeholder { color: var(--rl-muted); opacity: 0.8; }
-.rl-select:focus-visible, .rl-input:focus-visible, .rl-textarea:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-
-/* ---- repo status strip: anchor vs deviation ----
-   Structure here; surface/radius in the Soft Wave layer below. Anchor = solid
-   dot + ink name; deviation = hollow dot + muted name. */
-.rl-repo-strip { display: flex; align-items: center; gap: 8px; min-width: 0; transition: background-color 120ms ease-out; }
-.rl-repo-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-accent); box-shadow: none; }
-.rl-repo-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.rl-repo-name { font-family: var(--rl-mono); font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--rl-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 120ms ease-out; }
-a.rl-repo-name { text-decoration: none; cursor: pointer; }
-a.rl-repo-name:hover { color: var(--rl-accent); text-decoration: underline; text-underline-offset: 2px; }
-a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; border-radius: 3px; }
-.rl-repo-tag { flex: 0 0 auto; }
-.rl-repo-src { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-repo-back { flex: 0 0 auto; min-height: 24px; padding: 2px 8px; font-size: 11px; color: var(--rl-accent); }
-.rl-repo-back:hover:not(:disabled) { color: var(--rl-ink); }
-/* deviation: drop every cue one step — hollow dot, muted name, hairline instead of accent */
-.rl-repo-strip.is-deviated .rl-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-muted); }
-.rl-repo-strip.is-deviated .rl-repo-name { color: var(--rl-muted); font-weight: 500; }
-/* the header variant (branches / members tabs) is a single quiet line */
-.rl-repo-strip.rl-repo-strip--inline { flex: 0 1 auto; min-width: 0; max-width: 50%; }
-.rl-repo-strip--inline .rl-repo-name { font-size: 11px; font-weight: 500; }
-
-/* ---- workspace picker (the single switcher in the chat sidebar) ----
-   Select carries the strip's look: solid dot = anchor, hollow = manual. */
-.rl-workspace { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.rl-workspace .rl-row { gap: 8px; }
-.rl-workspace .rl-repo-dot { margin-left: 2px; }
-.rl-workspace-select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 100%; padding: 6px 9px; font-family: var(--rl-mono); font-size: 11.5px; font-weight: 600; }
-.rl-workspace.is-deviated .rl-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-muted); }
-.rl-workspace.is-deviated .rl-workspace-select { color: var(--rl-muted); font-weight: 500; }
-.rl-workspace-note { padding-left: 16px; display: flex; align-items: center; gap: 4px; min-height: 16px; }
-.rl-workspace-note .rl-repo-back { padding: 0 4px; min-height: 0; font-size: inherit; }
-.rl-workspace-manual .rl-input { flex: 1 1 auto; min-width: 0; font-family: var(--rl-mono); font-size: 11px; }
-
-/* ---- ledger rows ---- */
-.rl-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
-.rl-item { appearance: none; display: flex; flex-direction: column; align-items: stretch; width: 100%; text-align: left; gap: 3px; padding: 10px 14px 10px 12px; border: 0; border-bottom: 1px solid var(--rl-rule); border-left: 3px solid transparent; border-radius: 0; background: transparent; color: var(--rl-ink); font-size: 13px; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
-.rl-item:hover { background: var(--rl-hover); }
-.rl-item.is-active { background: var(--rl-wash); border-left-color: var(--rl-accent); }
-.rl-item:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
-.rl-item-kicker { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.rl-num { color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.rl-badge { display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--rl-rule-strong); border-radius: 3px; color: var(--rl-muted); font-family: var(--rl-mono); font-size: 9.5px; font-weight: 500; line-height: 1.6; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.04em; }
-.rl-item-title { font-weight: 600; font-size: 13px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* ---- transcript ---- */
-.rl-main-slot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.rl-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-/* One pane, internal navigation. */
-.rl-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-.rl-shell-nav { display: flex; align-items: center; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; overflow-x: auto; scrollbar-width: none; }
-.rl-shell-nav::-webkit-scrollbar { display: none; }
-.rl-settings-links { display: flex; flex-wrap: wrap; gap: 6px; }
-.rl-shell-tab { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-size: 12px; font-weight: 600; padding: 6px 9px 8px; border-radius: 8px 8px 0 0; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color 120ms ease-out, border-color 120ms ease-out; }
-.rl-shell-tab:hover { color: var(--rl-ink); }
-.rl-shell-tab.is-active { color: var(--rl-ink); border-bottom-color: var(--rl-accent); }
-.rl-shell-tab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
-.rl-shell-sep { width: 1px; align-self: stretch; margin: 4px 6px 6px; background: var(--rl-rule); }
-.rl-shell-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.rl-shell { position: relative; }
-.rl-settings-fab { position: absolute; left: 10px; bottom: 10px; z-index: 7; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-panel); color: var(--rl-muted); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); transition: color 120ms ease-out, border-color 120ms ease-out; }
-.rl-settings-fab:hover, .rl-settings-fab.is-active { color: var(--rl-accent); border-color: var(--rl-accent); }
-.rl-settings-fab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-.rl-settings-fab svg { display: block; }
-.rl-settings-page { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--rl-paper); }
-.rl-settings-header { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; }
-.rl-settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 54px; display: flex; flex-direction: column; gap: 18px; }
-.rl-settings-section { display: flex; flex-direction: column; gap: 8px; }
-.rl-lang-opts { display: flex; flex-wrap: wrap; gap: 6px; }
-.rl-lang-btn.is-active { background: var(--rl-accent); color: #fff; }
-.rl-lang-btn.is-active:hover:not(:disabled) { background: var(--rl-accent-hover); }
-.rl-settings-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.rl-setting-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--rl-rule); border-radius: 10px; background: var(--rl-panel); }
-.rl-setting-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.rl-setting-label { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); }
-.rl-setting-ok { font-size: 11px; color: var(--rl-accent); }
-.rl-setting-off { font-size: 11px; color: var(--rl-muted); }
-.rl-settings-repos { display: flex; flex-wrap: wrap; gap: 5px; }
-.rl-settings-repo { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 10.5px; font-weight: 600; }
-.rl-settings-add-repo { display: flex; gap: 6px; align-items: center; }
-.rl-settings-add-repo .rl-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: 11.5px; }
-.rl-usage-list { display: flex; flex-direction: column; border: 1px solid var(--rl-rule); border-radius: 10px; background: var(--rl-panel); padding: 6px 10px; }
-.rl-usage-total { padding: 4px 2px 6px; color: var(--rl-muted); font-size: 11px; }
-.rl-usage-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 2px; border-top: 1px solid var(--rl-rule); font-size: 12px; }
-.rl-usage-label { color: var(--rl-ink); }
-.rl-usage-count { color: var(--rl-accent); font-weight: 700; font-variant-numeric: tabular-nums; }
-.rl-thread-head { display: flex; flex-direction: column; gap: 5px; padding: 14px 18px 12px; border-bottom: 1px solid var(--rl-rule-strong); flex-shrink: 0; background: var(--rl-paper); }
-.rl-thread-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
-.rl-thread-title .rl-grow { min-width: 0; }
-.rl-title-link { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--rl-muted); font-size: 13px; line-height: 1; text-decoration: none; }
-.rl-title-link:hover { color: var(--rl-ink); background: var(--rl-hover); }
-.rl-title-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-thread-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.rl-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; scroll-behavior: smooth; }
-.rl-topic { color: var(--rl-muted); font-size: 12.5px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.rl-topic-body { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--rl-rule); border-left: 2px solid var(--rl-accent); border-radius: 0 8px 8px 0; background: var(--rl-panel); color: inherit; font-size: inherit; white-space: normal; }
-.rl-divider { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
-.rl-divider::before, .rl-divider::after { content: ""; flex: 1; height: 1px; background: var(--rl-rule); }
-.rl-msg { position: relative; padding: 12px 0 12px 14px; border-bottom: 1px solid var(--rl-rule); }
-.rl-msg::before { content: ""; position: absolute; left: 0; top: 17px; width: 4px; height: 4px; border-radius: 50%; background: var(--rl-rule-strong); }
-.rl-msg-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.rl-author { font-family: var(--rl-mono); font-weight: 600; font-size: 11.5px; letter-spacing: -0.01em; }
-.rl-body-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 13px; }
-.rl-msg .rl-body-text { margin-top: 3px; }
-
-/* ---- composer ---- */
-.rl-composer { display: flex; flex-direction: column; gap: 8px; padding: 10px 18px 14px; border-top: 1px solid var(--rl-rule-strong); flex-shrink: 0; background: var(--rl-panel); }
-.rl-composer-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.rl-composer-hint { color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10px; white-space: nowrap; }
-.rl-textarea { width: 100%; min-height: 72px; max-height: 220px; resize: vertical; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--rl-rule-strong); background: var(--rl-paper); color: var(--rl-ink); font-size: 13px; line-height: 1.55; }
-.rl-composer-row { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
-
-/* ---- states & forms ---- */
-.rl-notice { padding: 8px 16px; color: var(--rl-danger); font-size: 12px; border-bottom: 1px solid var(--rl-rule); }
-.rl-empty { padding: 32px 18px; color: var(--rl-muted); text-align: center; line-height: 1.65; font-size: 12px; }
-.rl-error { color: var(--rl-danger); }
-.rl-form { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; overflow-y: auto; }
-.rl-field { display: flex; flex-direction: column; gap: 5px; }
-.rl-label { color: var(--rl-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-.rl-form-error { color: var(--rl-danger); font-size: 12px; }
-.rl-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.rl-skel-row { padding: 12px 14px; }
-.rl-skel { height: 10px; border-radius: 2px; background: var(--rl-wash); animation: rl-pulse 1.2s ease-in-out infinite; }
-@keyframes rl-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
-
-/* ---- branches ---- */
-.rl-branch-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0; }
-.rl-branch { display: flex; flex-direction: column; gap: 3px; padding: 11px 18px; border-bottom: 1px solid var(--rl-rule); }
-.rl-branch-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.rl-branch-name { font-family: var(--rl-mono); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-branch-msg { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-header-action { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--rl-rule); background: transparent; color: inherit; cursor: pointer; font-size: 12px; line-height: 1.4; transition: background-color 120ms ease-out; }
-.rl-header-action:hover { background: var(--rl-hover); }
-.rl-header-action:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-
-/* ---- members ---- */
-.rl-members { flex: 1; overflow-y: auto; min-height: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 20px; }
-.rl-section-title { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--rl-muted); }
-.rl-member-list { display: flex; flex-direction: column; gap: 0; }
-.rl-member { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--rl-rule); min-width: 0; }
-.rl-avatar { width: 22px; height: 22px; border-radius: 50%; flex: 0 0 22px; background: var(--rl-wash); object-fit: cover; }
-.rl-member-name { font-family: var(--rl-mono); font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-accent); margin-left: 6px; vertical-align: middle; }
-.rl-sub { flex: 0 0 auto; appearance: none; border: 0; background: transparent; margin: 0 2px 0 -4px; cursor: pointer; color: var(--rl-muted); font-size: 15px; line-height: 1; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; transition: color 120ms ease-out, background-color 120ms ease-out; }
-.rl-sub:hover, .rl-sub:focus-visible { color: var(--rl-ink); outline: none; background: var(--rl-hover); }
-.rl-sub:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-sub.is-on { color: var(--rl-accent); }
-/* Channels the viewer has not subscribed to stay visible but recede. */
-.rl-item.is-unsubscribed .rl-item-title { color: var(--rl-muted); }
-/* Archived rows (shown only under "已归档 · N") read one step quieter than
-   unsubscribed: muted title at reduced weight, faded kicker. */
-.rl-item.is-archived .rl-item-title { color: var(--rl-muted); font-weight: 500; }
-.rl-item.is-archived .rl-item-kicker { opacity: 0.6; }
-
-/* ---- workspace header ---- */
-.rl-header .rl-title { flex: 0 0 auto; }
-.rl-menu-wrap { position: relative; flex: 0 0 auto; }
-.rl-menu-btn { min-width: 28px; padding: 2px 8px; font-size: 16px; font-weight: 600; line-height: 1.1; }
-.rl-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 176px; display: flex; flex-direction: column; gap: 2px; padding: 5px; background: var(--rl-panel); border: 1px solid var(--rl-rule-strong); border-radius: 8px; }
-.rl-menu-item { appearance: none; width: 100%; text-align: left; border: 0; background: transparent; color: var(--rl-ink); padding: 7px 9px; border-radius: 5px; font-size: 12px; font-weight: 500; cursor: pointer; }
-.rl-menu-item { display: flex; align-items: center; gap: 8px; }
-.rl-menu-sep { height: 1px; margin: 4px 6px; background: var(--rl-rule); }
-.rl-menu-item:hover { background: var(--rl-hover); }
-.rl-menu-item:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
-.rl-menu-check { width: 14px; flex: 0 0 14px; text-align: center; color: var(--rl-accent); font-weight: 700; font-size: 12px; }
-.rl-menu-note { margin-top: 3px; padding: 7px 9px 5px; border-top: 1px solid var(--rl-rule); color: var(--rl-muted); font-family: var(--rl-mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* ---- sectioned sidebar: channels + threads ---- */
-.rl-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rl-rule-strong) transparent; }
-.rl-section { display: flex; flex-direction: column; padding: 2px 0 6px; }
-.rl-section + .rl-section { border-top: 1px solid var(--rl-rule); margin-top: 2px; padding-top: 6px; }
-.rl-section-head { display: flex; align-items: center; gap: 8px; padding: 8px 14px 6px; }
-.rl-section-head .rl-section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-section .rl-list { flex: none; overflow: visible; }
-.rl-section .rl-empty { padding: 12px 14px; text-align: left; }
-.rl-btn-mini { min-height: 24px; padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 600; }
-
-/* ---- narrow: one pane at a time (list ↔ conversation) ---- */
-.rl-back { display: none; appearance: none; align-self: flex-start; border: 0; background: transparent; color: var(--rl-accent); padding: 2px 0; font-size: 12px; font-weight: 600; cursor: pointer; }
-.rl-back:hover { text-decoration: underline; }
-.rl-back:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
+/* ---- states ---- */
+.rl-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 32px 16px; text-align: center; color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.6; }
+.rl-empty-title { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; }
+.rl-empty-hint { max-width: 30em; }
+.rl-empty-cta { margin-top: 10px; }
+.rl-error, .rl-form-error { color: var(--rl-danger-ink); }
+.rl-form-error { font-size: var(--rl-fs-12-5); line-height: 1.5; }
+.rl-notice { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--rl-r-row); background: var(--rl-surface-2); color: var(--rl-ink); font-size: var(--rl-fs-12-5); line-height: 1.5; overflow-wrap: anywhere; }
+.rl-notice.rl-error { background: var(--rl-danger-tint); color: var(--rl-danger-ink); }
+.rl-skel-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.rl-skel { height: 10px; border-radius: var(--rl-r-action); background: var(--rl-skeleton); }
 
 /* =====================================================================
-   Soft Wave — replaces the Dispatch Ledger look
+   Shell: one pane, views inside it. Non-chat views get a thin bar with
+   the one way back; the gear sits bottom-left in flow, over nothing.
    ===================================================================== */
-.rl-root {
-  /* The host brand token is monochrome here; Soft Wave brings its own vivid accent. */
-  --rl-accent: #3f66f0;
-  --rl-accent-hover: #2f50d8;
-  --rl-tint: color-mix(in srgb, var(--rl-accent) 13%, var(--rl-bg));
-  --rl-tint-strong: color-mix(in srgb, var(--rl-accent) 22%, var(--rl-bg));
-  font-size: 13.5px; line-height: 1.5;
-}
-.rl-meta { font-family: inherit; font-size: 11.5px; }
-.rl-header { padding: 12px 16px; border-bottom: 0; gap: 8px; }
-.rl-header > svg { width: 26px; height: 26px; padding: 4px; border-radius: 9px; background: var(--rl-tint); color: var(--rl-accent); box-sizing: border-box; flex: 0 0 auto; }
-.rl-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
-/* The picker is an action, so it stays neutral: the brand tint belongs to the
-   anchor strip alone, otherwise a deviation shows a LOUDER blue pill than the
-   strip that says you have switched away. */
-.rl-menu-btn { border-radius: 999px; min-height: 30px; padding: 0 9px; font-size: 18px; color: var(--rl-muted); }
-.rl-menu-btn:hover { color: var(--rl-ink); }
-.rl-menu { border-radius: 14px; padding: 6px; border: 1px solid var(--rl-rule); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12); }
-.rl-menu-item { border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
-.rl-menu-note { font-family: inherit; font-size: 11px; }
+.rl-shell { position: relative; }
+.rl-shell-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.rl-shell-body > .rl-root { flex: 1; min-height: 0; }
+.rl-shell-foot { display: flex; align-items: center; flex: 0 0 auto; height: 40px; padding: 0 10px; }
+.rl-shell-foot .rl-settings-gear.is-active { background: var(--rl-tint); color: var(--rl-accent-ink); }
+.rl-page-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 48px; padding: 4px var(--rl-gutter); }
+.rl-page-bar .rl-shell-back { flex: 0 0 auto; min-height: 28px; padding: 0 8px 0 2px; gap: 2px; color: var(--rl-muted); }
+.rl-page-bar .rl-shell-back:hover:not(:disabled) { color: var(--rl-ink); }
+.rl-page-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
+.rl-page-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+/* Every page body shares the chat's gutter and reading measure. */
+.rl-page-body, .rl-inbox-body, .rl-members, .rl-branch-list, .rl-memory, .rl-activity { flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: calc(var(--rl-measure) + var(--rl-gutter) * 2); margin-inline: auto; padding: 8px var(--rl-gutter) 24px; display: flex; flex-direction: column; gap: 20px; }
+.rl-page { flex: 1; min-height: 0; background: var(--rl-bg); }
+.rl-inbox-body { gap: 24px; }
+.rl-activity { gap: 2px; }
+.rl-page-intro { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.6; }
+/* A group is a flat surface block: the one way Soft Wave groups rows. */
+.rl-group { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--rl-r-lg); background: var(--rl-surface); }
+.rl-section-title { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.rl-group > .rl-section-title, .rl-settings-section > .rl-section-title { padding: 0 4px; }
 
-/* sidebar */
-.rl-sidebar { width: 252px; flex: 0 0 252px; background: var(--rl-panel); border-right: 1px solid var(--rl-rule); }
-.rl-sidebar-head { padding: 12px 12px 10px; gap: 10px; border-bottom: 1px solid var(--rl-rule); }
-.rl-repo-strip { border: 0; border-radius: 12px; background: var(--rl-tint); padding: 9px 10px; }
-/* Deviated: no fill at all — dot shape + muted name carry it. A filled block
-   here read as a second search field sitting right above the real one. */
-.rl-repo-strip.is-deviated { border-left: 0; background: transparent; padding-left: 10px; }
-.rl-repo-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
-.rl-repo-tag { font-family: inherit; }
-.rl-repo-back { border-radius: 999px; }
-/* Two classes so the header variant keeps its compact padding in both tones. */
-.rl-repo-strip.rl-repo-strip--inline { background: transparent; padding: 2px 8px; }
-.rl-input, .rl-select, .rl-textarea { border-radius: 10px; border: 1px solid transparent; background: var(--rl-surface-2); color: var(--rl-ink); font-size: 12.5px; }
-.rl-input, .rl-select { padding: 8px 11px; }
-.rl-input::placeholder, .rl-textarea::placeholder { color: var(--rl-muted); opacity: 0.9; }
-.rl-select:focus-visible, .rl-input:focus-visible, .rl-textarea:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; background: var(--rl-bg); }
+/* ---- repo status: anchor vs deviation (the costly-mistake line) ---- */
+.rl-repo-strip { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-repo-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-accent); }
+.rl-repo-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.rl-repo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1.4; color: var(--rl-ink); text-decoration: none; }
+a.rl-repo-name:hover { color: var(--rl-accent-ink); }
+.rl-repo-src { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-repo-back { flex: 0 0 auto; min-height: 24px; padding: 0 8px; }
+.rl-repo-strip.is-deviated .rl-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-muted); }
+/* the workspace picker (exported, not mounted): the same status language */
+.rl-workspace { display: flex; flex-direction: column; gap: 8px; padding: 4px; border-radius: var(--rl-r-lg); background: var(--rl-surface); }
+.rl-workspace .rl-repo-dot { margin-left: 6px; }
+.rl-workspace .rl-identity { margin: 0 4px 0 auto; }
+.rl-workspace-select { flex: 1; min-width: 0; }
+.rl-workspace.is-deviated .rl-repo-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-muted); }
+.rl-workspace-manual { padding: 0 6px 6px; }
+.rl-workspace-manual .rl-input { flex: 1; }
+.rl-repo-strip.is-deviated .rl-repo-name { color: var(--rl-muted); font-weight: 500; }
+.rl-repo-strip.rl-repo-strip--inline { flex: 0 1 auto; min-width: 0; }
+.rl-repo-strip--inline .rl-repo-name { font-weight: 500; color: var(--rl-muted); }
+.rl-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* sections & channel rows */
-.rl-sidebar-scroll { padding: 8px 8px 14px; }
-.rl-sidebar-brand { display: flex; align-items: center; padding: 4px 6px 12px; }
-.rl-sidebar-brand .rl-brand-mark { box-shadow: none; }
-.rl-section { padding: 0; }
-.rl-section + .rl-section { border-top: 0; margin-top: 14px; padding-top: 0; }
-.rl-section-head { padding: 6px 10px 6px; }
-.rl-section-title { font-family: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: 0.01em; text-transform: none; color: var(--rl-muted); }
-.rl-btn-mini { border: 0; border-radius: 999px; min-height: 26px; padding: 3px 10px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 600; }
-.rl-btn-mini:hover:not(:disabled) { background: var(--rl-tint-strong); }
-.rl-icon-btn { width: 26px; padding: 0; background: transparent; color: var(--rl-muted); font-size: 16px; font-weight: 500; line-height: 1; }
-.rl-icon-btn:hover:not(:disabled) { background: var(--rl-hover); color: var(--rl-ink); }
-.rl-section .rl-list { padding: 0 2px; gap: 2px; display: flex; flex-direction: column; }
-.rl-item { border: 0; border-left: 0; border-radius: 10px; padding: 9px 10px; margin-bottom: 2px; gap: 2px; background: transparent; transition: background-color 140ms ease-out; }
-.rl-item:hover { background: var(--rl-hover); }
-.rl-item.is-active { background: var(--rl-tint); border-left: 0; }
-.rl-item.is-active .rl-item-title { color: var(--rl-accent); }
-.rl-item:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; border-radius: 10px; }
-.rl-item-title { font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; }
-.rl-item .rl-meta { font-size: 11px; }
-.rl-num { font-family: inherit; font-size: 11px; font-weight: 600; color: var(--rl-accent); }
-.rl-badge { border: 0; border-radius: 999px; padding: 2px 7px; background: var(--rl-surface-2); color: var(--rl-muted); font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0.02em; }
-.rl-item.is-active .rl-badge { background: var(--rl-bg); }
-.rl-dot { background: var(--rl-accent); }
-
-/* conversation */
-.rl-main-slot { background: var(--rl-bg); }
-.rl-thread-head { padding: 16px 20px 10px; border-bottom: 0; gap: 6px; background: var(--rl-bg); }
-.rl-thread-title { font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
-.rl-thread-actions { gap: 6px; margin-top: 4px; }
-.rl-btn { border-radius: 10px; border: 1px solid var(--rl-rule); background: var(--rl-surface); min-height: 30px; padding: 5px 12px; font-weight: 600; }
-.rl-btn:hover:not(:disabled) { background: var(--rl-hover); border-color: var(--rl-rule-strong); }
-.rl-btn-ghost { border-color: transparent; background: transparent; }
-.rl-btn-primary { border: 0; border-radius: 999px; background: var(--rl-accent); color: #fff; font-weight: 700; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.32); }
-.rl-btn-primary:hover:not(:disabled) { background: var(--rl-accent-hover); border-color: transparent; }
-/* 14px top room: the floating action bar of the first message overhangs its
-   row by 12px and must not be clipped by the scroll container's top edge. */
-.rl-scroll { padding: 14px 20px 16px; }
-.rl-topic-body { padding: 12px 14px; border: 0; border-radius: 14px; background: var(--rl-tint); }
-.rl-thread-head.is-channel { padding-bottom: 10px; }
-.rl-thread-head.is-channel .rl-thread-title { font-size: 17px; }
-.rl-divider { justify-content: center; margin: 16px 0 4px; border: 0; font-family: inherit; font-size: 10.5px; letter-spacing: 0.02em; text-transform: none; color: var(--rl-muted); }
-.rl-divider::before, .rl-divider::after { display: none; }
-.rl-msg { position: relative; display: flex; gap: 10px; padding: 8px 6px; margin: 0 -6px; border-radius: 12px; transition: background-color 140ms ease-out; }
-.rl-msg:hover, .rl-msg:focus-within { background: var(--rl-surface); }
-.rl-msg::before { display: none; }
-.rl-msg-avatar { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
-/* Agent-drafted: the avatar is still the user's; a small spark sits in its corner. */
-.rl-msg-avatar { position: relative; }
-/* ---- The Agent's avatar: the owner's letter + pastel, plus one accent
-   dot ringed in bg — the relay baton. One mark everywhere the Agent is. ---- */
-.rl-agent-avatar { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border-radius: 50%; font-size: 8px; font-weight: 700; line-height: 1; }
-.rl-agent-dot { position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--rl-accent); box-shadow: 0 0 0 2px var(--rl-bg); }
-.rl-agent-dot-corner { right: -3px; bottom: -3px; width: 10px; height: 10px; }
-/* An agent mention in a body: avatar chip sits inside the accent pill. */
-.rl-md .rl-mention-wrap button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 4px; padding: 0 5px 0 3px; border-radius: 999px; }
-button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px; }
-/* Grouped Agent follow-up: a slim head with only the mark and the time. */
-.rl-msg-head-grouped { min-height: 0; padding: 0 0 2px; gap: 6px; }
-.rl-msg-body { flex: 1; min-width: 0; }
-.rl-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
-.rl-author { font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Author name is a button so the user card opens on focus too; looks like plain text. */
-.rl-author-wrap { position: relative; display: inline-flex; min-width: 0; }
-button.rl-author { appearance: none; border: 0; background: transparent; padding: 0; margin: 0; color: inherit; cursor: pointer; text-align: left; }
-button.rl-author:hover { color: var(--rl-accent); }
-button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; border-radius: 3px; }
-/* Hover card */
-.rl-usercard { position: fixed; z-index: 1000; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--rl-bg); border: 1px solid var(--rl-rule-strong); border-radius: 14px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14); }
-.rl-usercard-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.rl-usercard-avatar { width: 40px; height: 40px; border-radius: 999px; flex: 0 0 40px; object-fit: cover; }
-.rl-usercard-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; }
-.rl-usercard-id { min-width: 0; }
-.rl-usercard-name { font-size: 14px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-usercard-actions { display: flex; gap: 6px; }
-.rl-usercard-actions .rl-btn-mini { text-decoration: none; }
-.rl-usercard-actions a.rl-btn-mini { display: inline-flex; align-items: center; color: var(--rl-muted); background: var(--rl-hover); }
-.rl-msg-time { flex-shrink: 0; font-family: inherit; font-size: 11px; color: var(--rl-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rl-msg .rl-body-text { margin-top: 1px; font-size: 13px; line-height: 1.55; }
-.rl-composer { padding: 12px 20px 16px; gap: 6px; border-top: 1px solid var(--rl-rule); background: var(--rl-bg); }
-.rl-composer-head { padding: 0 2px; }
-.rl-label { font-family: inherit; text-transform: none; letter-spacing: 0.01em; font-size: 11.5px; font-weight: 600; }
-.rl-composer-hint { font-family: inherit; font-size: 10.5px; }
-.rl-textarea { border-radius: 14px; border-color: var(--rl-rule); background: var(--rl-surface); padding: 10px 12px; font-size: 13px; min-height: 70px; }
-.rl-composer-row { gap: 8px; }
-.rl-form { padding: 16px 20px; gap: 14px; }
-.rl-notice { margin: 8px 12px 0; padding: 9px 12px; border: 0; border-radius: 12px; background: var(--rl-tint); }
-.rl-empty { padding: 28px 18px; font-size: 12.5px; }
-.rl-empty-title { color: var(--rl-ink); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
-.rl-empty-hint { max-width: 30em; margin: 0 auto; line-height: 1.6; }
-.rl-empty-cta { margin-top: 14px; min-height: 32px; padding: 6px 18px; }
-.rl-empty-action { padding: 10px 8px 12px; }
-.rl-empty-cta-only { margin-top: 0; }
-.rl-back { color: var(--rl-accent); font-size: 12.5px; }
-
-/* members & branches */
-.rl-members { padding: 16px 20px; gap: 20px; }
-.rl-member { border-bottom: 0; border-radius: 10px; padding: 6px; margin: 0 -6px; }
-.rl-member:hover { background: var(--rl-surface); }
-.rl-member-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
-.rl-avatar { width: 26px; height: 26px; flex-basis: 26px; }
-.rl-branch-list { padding: 8px 8px; }
-.rl-branch { border-bottom: 0; border-radius: 10px; padding: 12px 12px; }
-.rl-branch:hover { background: var(--rl-surface); }
-.rl-branch-name { font-family: inherit; font-size: 12.5px; font-weight: 600; }
-.rl-branch-msg { font-size: 12px; }
-.rl-header-action { border-radius: 999px; }
-
-/* ---- Slack-like composer ---- */
-.rl-composer { padding: 10px 20px 12px; gap: 6px; border-top: 1px solid var(--rl-rule); background: var(--rl-bg); }
-.rl-composer-box { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 6px 10px; border: 1px solid var(--rl-rule-strong); border-radius: 14px; background: var(--rl-surface); transition: border-color 140ms ease-out, box-shadow 140ms ease-out; }
-.rl-composer-box:focus-within { border-color: var(--rl-accent); box-shadow: 0 0 0 3px var(--rl-tint); }
-.rl-composer .rl-textarea { width: 100%; min-height: 44px; max-height: 200px; height: 44px; resize: none; padding: 4px 2px; border: 0; border-radius: 0; background: transparent; color: var(--rl-ink); font-size: 13px; line-height: 1.5; outline: none; box-shadow: none; }
-.rl-composer .rl-textarea:focus-visible { outline: none; background: transparent; }
-.rl-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; }
-.rl-composer-tools { display: inline-flex; align-items: center; gap: 2px; }
-.rl-tool { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--rl-muted); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
-.rl-tool:hover { background: var(--rl-hover); color: var(--rl-ink); }
-.rl-tool:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-tool svg { display: block; }
-.rl-composer-actions { display: inline-flex; align-items: center; gap: 8px; }
-.rl-draft-btn { width: 32px; height: 32px; border-radius: 999px; color: var(--rl-accent); }
-.rl-draft-btn:hover:not(:disabled) { background: var(--rl-tint); }
-.rl-agent-wake { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--rl-accent); border-radius: 999px; background: transparent; color: var(--rl-accent); cursor: pointer; transition: background-color 120ms ease-out; }
-.rl-agent-wake:hover { background: var(--rl-tint); }
-.rl-agent-wake:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-.rl-agent-wake svg { display: block; }
-.rl-send { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--rl-accent); color: #fff; cursor: pointer; box-shadow: 0 3px 10px rgba(63, 102, 240, 0.3); transition: background-color 120ms ease-out, opacity 120ms ease-out; }
-.rl-send:hover:not(:disabled) { background: var(--rl-accent-hover); }
-.rl-send:active:not(:disabled) { transform: translateY(1px); }
-.rl-send:disabled { opacity: 0.3; background: var(--rl-muted); box-shadow: none; cursor: not-allowed; }
-.rl-send:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-.rl-composer-foot { padding: 0 4px; color: var(--rl-muted); font-size: 10.5px; }
-
-/* ---- Slack-like message extras ---- */
-.rl-md { white-space: normal; }
-.rl-md p { margin: 0 0 5px; }
-.rl-md p:last-child { margin-bottom: 0; }
-.rl-md .rl-inline-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; background: var(--rl-surface-2); border-radius: 5px; padding: 1px 5px; }
-.rl-md-link { color: var(--rl-accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
-.rl-md-link:hover { color: var(--rl-accent-hover); }
-.rl-md .rl-mention { color: var(--rl-accent); background: var(--rl-tint); border-radius: 5px; padding: 0 4px; font-weight: 600; }
-/* A @mention inside a message is the same clickable AuthorButton as the message head. */
-.rl-md .rl-mention-wrap { display: inline; }
-.rl-md .rl-mention-wrap .rl-author-wrap { display: inline-flex; vertical-align: baseline; }
-.rl-md .rl-mention-wrap button.rl-author { font-size: inherit; font-weight: 600; color: var(--rl-accent); background: var(--rl-tint); border-radius: 5px; padding: 0 4px; }
-.rl-md .rl-mention-wrap button.rl-author:hover { background: var(--rl-tint-strong); }
-.rl-codeblock { margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: #1f2330; color: #e7eaf5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; }
-.rl-md-quote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--rl-accent); background: var(--rl-surface-2); border-radius: 0 8px 8px 0; color: var(--rl-muted); }
-.rl-md-list { margin: 4px 0; padding-left: 20px; }
-.rl-md-list li { margin: 2px 0; }
-.rl-md-heading { margin: 6px 0 2px; font-weight: 700; font-size: 14px; }
-/* Action bar floats over the message's top-right corner when the row is
-   hovered or focused (Slack/Linear pattern), so the resting row carries
-   only author + body + reactions. Emoji quick-reactions and text actions
-   sit in one grouped pill separated by a hairline. */
-.rl-msg-actions { position: absolute; top: -12px; right: 0; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; max-width: 100%; padding: 3px 4px; border: 1px solid var(--rl-rule-strong); border-radius: 10px; background: var(--rl-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); opacity: 0; transform: translateY(3px); pointer-events: none; transition: opacity 140ms ease-out, transform 140ms ease-out; }
-.rl-msg:hover:not(:has(.rl-msg:hover)) > .rl-msg-body > .rl-msg-actions,
-.rl-msg:focus-within:not(:has(.rl-msg:focus-within)) > .rl-msg-body > .rl-msg-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
-.rl-msg-act, .rl-react-btn { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-family: inherit; line-height: 1; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease-out, color 120ms ease-out; }
-.rl-msg-act { font-size: 11px; font-weight: 600; padding: 5px 7px; border-radius: 6px; }
-.rl-react-btn { font-size: 13px; padding: 4px 5px; border-radius: 6px; }
-.rl-msg-act:hover, .rl-react-btn:hover { background: var(--rl-hover); color: var(--rl-ink); }
-.rl-msg-act:active, .rl-react-btn:active { background: var(--rl-active); }
-.rl-msg-act:disabled, .rl-react-btn:disabled { opacity: 0.45; cursor: default; }
-.rl-msg-act-danger:hover { background: color-mix(in srgb, var(--rl-danger) 12%, var(--rl-bg)); color: var(--rl-danger); }
-.rl-msg-actions-sep { width: 1px; height: 14px; margin: 0 3px; background: var(--rl-rule); flex: 0 0 1px; }
-/* Icon-only actions: square hit area, svg centred, no text metrics. */
-.rl-msg-act.rl-msg-act-icon { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-.rl-msg-act-icon svg { display: block; }
-.rl-msg-act-reply { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px 5px 6px; }
-.rl-msg-act-reply svg { display: block; }
-/* "More" menu hangs off the floating bar. The bar is the positioning context
-   (it is already position:absolute), so the wrap is static and the menu
-   anchors to the bar's right edge and drops just below it. */
-.rl-msg-actions .rl-menu-wrap { position: static; }
-.rl-msg-menu { top: calc(100% + 6px); right: 0; left: auto; min-width: 150px; }
-.rl-menu-item svg { flex: 0 0 auto; color: var(--rl-muted); }
-.rl-thread-menu { min-width: 224px; }
-.rl-menu-item-rich { flex-wrap: wrap; row-gap: 1px; align-items: flex-start; }
-.rl-menu-item-rich > svg { margin-top: 1px; }
-.rl-menu-item:hover svg { color: inherit; }
-.rl-menu-item-danger { color: var(--rl-danger); }
-.rl-menu-item-danger svg { color: var(--rl-danger); }
-.rl-menu-item-danger:hover { background: color-mix(in srgb, var(--rl-danger) 12%, var(--rl-bg)); }
-.rl-menu-item:disabled { opacity: 0.5; cursor: default; }
-.rl-msg-act:focus-visible, .rl-react-btn:focus-visible, .rl-reaction:focus-visible, .rl-mention-item:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-/* Reaction pills: emoji is the signal, count is tabular. */
-.rl-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.rl-reaction { appearance: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--rl-rule); background: var(--rl-surface); color: var(--rl-ink); border-radius: 999px; padding: 2px 8px 2px 6px; font-family: inherit; font-size: 11px; line-height: 1.4; cursor: pointer; transition: border-color 120ms ease-out, background-color 120ms ease-out; }
-.rl-reaction:hover { border-color: var(--rl-accent); background: var(--rl-tint); }
-.rl-reaction:active { background: var(--rl-tint-strong); }
-.rl-reaction:disabled { opacity: 0.6; cursor: default; }
-.rl-reaction-emoji { font-size: 13px; line-height: 1; }
-.rl-reaction-count { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--rl-muted); }
-.rl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.rl-msg-avatar-empty { visibility: hidden; }
-.rl-bot-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: var(--rl-tint); color: var(--rl-accent); padding: 1px 5px; border-radius: 999px; }
-.rl-msg.is-grouped { padding-top: 2px; }
-.rl-msg-edit { margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
-.rl-edit-textarea { min-height: 64px; border: 1px solid var(--rl-rule-strong); background: var(--rl-bg); border-radius: 10px; padding: 8px 10px; resize: vertical; }
-.rl-msg-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.rl-send-text { width: auto; height: 26px; padding: 0 12px; border-radius: 999px; font-size: 11px; font-weight: 600; box-shadow: none; }
-.rl-mentions { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 2px 4px; }
-.rl-mention-item { appearance: none; border: 0; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 600; padding: 3px 8px; cursor: pointer; }
-.rl-mention-item:hover { background: var(--rl-tint-strong); }
-.rl-mention-agent { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 3px; }
-.rl-composer-flash { align-self: flex-start; font-size: 11.5px; color: var(--rl-accent); background: var(--rl-tint); border-radius: 999px; padding: 3px 10px; }
-/* Touch devices have no hover: the bar rests open in flow beneath the body,
-   so it never covers text and can wrap at narrow widths. */
-@media (hover: none) { .rl-msg-actions { position: static; opacity: 1; transform: none; pointer-events: auto; margin-top: 4px; justify-content: flex-start; padding: 0; border-color: transparent; background: transparent; box-shadow: none; } }
-@media (prefers-reduced-motion: reduce) { .rl-msg-actions, .rl-msg, .rl-msg-act, .rl-react-btn, .rl-reaction { transition: none; } }
-
-/* ---- Slack-like threads ---- */
-.rl-thread-replies { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--rl-rule); display: flex; flex-direction: column; gap: 2px; }
-.rl-thread-toggle { align-self: flex-start; appearance: none; border: 0; background: transparent; color: var(--rl-accent); padding: 2px 4px; border-radius: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
-.rl-thread-toggle:hover { background: var(--rl-tint); }
-.rl-thread-toggle:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-thread-toggle-collapse { margin-top: 2px; color: var(--rl-muted); font-weight: 600; }
-.rl-thread-toggle-collapse:hover { color: var(--rl-accent); }
-.rl-thread-replies .rl-msg { padding: 6px 4px; margin: 0; border-radius: 10px; }
-.rl-thread-replies .rl-msg-avatar { flex-basis: 24px; width: 24px; height: 24px; font-size: 11px; }
-.rl-thread-replies .rl-author { font-size: 12px; }
-.rl-thread-replies .rl-msg-actions { top: -10px; right: 0; }
-.rl-reply-banner { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11.5px; font-weight: 600; }
-.rl-reply-banner { max-width: 100%; color: var(--rl-ink); font-weight: 500; }
-.rl-reply-banner > svg { flex: 0 0 auto; color: var(--rl-accent); }
-.rl-reply-banner-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-reply-quote-toggle { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: 2px; }
-.rl-reply-quote-toggle svg { display: block; }
-.rl-reply-quote-toggle[aria-pressed="true"] { background: var(--rl-tint); color: var(--rl-accent); }
-/* "回复 @name" tag on a thread reply's author row. */
-.rl-reply-to { display: inline-flex; align-items: baseline; gap: 3px; font-size: 11px; color: var(--rl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rl-reply-to-name { color: var(--rl-accent); font-weight: 600; }
-.rl-reply-banner .rl-msg-act { color: inherit; padding: 1px 6px; opacity: 0.85; flex: 0 0 auto; }
-.rl-reply-banner .rl-msg-act:hover { background: var(--rl-bg); color: var(--rl-accent); }
-
-/* ---- invite into a channel ---- */
-.rl-invite { margin: 8px 20px 0; padding: 10px 12px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
-.rl-invite-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.rl-invite-row > svg { flex: 0 0 auto; color: var(--rl-muted); }
-.rl-invite-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.rl-invite-chip { appearance: none; border: 0; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); font-size: 11px; font-weight: 600; padding: 3px 9px; cursor: pointer; transition: background-color 120ms ease-out; }
-.rl-invite-chip:hover:not(:disabled) { background: var(--rl-tint-strong); }
-.rl-invite-chip:disabled { opacity: 0.5; cursor: default; }
-.rl-invite-chip:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-invite-hint { font-size: 11.5px; color: var(--rl-muted); }
-.rl-invite-form { display: flex; gap: 6px; }
-.rl-invite-input { flex: 1 1 auto; min-width: 0; }
-.rl-invite-note { font-size: 11.5px; line-height: 1.5; color: var(--rl-muted); }
-/* ---- day dividers (Slack-style floating pill) ---- */
-.rl-day { position: sticky; top: 0; z-index: 4; display: flex; justify-content: center; margin: 14px 0 6px; pointer-events: none; }
-.rl-day-pill { pointer-events: auto; padding: 3px 12px; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-bg); color: var(--rl-ink); font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
-.rl-scroll > .rl-day:first-child { margin-top: -6px; }
-.rl-scroll > .rl-topic + .rl-day { margin-top: 10px; }
-
-/* ---- thread reply link: icon + count + last replier ---- */
-.rl-thread-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 6px; border-radius: 8px; font-size: 12px; font-weight: 600; }
-.rl-thread-toggle:hover { background: var(--rl-tint); }
-.rl-thread-icon { flex: 0 0 auto; }
-.rl-thread-label { line-height: 1; }
-.rl-thread-last { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--rl-rule); }
-.rl-thread-avatar { width: 16px; height: 16px; flex-basis: 16px; font-size: 9px; font-weight: 700; }
-.rl-thread-when { color: var(--rl-muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.rl-thread-caret { margin-left: 2px; color: var(--rl-muted); font-size: 10px; line-height: 1; }
-
-/* ---- reaction pills + picker (opened from the hover-bar smile toggle) ---- */
-.rl-reaction-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex-basis: 100%; margin-top: 4px; padding: 4px; border: 1px solid var(--rl-rule-strong); border-radius: 10px; background: var(--rl-bg); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); }
-.rl-reaction-option { appearance: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; font-size: 16px; line-height: 1; cursor: pointer; transition: background-color 120ms ease-out, transform 120ms ease-out; }
-.rl-reaction-option:hover { background: var(--rl-hover); transform: scale(1.12); }
-.rl-reaction-option:active { background: var(--rl-active); transform: scale(0.96); }
-.rl-reaction-option:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-reaction-option-close { margin-left: auto; color: var(--rl-muted); font-size: 14px; font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .rl-reaction-option, .rl-day-pill { transition: none; } }
-
-/* ---- centered form card (new issue / channel / edit) ---- */
-.rl-form-screen { flex: 1; min-height: 0; overflow-y: auto; display: flex; justify-content: center; align-items: flex-start; padding: 28px 24px 32px; background: var(--rl-bg); }
-.rl-form-card { width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: 20px; padding: 24px 26px; border: 1px solid var(--rl-rule); border-radius: 18px; background: var(--rl-surface); box-shadow: 0 8px 24px rgba(25, 32, 60, 0.06); }
-.rl-form-head { display: flex; flex-direction: column; gap: 6px; }
-.rl-form-kicker { font-size: 11.5px; color: var(--rl-muted); overflow-wrap: anywhere; }
-.rl-form-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.015em; color: var(--rl-ink); }
-.rl-form-sub { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--rl-muted); }
-.rl-form-body { display: flex; flex-direction: column; gap: 16px; }
-.rl-form-body .rl-field { gap: 6px; }
-.rl-form-body .rl-label { font-size: 11.5px; font-weight: 600; }
-.rl-optional { margin-left: 4px; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 11px; color: var(--rl-muted); }
-.rl-form-body .rl-input, .rl-form-body .rl-textarea { background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 12px; }
-.rl-input-title { padding: 11px 12px; font-size: 16px !important; font-weight: 600; }
-.rl-form-textarea { min-height: 180px; resize: vertical; padding: 12px; line-height: 1.55; }
-.rl-form-textarea-sm { min-height: 96px; resize: vertical; padding: 12px; line-height: 1.55; }
-.rl-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
-.rl-form-hint { font-size: 11px; color: var(--rl-muted); }
-.rl-form-card .rl-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-left: auto; }
-.rl-form-card .rl-btn { min-height: 34px; padding: 7px 18px; border-radius: 999px; }
-
-.rl-show-closed { align-self: flex-start; margin: 4px 10px 0; appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-size: 11px; font-weight: 600; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
-.rl-show-closed:hover { color: var(--rl-accent); background: var(--rl-tint); }
-.rl-show-closed:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-
-.rl-item-title { display: flex; align-items: center; gap: 4px; }
-.rl-item-title > .rl-grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-item-title-text { flex: 1 1 auto; min-width: 0; }
-.rl-item-time { flex: 0 0 auto; color: var(--rl-muted); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rl-row-act { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--rl-muted); cursor: pointer; opacity: 0; transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out; }
-.rl-item:hover .rl-row-act, .rl-item:focus-within .rl-row-act { opacity: 1; }
-.rl-row-act:hover { background: var(--rl-bg); color: var(--rl-accent); }
-.rl-row-act.is-on { color: var(--rl-accent); }
-.rl-row-act:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-@media (hover: none) { .rl-row-act { opacity: 1; } }
-
-.rl-main.rl-welcome { flex: 1; min-height: 0; align-items: center; justify-content: center; padding: 32px 24px; }
-.rl-welcome-inner { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 28px 32px; border-radius: 16px; background: var(--rl-wash); border: 1px solid var(--rl-rule); }
-.rl-welcome-mark { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--rl-tint); color: var(--rl-accent); }
-.rl-welcome-actions { display: flex; align-items: center; justify-content: center; gap: 14px; }
-.rl-welcome-btn { min-height: 34px; padding: 7px 16px; border-radius: 999px; }
-.rl-welcome-link { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 2px; border-radius: 6px; cursor: pointer; }
-.rl-welcome-link:hover { color: var(--rl-accent); }
-.rl-welcome-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-
-.rl-agent-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; background: color-mix(in srgb, var(--rl-accent) 16%, transparent); color: var(--rl-accent); padding: 1px 5px; border-radius: 999px; }
-.rl-activity { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
-.rl-activity-item { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--rl-rule); background: var(--rl-surface); }
-.rl-activity-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.rl-activity-title { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); overflow-wrap: anywhere; }
-.rl-activity-body { max-height: 320px; overflow-y: auto; }
-.rl-activity-actions { display: flex; align-items: center; gap: 8px; }
-.rl-activity-link { color: var(--rl-accent); font-size: 12px; font-weight: 600; text-decoration: none; border-radius: 6px; padding: 3px 4px; }
-.rl-activity-link:hover { text-decoration: underline; }
-.rl-activity-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-
-.rl-memory { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
-.rl-memory-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.rl-memory-tab { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; cursor: pointer; }
-.rl-memory-tab:hover { color: var(--rl-ink); background: var(--rl-hover); }
-.rl-memory-tab.is-active { color: var(--rl-accent); background: var(--rl-tint); }
-.rl-memory-tab:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-memory-slot { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--rl-rule); border-radius: 14px; background: var(--rl-surface); }
-.rl-memory-slot-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.rl-memory-slot-label { font-size: 12.5px; font-weight: 700; color: var(--rl-ink); }
-.rl-memory-slot-meta { margin-left: auto; font-size: 11px; color: var(--rl-muted); }
-.rl-memory-textarea { width: 100%; box-sizing: border-box; min-height: 92px; resize: vertical; background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 12.5px; line-height: 1.55; color: var(--rl-ink); }
-.rl-memory-textarea:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-memory-slot-foot { display: flex; align-items: center; gap: 8px; }
-.rl-memory-history { display: flex; flex-direction: column; gap: 4px; }
-.rl-memory-history summary { cursor: pointer; color: var(--rl-muted); font-size: 11.5px; font-weight: 600; }
-.rl-memory-history-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-.rl-memory-rev { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--rl-bg); }
-.rl-memory-rev-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; color: var(--rl-ink); max-height: 80px; overflow-y: auto; }
-
-.rl-memory-scope { display: flex; flex-direction: column; gap: 10px; }
-.rl-thread-context { margin: 8px 20px 0; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); flex-shrink: 0; }
-.rl-thread-context > summary { cursor: pointer; padding: 8px 12px; font-size: 11.5px; font-weight: 600; color: var(--rl-muted); list-style: none; }
-.rl-thread-context > summary::-webkit-details-marker { display: none; }
-.rl-thread-context[open] > summary { color: var(--rl-ink); border-bottom: 1px solid var(--rl-rule); }
-.rl-thread-context-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-.rl-thread-context .rl-memory-slot { padding: 10px 12px; border-radius: 12px; }
-
-
-
-.rl-inbox-page { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--rl-bg); }
-.rl-inbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 24px; display: flex; flex-direction: column; gap: 18px; }
-.rl-inbox-section { display: flex; flex-direction: column; gap: 8px; }
-.rl-inbox-list { display: flex; flex-direction: column; gap: 6px; }
-.rl-inbox-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); }
-/* "放行" is the row's one action: accent pill, pinned right, sized explicitly
-   so it does not inherit .rl-btn-primary's large padding. */
-.rl-inbox-accept { flex: 0 0 auto; min-height: 26px; padding: 3px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-.rl-inbox-accept:disabled { opacity: 0.6; cursor: default; }
-.rl-inbox-kind { flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--rl-tint); color: var(--rl-accent); }
-.rl-inbox-kind-muted { background: var(--rl-surface-2); color: var(--rl-muted); }
-.rl-welcome-conventions { margin: 18px 22px 0; padding: 12px 14px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); }
-.rl-welcome-conv-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-.rl-welcome-conv { display: flex; flex-direction: column; gap: 2px; }
-.rl-welcome-conv-head { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); }
-.rl-welcome-conv-body { font-size: 12px; color: var(--rl-muted); line-height: 1.5; }
-.rl-task-propose .rl-form { max-width: 560px; }
-.rl-inbox-kind-quiet { background: var(--rl-surface-2); color: var(--rl-ink); }
-.rl-inbox-row.is-done { opacity: 0.72; }
-.rl-inbox-row .rl-row-act { display: inline-flex; gap: 4px; flex: 0 0 auto; }
-.rl-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; appearance: none; border: 0; background: transparent; padding: 0; text-align: left; color: inherit; font: inherit; border-radius: 6px; }
-.rl-inbox-main-button { cursor: pointer; }
-.rl-inbox-main-button:hover .rl-inbox-title { color: var(--rl-accent); }
-.rl-follow { display: grid; gap: 6px; padding: 10px 0; min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--rl-rule); }
-.rl-follow .rl-inbox-kind { justify-self: start; font-size: 11px; }
-.rl-follow-text { white-space: pre-wrap; font-size: 13px; line-height: 1.5; color: var(--rl-ink); }
-.rl-follow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.rl-follow-fields { display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0,1fr); padding-bottom: 14px; border-bottom: 1px solid var(--rl-rule); }
-.rl-follow-fields label { display: grid; gap: 4px; min-width: 0; color: var(--rl-muted); font-size: 12px; }
-.rl-follow-fields :is(input,select) { box-sizing: border-box; border-radius: 6px; }
-.rl-follow-fields .rl-check { display: flex; align-items: center; gap: 6px; color: var(--rl-ink); }
-.rl-follow-fields .rl-check input { margin: 0; accent-color: var(--rl-accent); }
-.rl-follow-pair { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr) minmax(80px,30%); }
-.rl-follow-times { display: grid; gap: 8px; grid-template-columns: repeat(2,minmax(0,1fr)); }
-.rl-follow-fields .rl-btn { justify-self: start; }
-.rl-inbox-title { font-size: 12.5px; font-weight: 600; color: var(--rl-ink); overflow-wrap: anywhere; }
-.rl-inbox-meta { font-size: 11px; color: var(--rl-muted); }
-.rl-inbox-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #3f66f0); color: var(--dsw-alias-label-primary-foreground, #fff); font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-
-.rl-inbox-entry { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 6px; padding: 7px 10px; appearance: none; border: 0; border-radius: 10px; background: transparent; color: var(--rl-ink); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
-.rl-inbox-entry:hover { background: var(--rl-hover); }
-.rl-inbox-entry:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-inbox-entry-label { flex: 1; min-width: 0; }
-
-@container ghc (max-width: 560px) {
-  .rl-body { flex-direction: column; }
-  .rl-body:not(.has-selection) .rl-main-slot { display: none; }
-  .rl-body.has-selection .rl-sidebar { display: none; }
-  .rl-sidebar { width: auto; flex: 1 1 auto; max-height: none; border-right: 0; border-bottom: 0; }
-  .rl-back { display: inline-flex; }
-  .rl-header { gap: 6px; padding: 10px 10px 8px; }
-  .rl-workspace-select { max-width: 150px; }
-  .rl-workspace-manual { flex-basis: 100%; }
-  .rl-sidebar-head { padding: 10px 12px; }
-  .rl-scroll { padding: 0 12px 12px; }
-  .rl-composer { padding: 8px 12px 10px; }
-  .rl-thread-head { padding: 10px 12px 10px; }
-  .rl-members { padding: 12px; }
-  .rl-branch { padding: 10px 12px; }
-  .rl-form-screen { padding: 16px 12px 20px; }
-  .rl-form-card { padding: 18px 16px; border-radius: 14px; gap: 16px; }
-  .rl-form-foot { flex-wrap: wrap; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rl-root *, .rl-root *::before, .rl-root *::after { transition: none !important; animation: none !important; }
-  .rl-scroll { scroll-behavior: auto; }
-}
-
-/* ---- first-run setup wizard ----
-   One column, two sections. The account section collapses to a single
-   "connected" line once a provider is signed in; the repo section is a list
-   of real repositories so the first decision is a tap, not a form. */
-.rl-wizard { max-width: 440px; margin: 28px auto 24px; padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 20px; }
-.rl-wizard-head { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 2px; }
-.rl-wizard-eyebrow { display: inline-flex; align-items: center; gap: 6px; color: var(--rl-accent); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
-.rl-wizard-title { font-size: 17px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; color: var(--rl-ink); }
-.rl-wizard-sub { font-size: 12.5px; color: var(--rl-muted); line-height: 1.6; max-width: 34em; }
-.rl-wizard .rl-inbox-entry { margin-top: 6px; }
-.rl-wizard-section { display: flex; flex-direction: column; gap: 8px; }
-.rl-wizard-section-title { margin: 0 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--rl-muted); }
-.rl-provider-list { display: flex; flex-direction: column; gap: 2px; }
-.rl-provider { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 8px 4px 10px; border-radius: 10px; }
-.rl-provider:hover { background: var(--rl-hover); }
-.rl-provider-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-rule-strong); }
-.rl-provider.is-on .rl-provider-dot { background: var(--rl-accent); box-shadow: none; }
-.rl-provider-name { flex: 1 1 auto; font-size: 12.5px; font-weight: 600; color: var(--rl-ink); }
-.rl-provider-state { font-size: 12px; color: var(--rl-muted); white-space: nowrap; }
-.rl-provider-state b { font-weight: 600; color: var(--rl-ink); }
-.rl-token-form { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 2px 18px; }
-.rl-wizard .rl-row .rl-input { flex: 1 1 auto; min-width: 0; }
-.rl-repo-list { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; }
-.rl-repo-row { appearance: none; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 10px; border: 0; border-radius: 10px;
-  background: transparent; color: var(--rl-ink); text-align: left; cursor: pointer; transition: background-color 120ms ease-out; }
-.rl-repo-row:hover:not(:disabled) { background: var(--rl-hover); }
-.rl-repo-row:active:not(:disabled) { background: var(--rl-active); }
-.rl-repo-row:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
-.rl-repo-row:disabled { cursor: default; }
-.rl-repo-row.is-picked { background: var(--rl-tint); }
-.rl-repo-row-project { margin-bottom: 4px; background: var(--rl-surface-2); }
-.rl-repo-row-project:hover:not(:disabled) { background: var(--rl-tint-strong); }
-.rl-repo-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; }
-.rl-repo-name { font-family: var(--rl-mono); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-repo-side { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; color: var(--rl-muted); font-size: 11px; }
-.rl-badge-accent { background: var(--rl-tint); color: var(--rl-accent); }
-.rl-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--rl-tint-strong); border-top-color: var(--rl-accent); animation: rl-spin 700ms linear infinite; }
-@keyframes rl-spin { to { transform: rotate(360deg); } }
-.rl-wizard-link { appearance: none; border: 0; background: transparent; padding: 2px 0; color: var(--rl-muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rl-rule-strong); }
-.rl-wizard-link:hover { color: var(--rl-ink); }
-.rl-wizard-link:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-.rl-wizard-skip { align-self: flex-start; margin-top: 2px; }
-.rl-disconnected { display: flex; flex-direction: column; }
-.rl-disconnected-inner { width: 100%; }
-.rl-disconnected-actions { margin-top: 10px; flex-wrap: wrap; }
-.rl-wizard-hint { font-size: 11.5px; color: var(--rl-muted); line-height: 1.55; }
-.rl-wizard-note { font-size: 12px; color: var(--rl-accent); line-height: 1.5; }
-.rl-wizard-error { font-size: 12px; color: var(--rl-danger); line-height: 1.5; }
-@media (prefers-reduced-motion: reduce) { .rl-spinner { animation: none; } }
-.rl-row { display: flex; gap: 8px; align-items: center; }
-.rl-row .rl-input { flex: 1 1 auto; min-width: 0; }
-.rl-wizard-hint { font-size: 11px; color: var(--rl-muted); line-height: 1.55; }
-.rl-wizard-note { font-size: 12px; color: var(--rl-accent); line-height: 1.5; }
-.rl-wizard-error { font-size: 12px; color: var(--rl-danger); line-height: 1.5; }
-
-/* ---- brand bar + page refresh (Relay Soft Wave) ---- */
-.rl-shell { background: var(--rl-bg); }
-.rl-shell-bar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 10px 14px 10px 16px; background: var(--rl-paper); border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; min-width: 0; }
-.rl-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.rl-brand-mark { display: inline-flex; width: 32px; height: 32px; border-radius: 10px; overflow: hidden; flex: 0 0 auto; box-shadow: 0 4px 10px rgba(28, 43, 74, 0.18); }
-.rl-brand-mark svg { display: block; width: 32px; height: 32px; }
-.rl-brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.rl-brand-name { color: var(--rl-ink); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
-.rl-shell-back { appearance: none; border: 0; background: var(--rl-tint); color: var(--rl-accent); border-radius: 999px; padding: 5px 10px; margin: 0; font-size: 11.5px; font-weight: 600; cursor: pointer; border-bottom: 0; transition: background-color 140ms ease-out; }
-.rl-shell-back:hover { background: var(--rl-tint-strong); color: var(--rl-accent); }
-.rl-shell-back:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-
-/* identity in the sidebar head */
-.rl-workspace .rl-identity { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; max-width: 44%; padding: 3px 8px; border-radius: 999px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 11px; font-weight: 600; }
-.rl-workspace .rl-row { gap: 6px; }
-.rl-workspace-select { height: 32px; display: inline-flex; align-items: center; border-radius: 10px; border: 1px solid transparent; background: var(--rl-surface-2); padding: 0 9px; color: var(--rl-ink); font-family: inherit; font-size: 12px; font-weight: 600; }
-.rl-workspace-select:hover { background: var(--rl-hover); }
-.rl-workspace-select:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; background: var(--rl-bg); }
-
-/* sidebar rhythm */
-.rl-sidebar { background: var(--rl-surface); }
-.rl-sidebar-head { padding: 12px 12px 10px; }
-.rl-sidebar-scroll { padding: 6px 8px 16px; }
-.rl-sidebar .rl-inbox-entry { width: calc(100% - 8px); margin: 2px 4px 8px; padding: 9px 10px; border-radius: 12px; background: var(--rl-surface-2); color: var(--rl-ink); font-size: 12.5px; font-weight: 600; transition: background-color 140ms ease-out, color 140ms ease-out; }
-.rl-sidebar .rl-inbox-entry:hover { background: var(--rl-tint); color: var(--rl-accent); }
-.rl-sidebar .rl-inbox-entry svg { color: var(--rl-accent); }
-.rl-section-head { padding: 8px 10px 4px; }
-.rl-section-title { font-size: 11px; letter-spacing: 0.03em; }
-
-/* welcome card */
-.rl-main.rl-welcome { background: var(--rl-bg); padding: 28px; }
-.rl-welcome-inner { width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 30px 28px 26px; border-radius: 22px; background: var(--rl-surface); border: 1px solid var(--rl-rule); box-shadow: 0 14px 40px rgba(28, 43, 74, 0.07); }
-.rl-welcome-mark { width: auto; height: auto; display: flex; align-items: center; justify-content: center; border-radius: 0; background: none; color: var(--rl-accent); }
-.rl-welcome-mark svg { display: block; width: 58px; height: 58px; border-radius: 15px; box-shadow: 0 10px 24px rgba(28, 43, 74, 0.16); }
-.rl-welcome-copy { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-.rl-welcome-title { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.015em; color: var(--rl-ink); }
-.rl-welcome-sub { margin: 0; font-size: 12.5px; color: var(--rl-muted); line-height: 1.55; }
-.rl-welcome-actions { gap: 8px; margin-top: 2px; }
-.rl-welcome-btn { min-height: 36px; padding: 8px 18px; border-radius: 999px; }
-.rl-welcome-link { background: transparent; color: var(--rl-muted); border-color: transparent; padding: 8px 12px; min-height: 36px; border-radius: 999px; }
-.rl-welcome-link:hover:not(:disabled) { background: var(--rl-tint); color: var(--rl-accent); border-color: transparent; }
-
-/* conversation shell polish */
-.rl-main-slot { background: var(--rl-bg); }
-.rl-thread-head { padding: 18px 22px 12px; }
-.rl-thread-title { font-size: 18px; letter-spacing: -0.02em; }
-.rl-thread-head.is-channel .rl-thread-title { font-size: 18px; }
-.rl-scroll { padding: 16px 22px 18px; }
-.rl-composer { padding: 12px 22px 16px; }
-.rl-composer-box { border-radius: 16px; border-color: var(--rl-rule); background: var(--rl-surface); padding: 10px 10px 8px 12px; box-shadow: 0 8px 24px rgba(28, 43, 74, 0.05); }
-.rl-composer-box:focus-within { border-color: var(--rl-accent); box-shadow: 0 0 0 3px var(--rl-tint), 0 8px 24px rgba(28, 43, 74, 0.06); }
-.rl-agent-wake { width: 34px; height: 34px; border-color: transparent; background: var(--rl-tint); }
-.rl-agent-wake:hover { background: var(--rl-tint-strong); }
-.rl-send { width: 34px; height: 34px; }
-
-@container ghc (max-width: 520px) {
-  .rl-brand-mark { width: 28px; height: 28px; }
-  .rl-brand-mark svg { width: 28px; height: 28px; }
-  .rl-brand { gap: 8px; }
-  .rl-shell-bar { padding: 8px 10px; min-height: 48px; }
-  .rl-workspace .rl-identity { max-width: 38%; padding: 3px 6px; font-size: 10.5px; }
-}
-
-/* ---- project tree ---- */
-.rl-projects { margin-top: 4px; }
-.rl-projects-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px; }
-.rl-projects-title { margin: 0; flex: 1; min-width: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--rl-muted); }
-.rl-section-toggle { appearance: none; display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.rl-section-toggle .rl-projects-title { flex: 0 1 auto; }
+/* =====================================================================
+   Chat — sidebar (one divider, one text edge at 8 + 10px)
+   ===================================================================== */
+.rl-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.rl-sidebar { width: 252px; flex: 0 0 252px; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--rl-surface); border-right: 1px solid var(--rl-rule-strong); }
+.rl-sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 8px; }
+/* The Relay mark leads the 团队 head: it names the space, it does not own a row. */
+.rl-team-mark { display: inline-flex; flex: 0 0 auto; width: 22px; height: 22px; border-radius: var(--rl-r-action); overflow: hidden; }
+.rl-team-mark svg { display: block; width: 22px; height: 22px; }
+.rl-inbox-entry { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin: 0 0 8px; padding: 4px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-inbox-entry:hover:not(:disabled) { background: var(--rl-hover); }
+.rl-inbox-entry svg { flex: 0 0 auto; color: var(--rl-accent-ink); }
+.rl-inbox-entry-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-inbox-badge { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--rl-pill); background: var(--rl-accent); color: var(--rl-on-accent); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+/* group heads: 团队 / 项目 */
+.rl-team, .rl-projects { display: flex; flex-direction: column; }
+.rl-team + .rl-projects { margin-top: 8px; }
+.rl-team-head { padding-bottom: 2px; }
+.rl-projects-head { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; }
+.rl-section-toggle { appearance: none; display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--rl-r-action); }
+.rl-project-caret { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 12px; width: 12px; color: var(--rl-muted); }
+.rl-project-caret svg { display: block; transition: transform var(--rl-dur) var(--rl-ease); }
+.rl-project-caret.is-open svg { transform: rotate(90deg); }
+.rl-projects-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .rl-section-toggle:hover .rl-projects-title { color: var(--rl-ink); }
-.rl-section-toggle:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; border-radius: 4px; }
-.rl-projects-head .rl-identity { display: inline-flex; align-items: center; flex: 0 1 auto; max-width: 46%; padding: 2px 7px; border-radius: 999px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rl-project-row { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--rl-ink); font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; transition: background-color 140ms ease-out, color 140ms ease-out; }
+.rl-section-toggle.has-unread .rl-projects-title { color: var(--rl-ink); font-weight: 700; }
+.rl-team.is-active .rl-projects-title { color: var(--rl-ink); }
+.rl-team-unread { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; border-radius: var(--rl-pill); background: var(--rl-accent); color: var(--rl-on-accent); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.rl-projects-head .rl-btn.rl-icon-btn { flex: 0 0 auto; width: 24px; height: 24px; color: var(--rl-muted); }
+.rl-identity { flex: 0 1 auto; min-width: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; }
+/* project rows */
+.rl-project-row { appearance: none; display: flex; align-items: center; gap: 5px; width: 100%; min-height: 28px; padding: 4px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; line-height: 1.4; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
 .rl-project-row:hover { background: var(--rl-hover); }
 .rl-project-row[draggable="true"] { cursor: grab; }
 .rl-project-row[draggable="true"]:active { cursor: grabbing; }
-.rl-project-row.is-dragging { opacity: 0.45; }
-.rl-project-row.is-drop-target { background: var(--rl-tint); box-shadow: inset 0 2px 0 var(--rl-accent); }
-.rl-project-row.is-active { background: var(--rl-tint); color: var(--rl-accent); }
-.rl-project-row:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
-/* A Space row under 团队: same rhythm as a project row, one step in. */
-.rl-space-row { width: 100%; padding-left: 14px; }
-.rl-space-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-project-caret { width: 12px; flex: 0 0 12px; text-align: center; font-size: 10px; color: var(--rl-muted); }
-.rl-project-row.is-active .rl-project-caret { color: var(--rl-accent); }
-.rl-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-project-children { margin: 2px 0 10px 4px; padding-left: 8px; border-left: 0; }
-.rl-project-children .rl-section-head { padding: 6px 4px 4px; }
-.rl-project-children .rl-section-title { font-size: 10.5px; font-weight: 600; color: var(--rl-muted); }
-.rl-project-children .rl-list { padding: 0; }
-.rl-project-children .rl-section + .rl-section { margin-top: 10px; }
-.rl-project-children .rl-item { padding: 7px 8px; }
-.rl-local-projects { display: flex; flex-direction: column; gap: 6px; margin: 6px 6px 4px; padding: 8px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-bg); }
-.rl-local-projects-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-.rl-local-projects-title { font-size: 11px; font-weight: 700; color: var(--rl-muted); }
-.rl-local-rescan { appearance: none; border: 0; background: transparent; color: var(--rl-accent); font: inherit; font-size: 10.5px; font-weight: 600; padding: 2px 5px; border-radius: 6px; cursor: pointer; }
-.rl-local-rescan:hover:not(:disabled) { background: var(--rl-tint); }
-.rl-local-rescan:disabled { opacity: 0.5; cursor: default; }
-.rl-local-list { display: flex; flex-direction: column; gap: 3px; }
-.rl-local-repo { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: var(--rl-surface); color: var(--rl-ink); font: inherit; font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer; }
-.rl-local-repo:hover { background: var(--rl-tint); color: var(--rl-accent); }
-.rl-local-repo:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-local-repo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-local-repo-add { flex: 0 0 auto; color: var(--rl-accent); font-weight: 700; }
-.rl-local-repo-status { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-rule-strong); }
-.rl-local-repo-status.is-online { background: #33b98a; }
-.rl-project-add-wrap { position: relative; }
-.rl-account-picker { display: flex; flex-direction: column; gap: 6px; margin: 6px 6px 2px; padding: 8px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-gb-surface, var(--rl-surface)); box-shadow: 0 6px 18px rgba(28, 43, 74, 0.10); }
-.rl-account-picker-head { display: flex; align-items: center; gap: 4px; }
-.rl-account-picker-head .rl-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: 11px; }
-.rl-account-picker-close { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: 15px; line-height: 1; width: 24px; height: 24px; border-radius: 7px; cursor: pointer; flex: 0 0 auto; }
-.rl-account-picker-close:hover { background: var(--rl-surface-2); color: var(--rl-ink); }
-.rl-account-picker-tabs { display: flex; flex-wrap: wrap; gap: 3px; }
-.rl-account-picker-tab { appearance: none; border: 0; border-radius: 999px; padding: 3px 8px; background: transparent; color: var(--rl-muted); font: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer; }
-.rl-account-picker-tab:hover { color: var(--rl-ink); background: var(--rl-hover); }
-.rl-account-picker-tab.is-active { color: var(--rl-accent); background: var(--rl-tint); }
-.rl-account-repo-list { display: flex; flex-direction: column; gap: 2px; max-height: 232px; overflow-y: auto; }
-.rl-account-repo { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 7px; border: 0; border-radius: 8px; background: transparent; color: var(--rl-ink); font: inherit; font-size: 11px; font-weight: 600; text-align: left; cursor: pointer; }
-.rl-account-repo:hover { background: var(--rl-tint); color: var(--rl-accent); }
-.rl-account-repo:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-account-repo-provider { flex: 0 0 auto; min-width: 0; padding: 2px 4px; border-radius: 5px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 8.5px; font-weight: 700; letter-spacing: 0.01em; }
-.rl-account-repo-provider.is-gitee { color: #b4532a; }
-.rl-account-repo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-account-repo-private { flex: 0 0 auto; color: var(--rl-muted); font-size: 9px; font-weight: 500; opacity: 0.8; }
-.rl-account-repo-source { flex: 0 0 auto; padding: 1px 4px; border-radius: 4px; background: var(--rl-tint); color: var(--rl-accent); font-size: 8.5px; font-weight: 600; }
-.rl-account-picker-empty { padding: 8px 4px; color: var(--rl-muted); font-size: 11px; text-align: center; }
-.rl-project-suggest { color: var(--rl-accent); }
-.rl-project-suggest:hover { background: var(--rl-tint); }
-.rl-project-suggest-plus { width: 10px; text-align: center; color: var(--rl-accent); font-weight: 700; font-size: 13px; line-height: 1; }
-.rl-project-suggest .rl-project-name { color: var(--rl-accent); }
-.rl-project-add-btn { appearance: none; display: inline-flex; align-items: center; gap: 4px; margin: 6px 6px 0; padding: 5px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--rl-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
-.rl-project-add-btn:hover { color: var(--rl-accent); background: var(--rl-tint); }
-.rl-project-add-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-.rl-project-manual { margin: 6px 6px 2px; }
-.rl-project-manual .rl-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: 11px; }
-
-/* =====================================================================
-   Layout pass (impeccable): one gutter, one measure, one sidebar rhythm.
-   - The reading column stops at 760px however wide the pane gets; the
-     composer shares the same measure, so all left edges line up.
-   - Every sidebar row starts at the same x: 8px pane padding + 10px row padding.
-   - Narrow panes keep the 12px gutter (the container query below).
-   ===================================================================== */
-.rl-root { --rl-gutter: 22px; --rl-measure: 760px; }
-.rl-thread-head, .rl-scroll { width: 100%; max-width: calc(var(--rl-measure) + var(--rl-gutter) * 2); margin-inline: auto; }
-.rl-thread-head { padding-left: var(--rl-gutter); padding-right: var(--rl-gutter); }
-.rl-scroll { padding-left: var(--rl-gutter); padding-right: var(--rl-gutter); }
-/* padding, not max-width: the composer's top border still spans the whole pane */
-.rl-composer { padding-left: max(var(--rl-gutter), calc((100% - var(--rl-measure)) / 2)); padding-right: max(var(--rl-gutter), calc((100% - var(--rl-measure)) / 2)); }
-/* sidebar rhythm: every row starts at 8 + 10 = 18px */
-.rl-sidebar-brand { padding: 6px 10px 10px; }
-.rl-sidebar .rl-inbox-entry { width: 100%; margin: 0 0 8px; padding: 9px 10px; }
-.rl-section-head { padding: 8px 10px 4px; }
-.rl-projects-head { padding: 8px 10px 4px; }
-/* Team group: the chat repo's channels, pinned above the project list. */
-.rl-team { display: flex; flex-direction: column; }
-/* Unread inside the team group: bold name + small count, so a folded group still signals. */
-.rl-section-toggle.has-unread .rl-projects-title { font-weight: 800; color: var(--rl-ink); }
-.rl-team-unread { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; margin-left: 4px; border-radius: 999px; background: var(--rl-accent); color: var(--rl-on-accent, #fff); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.rl-team-empty { appearance: none; border: 0; background: transparent; width: 100%; text-align: left; padding: 6px 14px 8px 22px; color: var(--rl-muted); font: inherit; font-size: 12px; cursor: pointer; }
-.rl-team-empty:hover { color: var(--rl-ink); background: var(--rl-hover); }
-.rl-team-empty:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: -2px; }
-.rl-project-add-btn { margin: 6px 0 0; padding: 5px 10px; }
-/* title scale: one channel title size, one topic size, one body size */
-.rl-thread-title, .rl-thread-head.is-channel .rl-thread-title { font-size: 17px; line-height: 1.25; letter-spacing: -0.012em; }
-.rl-topic { font-size: 12.5px; line-height: 1.5; }
-.rl-msg .rl-body-text { font-size: 13.5px; line-height: 1.6; }
-@container ghc (max-width: 560px) {
-  .rl-root { --rl-gutter: 12px; }
-}
-
-/* ---- settings page refresh ---- */
-.rl-settings-page { background: var(--rl-bg); }
-.rl-settings-header { padding: 16px 20px 10px; border-bottom: 0; gap: 8px; }
-.rl-settings-header .rl-title { font-size: 19px; font-weight: 700; letter-spacing: -0.015em; }
-.rl-settings-body { padding: 4px 18px 64px; gap: 12px; max-width: 640px; width: 100%; margin: 0 auto; }
-.rl-settings-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--rl-rule); border-radius: 16px; background: var(--rl-surface); }
-.rl-settings-card .rl-wizard-section-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--rl-muted); }
-.rl-lang-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 12px; background: var(--rl-surface-2); }
-.rl-lang-btn { appearance: none; border: 0; border-radius: 9px; min-height: 30px; padding: 5px 8px; background: transparent; color: var(--rl-muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 140ms ease-out, color 140ms ease-out; }
-.rl-lang-btn:hover { color: var(--rl-ink); }
-.rl-lang-btn.is-active { background: var(--rl-accent); color: #fff; box-shadow: 0 2px 6px rgba(63, 102, 240, 0.24); }
-.rl-lang-btn:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
-.rl-account-card { display: flex; align-items: center; gap: 10px; padding: 9px; border-radius: 12px; background: var(--rl-bg); border: 1px solid var(--rl-rule); }
-.rl-account-mark { width: 32px; height: 32px; flex: 0 0 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--rl-surface-2); color: var(--rl-muted); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; }
-.rl-account-mark.is-on { background: var(--rl-tint); color: var(--rl-accent); }
-.rl-account-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.rl-account-name { font-size: 12.5px; font-weight: 700; color: var(--rl-ink); }
-.rl-account-status { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--rl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rl-account-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--rl-rule-strong); flex: 0 0 auto; }
-.rl-account-dot.is-on { background: #33b98a; box-shadow: 0 0 0 2px color-mix(in srgb, #33b98a 18%, transparent); }
-.rl-settings-repos { display: flex; flex-wrap: wrap; gap: 6px; }
-.rl-settings-repo { display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 999px; background: var(--rl-surface-2); color: var(--rl-ink); font-size: 11px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-settings-add-repo { display: flex; gap: 6px; align-items: center; }
-.rl-settings-add-repo .rl-input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--rl-rule); background: var(--rl-bg); font-size: 11.5px; }
-.rl-settings-add-repo .rl-btn { border-radius: 999px; }
-.rl-token-form { padding: 2px 0 0; gap: 6px; }
-.rl-token-form .rl-input { border: 1px solid var(--rl-rule); background: var(--rl-bg); height: 32px; }
-.rl-token-form .rl-btn { align-self: flex-start; border-radius: 999px; }
-.rl-settings-body .rl-follow-fields { gap: 8px; }
-.rl-settings-body .rl-check { font-size: 12px; color: var(--rl-ink); }
-.rl-usage-list { display: flex; flex-direction: column; gap: 8px; border: 0; background: transparent; padding: 0; }
-.rl-settings-collapse { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.rl-settings-collapse:hover .rl-wizard-section-title { color: var(--rl-ink); }
-.rl-settings-collapse:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 3px; border-radius: 4px; }
-.rl-settings-chevron { font-size: 10px; color: var(--rl-muted); flex: 0 0 auto; }
-.rl-usage-total { font-size: 11px; color: var(--rl-muted); white-space: nowrap; }
-.rl-usage-row { display: flex; align-items: center; gap: 10px; border: 0; padding: 0; font-size: 11.5px; }
-.rl-usage-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.rl-usage-label { color: var(--rl-ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.rl-usage-bar { height: 5px; border-radius: 999px; background: var(--rl-surface-2); overflow: hidden; display: block; }
-.rl-usage-fill { display: block; height: 100%; border-radius: 999px; background: var(--rl-accent); opacity: 0.8; }
-.rl-usage-count { color: var(--rl-ink); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 26px; text-align: right; }
-.rl-settings-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.rl-tool-tile { appearance: none; border: 1px solid var(--rl-rule); background: var(--rl-bg); color: var(--rl-ink); border-radius: 12px; min-height: 38px; padding: 8px 10px; font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out; }
-.rl-tool-tile:hover { background: var(--rl-tint); border-color: transparent; color: var(--rl-accent); }
-.rl-tool-tile:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
-@container ghc (max-width: 420px) {
-  .rl-settings-header { padding: 12px 14px 8px; }
-  .rl-settings-body { padding: 4px 12px 60px; gap: 10px; }
-  .rl-settings-card { padding: 12px; border-radius: 14px; }
-}
-
-/* ---- memory page refresh ---- */
-.rl-memory { padding: 14px 18px 30px; gap: 16px; }
-.rl-memory-scope { gap: 8px; }
-.rl-memory-scope-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.rl-memory-scope-title { margin: 0; font-size: 12px; font-weight: 700; color: var(--rl-ink); letter-spacing: 0.01em; white-space: nowrap; }
-.rl-memory-scope-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--rl-muted); }
-.rl-memory-slots { display: flex; flex-direction: column; gap: 8px; }
-.rl-memory-slots .rl-memory-slot { padding: 10px 12px; border-radius: 12px; gap: 6px; background: var(--rl-surface); }
-.rl-memory-slot.is-editing { border-color: var(--rl-accent); box-shadow: 0 0 0 3px var(--rl-tint); }
-.rl-memory-slot-head { align-items: center; gap: 8px; flex-wrap: nowrap; }
-.rl-memory-slot-label { font-size: 12px; }
-.rl-memory-slot-meta { flex: 1 1 auto; min-width: 0; margin-left: 0; text-align: right; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rl-memory-edit-btn { flex: 0 0 auto; min-height: 24px; padding: 3px 8px; border-radius: 999px; font-size: 11px; }
-.rl-memory-preview { font-size: 12px; line-height: 1.55; color: var(--rl-muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.rl-memory-preview.is-empty { color: var(--rl-rule-strong); }
-.rl-memory-editor { display: flex; flex-direction: column; gap: 8px; }
-.rl-memory-editor .rl-memory-textarea { min-height: 110px; background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; line-height: 1.55; }
-.rl-memory-slot-foot { gap: 8px; }
-.rl-memory-budget { font-size: 10.5px; color: var(--rl-muted); line-height: 1.4; }
-@container ghc (max-width: 420px) {
-  .rl-memory { padding: 12px 12px 26px; }
-}
-
-/* ---- sidebar redesign: quiet single-column navigation rail ---- */
-.rl-sidebar-scroll { padding: 8px 8px 22px; }
-.rl-sidebar-brand { padding: 4px 10px 8px; align-items: center; }
-.rl-sidebar-brand .rl-brand-mark { width: 28px; height: 28px; border-radius: 9px; box-shadow: 0 3px 8px rgba(28, 43, 74, 0.14); }
-.rl-sidebar-brand .rl-brand-mark svg { width: 28px; height: 28px; }
-.rl-sidebar .rl-inbox-entry { width: 100%; margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: transparent; color: var(--rl-ink); font-size: 12.5px; font-weight: 600; transition: background-color 140ms ease-out, color 140ms ease-out; }
-.rl-sidebar .rl-inbox-entry:hover { background: var(--rl-hover); color: var(--rl-ink); }
-.rl-sidebar .rl-inbox-entry svg { color: var(--rl-accent); }
-.rl-inbox-entry-label { flex: 1; min-width: 0; }
-.rl-team, .rl-projects { margin-top: 0; }
-.rl-team { gap: 0; }
-.rl-projects-head { padding: 4px 10px 4px; gap: 6px; min-height: 30px; }
-.rl-team-head { padding: 4px 10px 4px; gap: 6px; min-height: 30px; }
-.rl-team + .rl-projects { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rl-rule); }
-.rl-projects-title { font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; color: var(--rl-muted); }
-.rl-section-toggle { gap: 5px; }
-.rl-section-toggle .rl-project-caret { width: 10px; flex: 0 0 10px; font-size: 9px; }
-.rl-team.is-active .rl-section-toggle .rl-projects-title { color: var(--rl-accent); }
-.rl-team.is-active .rl-section-toggle .rl-project-caret { color: var(--rl-accent); }
-.rl-projects-head .rl-btn.rl-icon-btn { width: 22px; height: 22px; border-radius: 7px; color: var(--rl-muted); }
-.rl-projects-head > .rl-btn.rl-icon-btn { flex: 0 0 auto; }
-.rl-projects-head .rl-btn.rl-icon-btn:hover { color: var(--rl-accent); background: var(--rl-tint); }
-.rl-projects-head .rl-identity { max-width: 42%; padding: 1px 4px; border-radius: 0; background: transparent; font-size: 10.5px; font-weight: 500; color: var(--rl-muted); opacity: 0.85; }
-.rl-project-row { padding: 7px 10px; border-radius: 9px; gap: 6px; font-size: 12.5px; }
-.rl-project-row.is-active { background: var(--rl-tint); color: var(--rl-accent); font-weight: 700; }
 .rl-project-row.is-dragging { opacity: 0.4; }
-.rl-project-row.is-drop-target { background: var(--rl-tint-strong, var(--rl-tint)); box-shadow: inset 0 2px 0 var(--rl-accent); }
-.rl-project-children { margin: 0 0 8px 2px; padding-left: 4px; display: flex; flex-direction: column; gap: 2px; }
-.rl-project-children .rl-section { margin: 0; }
-.rl-project-children .rl-section-head { padding: 4px 8px 2px 8px; align-items: center; gap: 6px; }
-.rl-project-children .rl-section-title { font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--rl-muted); }
-.rl-project-children .rl-section-head .rl-btn.rl-icon-btn { width: 22px; height: 22px; border-radius: 7px; color: var(--rl-muted); }
-.rl-project-children .rl-section-head .rl-btn.rl-icon-btn:hover { background: var(--rl-tint); color: var(--rl-accent); }
-.rl-project-children .rl-section + .rl-section { margin-top: 4px; }
-.rl-project-children .rl-list { padding: 0; }
-.rl-project-children .rl-item { padding: 7px 8px; border-radius: 8px; }
-.rl-project-children .rl-show-closed { margin: 2px 8px 0; font-size: 10.5px; }
-.rl-team .rl-list { padding: 0; }
-.rl-team .rl-item { padding: 7px 10px; border-radius: 9px; }
-.rl-team-empty { padding: 6px 10px 8px 28px; margin: 0; border-radius: 8px; font-size: 11.5px; }
-.rl-project-add-wrap { margin-top: 2px; }
-.rl-project-add-btn { display: flex; width: calc(100% - 4px); margin: 4px 2px 0; padding: 7px 10px; border-radius: 9px; font-size: 11.5px; color: var(--rl-muted); }
-.rl-project-add-btn:hover { background: var(--rl-hover); color: var(--rl-accent); }
-.rl-project-add-btn:disabled { opacity: 0.55; cursor: default; }
-.rl-account-picker { margin: 4px 2px 2px; padding: 7px; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-surface); box-shadow: 0 6px 16px rgba(28, 43, 74, 0.08); gap: 5px; }
-.rl-account-picker-head .rl-input { height: 28px; border-radius: 8px; background: var(--rl-bg); border: 1px solid var(--rl-rule); }
-.rl-account-picker-tabs { padding: 0 2px; }
-.rl-account-picker-tab { padding: 3px 7px; }
-.rl-account-repo { padding: 6px 6px; border-radius: 8px; font-size: 11px; }
-@container ghc (max-width: 420px) {
-  .rl-sidebar-scroll { padding: 6px 6px 20px; }
-  .rl-sidebar-brand { padding: 3px 10px 7px; }
-  .rl-project-children { margin-left: 0; padding-left: 2px; }
-}
-
-/* Team channel rows: secondary ink by default so the group does not shout. */
+.rl-project-row.is-drop-target { background: var(--rl-tint-strong); box-shadow: inset 0 2px 0 var(--rl-accent); }
+.rl-project-row.is-active { background: var(--rl-tint); font-weight: 600; }
+.rl-project-row.is-active .rl-project-caret { color: var(--rl-accent-ink); }
+/* a Space row under 团队 (several spaces): a project row one step in */
+.rl-project-row.rl-space-row { padding-left: 22px; }
+.rl-space-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-project-children { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; }
+/* sections inside a project: 频道 / Issue·PR */
+.rl-section { display: flex; flex-direction: column; }
+.rl-section + .rl-section { margin-top: 6px; }
+.rl-section .rl-empty { padding: 12px 10px; align-items: flex-start; text-align: left; }
+.rl-section-head { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 10px; }
+.rl-section-head .rl-section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-section-head .rl-btn.rl-icon-btn { flex: 0 0 auto; width: 24px; height: 24px; color: var(--rl-muted); }
+.rl-list { display: flex; flex-direction: column; gap: 1px; }
+/* list rows */
+.rl-item { appearance: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; min-height: 28px; padding: 4px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; line-height: 1.4; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-item:hover { background: var(--rl-hover); }
+.rl-item.is-active { background: var(--rl-tint); font-weight: 600; }
+.rl-item-kicker { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rl-item-kicker .rl-badge { height: 16px; padding: 0 5px; }
+.rl-num { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rl-item-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rl-item-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-item-time { flex: 0 0 auto; color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rl-item.is-unsubscribed .rl-item-title-text, .rl-item.is-archived .rl-item-title-text { color: var(--rl-muted); font-weight: 500; }
+.rl-item.is-archived .rl-item-kicker { opacity: 0.7; }
+/* Team channels sit one step quieter: secondary ink, ink on hover, tint + ink when open. */
 .rl-team .rl-item { color: var(--rl-muted); }
 .rl-team .rl-item:hover { color: var(--rl-ink); }
-.rl-team .rl-item.is-active { color: var(--rl-accent); }
-.rl-team .rl-item-title { font-size: 12.5px; font-weight: 500; }
-.rl-team .rl-item:hover .rl-item-title { font-weight: 600; }
-.rl-team .rl-item.is-active .rl-item-title { color: var(--rl-accent); font-weight: 600; }
+.rl-team .rl-item.is-active { color: var(--rl-ink); }
+.rl-team-empty { appearance: none; width: 100%; min-height: 28px; padding: 4px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-team-empty:hover { background: var(--rl-hover); color: var(--rl-ink); }
+/* hover-revealed row action (pin) */
+.rl-row-act { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); cursor: pointer; opacity: 0; transition: opacity var(--rl-dur) var(--rl-ease), background-color var(--rl-dur) var(--rl-ease); }
+.rl-item:hover .rl-row-act, .rl-item:focus-within .rl-row-act, .rl-row-act.is-on, .rl-row-act:focus-visible { opacity: 1; }
+.rl-row-act:hover { background: var(--rl-bg); color: var(--rl-accent-ink); }
+.rl-row-act.is-on { color: var(--rl-accent-ink); }
+.rl-show-closed { appearance: none; align-self: flex-start; margin: 2px 6px; padding: 2px 8px; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-show-closed:hover { background: var(--rl-hover); color: var(--rl-ink); }
+/* add project + its picker */
+.rl-project-add-wrap { display: flex; flex-direction: column; margin-top: 4px; }
+.rl-project-add-btn { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 4px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-project-add-btn:hover:not(:disabled) { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-project-add-btn:disabled { opacity: 0.55; cursor: default; }
+.rl-account-picker { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 8px; border-radius: var(--rl-r-card); background: var(--rl-bg); }
+.rl-account-picker-head { display: flex; align-items: center; gap: 4px; }
+.rl-account-picker-head .rl-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: var(--rl-fs-12-5); }
+.rl-account-picker-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 2px; }
+.rl-account-picker-tab { appearance: none; padding: 2px 8px; border: 0; border-radius: var(--rl-pill); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11); font-weight: 600; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-account-picker-tab:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-account-picker-tab.is-active { background: var(--rl-tint); color: var(--rl-accent-ink); }
+.rl-account-repo-list { display: flex; flex-direction: column; gap: 1px; max-height: 232px; overflow-y: auto; }
+.rl-account-repo { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 4px 6px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-account-repo:hover { background: var(--rl-tint); }
+.rl-account-repo:hover .rl-account-repo-name { color: var(--rl-accent-ink); }
+.rl-account-repo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-account-repo-private { flex: 0 0 auto; color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; }
+.rl-account-picker-empty { padding: 8px 4px; text-align: center; color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
 
-/* Team channels read as children of the Team heading. */
-.rl-team .rl-list { padding-left: 15px; }
-.rl-team .rl-item { padding-left: 10px; padding-right: 10px; }
+/* =====================================================================
+   Chat — conversation
+   ===================================================================== */
+.rl-main-slot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--rl-bg); }
+.rl-main-slot > .rl-notice { flex: 0 0 auto; margin: 8px var(--rl-gutter) 0; }
+.rl-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.rl-back { display: none; appearance: none; align-self: flex-start; flex: 0 0 auto; align-items: center; gap: 2px; min-height: 28px; margin: 4px var(--rl-gutter) 0; padding: 0 8px 0 2px; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; }
+.rl-back:hover { background: var(--rl-hover); color: var(--rl-ink); }
+/* thread head + messages + composer share the reading measure */
+.rl-thread-head, .rl-scroll, .rl-composer { width: 100%; max-width: calc(var(--rl-measure) + var(--rl-gutter) * 2); margin-inline: auto; }
+.rl-thread-head { display: flex; flex-direction: column; gap: 6px; padding: 16px var(--rl-gutter) 8px; flex: 0 0 auto; }
+.rl-thread-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-thread-title .rl-grow { min-width: 0; }
+/* A channel is a coloured little tag: its pastel comes from the name, like an avatar. */
+.rl-channel-tag { display: inline-flex; align-items: center; align-self: flex-start; max-width: 100%; min-height: 32px; padding: 4px 12px; border-radius: var(--rl-pill); font-size: var(--rl-fs-13-5); font-weight: 700; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-sub { appearance: none; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-sub:hover, .rl-sub.is-on { background: var(--rl-tint); color: var(--rl-accent-ink); }
+.rl-title-link { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--rl-r-action); color: var(--rl-muted); text-decoration: none; }
+.rl-title-link:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-title-link svg { display: block; }
+.rl-menu-wrap { position: relative; flex: 0 0 auto; }
+.rl-topic { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.5; }
+/* the issue body is the report itself: one tinted block at the top of the flow */
+.rl-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px var(--rl-gutter) 18px; scroll-behavior: smooth; }
+.rl-topic-body { margin: 0 0 12px; padding: 12px 14px; border-radius: var(--rl-r-card); background: var(--rl-tint); font-size: var(--rl-fs-13-5); white-space: normal; overflow: visible; }
+/* day pill */
+.rl-day { position: sticky; top: 0; z-index: 4; display: flex; justify-content: center; margin: 14px 0 6px; pointer-events: none; }
+.rl-scroll > .rl-day:first-child { margin-top: -6px; }
+.rl-day-pill { pointer-events: auto; padding: 2px 10px; border-radius: var(--rl-pill); background: var(--rl-surface-2); color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; line-height: 1.5; font-variant-numeric: tabular-nums; }
+/* message row */
+.rl-msg { position: relative; display: flex; gap: 10px; padding: 6px 8px; margin: 0 -8px; border-radius: var(--rl-r-card); transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-msg:hover, .rl-msg:focus-within { background: var(--rl-hover); }
+.rl-msg-avatar { position: relative; flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1; }
+.rl-msg-avatar-empty { visibility: hidden; }
+.rl-msg-body { flex: 1; min-width: 0; }
+.rl-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
+.rl-msg-head-grouped { min-height: 0; padding: 0 0 2px; }
+.rl-msg.is-grouped { padding-top: 2px; }
+.rl-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-12-5); font-weight: 700; line-height: 1.2; color: var(--rl-ink); }
+.rl-author-wrap { position: relative; display: inline-flex; min-width: 0; }
+/* The author is a button (the card opens on focus too); it reads as plain text. */
+.rl-root button.rl-author { appearance: none; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left; text-decoration: none; }
+.rl-root button.rl-author:hover { color: var(--rl-accent-ink); }
+button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px; }
+.rl-msg-time { flex: 0 0 auto; color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rl-body-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--rl-fs-13-5); line-height: 1.6; }
+.rl-msg .rl-body-text { margin-top: 2px; }
+/* the Agent's mark: the owner's letter + pastel + one accent dot — everywhere the Agent is */
+.rl-agent-avatar { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border-radius: 50%; font-size: 8px; font-weight: 700; line-height: 1; }
+.rl-agent-dot { position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--rl-accent); box-shadow: 0 0 0 2px var(--rl-bg); }
+.rl-agent-dot-corner { right: -3px; bottom: -3px; width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--rl-tint); }
+.rl-agent-badge { display: inline-flex; align-items: center; flex: 0 0 auto; height: 16px; padding: 0 6px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; }
+.rl-bot-badge { display: inline-flex; align-items: center; flex: 0 0 auto; height: 16px; padding: 0 6px; border-radius: var(--rl-pill); background: var(--rl-surface-2); color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; }
+/* hover action bar: a floating menu, so it carries the one soft shadow */
+.rl-msg-actions { position: absolute; top: -12px; right: 0; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; max-width: 100%; padding: 3px; border-radius: var(--rl-r-action); background: var(--rl-bg); box-shadow: var(--rl-shadow); opacity: 0; transform: translateY(3px); pointer-events: none; transition: opacity var(--rl-dur) var(--rl-ease), transform var(--rl-dur) var(--rl-ease); }
+.rl-msg:hover:not(:has(.rl-msg:hover)) > .rl-msg-body > .rl-msg-actions,
+.rl-msg:focus-within:not(:has(.rl-msg:focus-within)) > .rl-msg-body > .rl-msg-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.rl-msg-act { appearance: none; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; line-height: 1; cursor: pointer; white-space: nowrap; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-msg-act-icon { width: 26px; height: 26px; padding: 0; border-radius: var(--rl-r-action); }
+.rl-msg-act-reply { gap: 4px; height: 26px; padding: 0 8px 0 6px; border-radius: var(--rl-r-action); }
+.rl-msg-act svg, .rl-msg-act-icon svg, .rl-msg-act-reply svg { display: block; }
+.rl-msg-act:hover:not(:disabled) { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-msg-act:active:not(:disabled) { background: var(--rl-active); }
+.rl-msg-act:disabled { opacity: 0.45; cursor: default; }
+.rl-msg-actions-sep { flex: 0 0 1px; width: 1px; height: 14px; margin: 0 3px; background: var(--rl-rule-strong); }
+.rl-msg-actions .rl-menu-wrap { position: static; }
+/* inline edit: a neutral save — the accent stays with the composer's send */
+.rl-msg-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.rl-edit-textarea { min-height: 64px; }
+.rl-msg-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
+/* reactions: the emoji is content, the count is tabular */
+.rl-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.rl-reaction { appearance: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 6px; border: 0; border-radius: var(--rl-pill); background: var(--rl-surface-2); color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 500; line-height: 1.4; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-reaction:hover:not(:disabled) { background: var(--rl-tint); }
+.rl-reaction:active:not(:disabled) { background: var(--rl-tint-strong); }
+.rl-reaction:disabled { opacity: 0.6; cursor: default; }
+.rl-reaction-emoji { font-size: var(--rl-fs-13-5); line-height: 1; }
+.rl-reaction-count { color: var(--rl-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rl-reaction-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex-basis: 100%; padding: 4px; border-radius: var(--rl-r-action); background: var(--rl-bg); box-shadow: var(--rl-shadow); }
+.rl-reaction-option { appearance: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; font-size: 16px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; color: var(--rl-muted); transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-reaction-option:hover:not(:disabled) { background: var(--rl-hover); }
+.rl-reaction-option:active:not(:disabled) { background: var(--rl-active); }
+.rl-reaction-option-close { margin-left: auto; }
+/* reply threads: a soft raised block, no rule */
+.rl-thread-replies { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding: 6px; border-radius: var(--rl-r-card); background: var(--rl-surface); }
+.rl-thread-replies.is-collapsed { padding: 4px 0 0; background: transparent; }
+.rl-thread-replies .rl-msg { padding: 6px 4px; margin: 0; }
+.rl-thread-replies .rl-msg-avatar { flex-basis: 24px; width: 24px; height: 24px; font-size: var(--rl-fs-11); }
+.rl-thread-replies .rl-msg-actions { top: -10px; }
+.rl-thread-toggle { appearance: none; display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; max-width: 100%; min-height: 26px; padding: 2px 8px; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-accent-ink); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-thread-toggle:hover { background: var(--rl-tint); }
+.rl-thread-icon, .rl-thread-caret { display: inline-flex; flex: 0 0 auto; }
+.rl-thread-caret svg { display: block; transition: transform var(--rl-dur) var(--rl-ease); }
+.rl-thread-caret.is-open svg { transform: rotate(90deg); }
+.rl-thread-label { line-height: 1.2; white-space: nowrap; }
+.rl-thread-last { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding-left: 8px; }
+.rl-thread-avatar { flex: 0 0 auto; width: 16px; height: 16px; font-size: 9px; }
+.rl-thread-when { color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rl-thread-toggle-collapse { color: var(--rl-muted); font-weight: 500; }
+/* reply banner over the composer */
+.rl-reply-banner { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; min-height: 28px; padding: 2px 4px 2px 10px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-ink); font-size: var(--rl-fs-11-5); font-weight: 500; }
+.rl-reply-banner > svg { flex: 0 0 auto; color: var(--rl-accent-ink); }
+.rl-reply-banner-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-reply-quote-toggle, .rl-reply-banner .rl-msg-act { height: 24px; }
+.rl-reply-quote-toggle[aria-pressed="true"] { background: var(--rl-bg); color: var(--rl-accent-ink); }
+.rl-composer-flash { align-self: flex-start; padding: 2px 10px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-size: var(--rl-fs-11-5); font-weight: 500; }
+/* composer */
+.rl-composer { display: flex; flex-direction: column; gap: 6px; padding: 8px var(--rl-gutter) 12px; flex: 0 0 auto; }
+.rl-composer-box { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 6px 12px; border: 1px solid var(--rl-rule-strong); border-radius: var(--rl-r-lg); background: var(--rl-surface-2); transition: border-color var(--rl-dur) var(--rl-ease), box-shadow var(--rl-dur) var(--rl-ease); }
+.rl-composer-box:focus-within { border-color: var(--rl-accent); box-shadow: 0 0 0 3px var(--rl-tint); }
+.rl-composer .rl-textarea { width: 100%; min-height: 44px; max-height: 200px; height: 44px; padding: 6px 2px; resize: none; border: 0; border-radius: 0; background: transparent; outline: none; box-shadow: none; font-size: var(--rl-fs-13-5); line-height: 1.5; }
+.rl-root .rl-composer .rl-textarea:focus-visible { outline: none; border: 0; background: transparent; box-shadow: none; }
+.rl-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; }
+.rl-composer-tools, .rl-composer-actions { display: inline-flex; align-items: center; gap: 2px; }
+.rl-composer-actions { gap: 6px; }
+.rl-tool { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-tool:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-tool svg { display: block; }
+.rl-agent-wake { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--rl-tint); color: var(--rl-accent-ink); cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-agent-wake:hover { background: var(--rl-tint-strong); }
+.rl-agent-wake svg { display: block; }
+.rl-send { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--rl-accent); color: var(--rl-on-accent); cursor: pointer; box-shadow: var(--rl-shadow-btn); transition: background-color var(--rl-dur) var(--rl-ease), transform var(--rl-dur) var(--rl-ease), opacity var(--rl-dur) var(--rl-ease); }
+.rl-send:hover:not(:disabled) { background: var(--rl-accent-hover); }
+.rl-send:active:not(:disabled) { background: var(--rl-accent-hover); transform: translateY(1px); box-shadow: none; }
+.rl-send:disabled { background: var(--rl-accent); color: var(--rl-on-accent); opacity: 0.4; box-shadow: none; cursor: not-allowed; }
+.rl-send svg { display: block; }
+.rl-mentions { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; }
+.rl-mention-item { appearance: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 0; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-mention-item:hover { background: var(--rl-tint-strong); }
+.rl-mention-agent { padding: 2px 9px 2px 3px; }
+/* invite into a channel */
+.rl-invite { width: calc(100% - var(--rl-gutter) * 2); max-width: var(--rl-measure); margin: 0 auto 8px; padding: 10px 12px; border-radius: var(--rl-r-card); background: var(--rl-surface); display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; }
+.rl-invite-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-invite-row > svg { flex: 0 0 auto; color: var(--rl-muted); }
+.rl-invite-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.rl-invite-chip { appearance: none; padding: 2px 9px; border: 0; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-invite-chip:hover:not(:disabled) { background: var(--rl-tint-strong); }
+.rl-invite-chip:disabled { opacity: 0.5; cursor: default; }
+.rl-invite-hint { color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.5; }
+.rl-invite-form { display: flex; gap: 6px; }
+.rl-invite-input { flex: 1 1 auto; min-width: 0; }
+.rl-invite-note { color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.5; }
+/* task context (inline in the thread head) */
+.rl-thread-context { width: calc(100% - var(--rl-gutter) * 2); max-width: var(--rl-measure); margin: 0 auto 8px; border-radius: var(--rl-r-card); background: var(--rl-surface); flex: 0 0 auto; }
+.rl-thread-context > summary { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; list-style: none; color: var(--rl-muted); font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; border-radius: var(--rl-r-card); }
+.rl-thread-context > summary::-webkit-details-marker { display: none; }
+.rl-thread-context > summary:hover { color: var(--rl-ink); }
+.rl-thread-context[open] > summary { color: var(--rl-ink); }
+.rl-thread-context-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 8px; }
+.rl-thread-context .rl-memory-slot { background: var(--rl-bg); }
 
-/* ---- project memory initialization ---- */
-.rl-memory-init-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--rl-rule); border-radius: 14px; background: var(--rl-surface); }
-.rl-memory-init-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-.rl-memory-init-copy { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.rl-memory-init-copy .rl-wizard-section-title { margin: 0; }
-.rl-memory-init-status { font-size: 11px; color: var(--rl-muted); }
-.rl-memory-init-draft { display: flex; flex-direction: column; gap: 10px; }
-.rl-memory-init-draft-head { display: flex; align-items: baseline; gap: 8px; }
-.rl-memory-init-hint { font-size: 11px; color: var(--rl-muted); }
-.rl-memory-init-field { display: flex; flex-direction: column; gap: 4px; }
-.rl-memory-init-label { font-size: 11.5px; font-weight: 600; color: var(--rl-muted); }
-.rl-memory-init-draft .rl-memory-textarea { min-height: 70px; background: var(--rl-bg); border: 1px solid var(--rl-rule); border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.5; }
+/* =====================================================================
+   Chat — welcome, forms
+   ===================================================================== */
+.rl-main.rl-welcome { align-items: center; justify-content: center; padding: 32px 24px; }
+.rl-welcome-inner { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; max-width: 420px; padding: 32px 24px; border-radius: var(--rl-r-lg); background: var(--rl-surface); }
+.rl-welcome-mark { display: flex; align-items: center; justify-content: center; }
+.rl-welcome-mark svg { display: block; width: 58px; height: 58px; border-radius: var(--rl-r-lg); }
+.rl-welcome-copy { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.rl-welcome-title { font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
+.rl-welcome-sub { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; }
+.rl-welcome-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.rl-welcome-btn { min-height: 32px; }
+.rl-welcome-link { min-height: 32px; }
+/* the team's conventions rest under the invitation as plain reading */
+.rl-welcome-conventions { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 560px; margin-top: 24px; text-align: left; }
+.rl-welcome-conv-list { display: flex; flex-direction: column; gap: 10px; }
+.rl-welcome-conv { display: flex; flex-direction: column; gap: 2px; }
+.rl-welcome-conv-head { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; line-height: 1.4; }
+.rl-welcome-conv-body { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; overflow-wrap: anywhere; }
+.rl-welcome-conv-note { color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.5; }
+/* a form is a page, not a card: same gutter, same measure, visible labels */
+.rl-form-screen { flex: 1; min-height: 0; overflow-y: auto; padding: 4px var(--rl-gutter) 24px; display: flex; flex-direction: column; gap: 20px; }
+.rl-form-head { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.rl-form-title { font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
+.rl-form-sub { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; }
+.rl-form-body { display: flex; flex-direction: column; gap: 16px; }
+.rl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rl-label { display: flex; align-items: baseline; gap: 6px; color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1.4; }
+.rl-optional { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; }
+.rl-input-title { padding: 9px 12px; font-size: var(--rl-fs-15); font-weight: 600; }
+.rl-form-textarea { min-height: 180px; }
+.rl-form-textarea-sm { min-height: 96px; }
+.rl-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
+.rl-form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.rl-form-note { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; overflow-wrap: anywhere; }
 
-/* Standalone /agent in message bodies reads as a command chip. */
-.rl-agent-command { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px 1px 4px; border-radius: 5px; background: var(--rl-tint); color: var(--rl-accent); font-size: 0.92em; font-weight: 600; line-height: 1.35; vertical-align: baseline; white-space: nowrap; }
-.rl-agent-command svg { display: block; flex: 0 0 auto; }
+/* =====================================================================
+   First-run setup + disconnected
+   ===================================================================== */
+.rl-wizard { flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 480px; margin-inline: auto; padding: 32px var(--rl-gutter) 24px; display: flex; flex-direction: column; gap: 24px; }
+.rl-wizard-head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.rl-wizard-mark svg { display: block; width: 58px; height: 58px; border-radius: var(--rl-r-lg); }
+.rl-wizard-title { font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
+.rl-wizard-sub { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.6; max-width: 34em; }
+.rl-wizard .rl-inbox-entry { width: auto; align-self: flex-start; margin: 4px 0 0; }
+.rl-wizard-section { display: flex; flex-direction: column; gap: 8px; }
+.rl-wizard-section-title { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; line-height: 1.4; }
+.rl-provider-list, .rl-repo-list { padding: 4px; border-radius: var(--rl-r-lg); background: var(--rl-surface); }
+.rl-provider-list { display: flex; flex-direction: column; gap: 2px; }
+.rl-provider { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: var(--rl-r-row); }
+.rl-provider:hover { background: var(--rl-hover); }
+.rl-provider-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-muted); }
+.rl-provider.is-on .rl-provider-dot { background: var(--rl-accent); box-shadow: none; }
+.rl-provider-name { flex: 1; min-width: 0; color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; }
+.rl-provider-state { color: var(--rl-muted); font-size: var(--rl-fs-12-5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-provider-state b { font-weight: 600; color: var(--rl-ink); }
+.rl-token-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--rl-r-card); background: var(--rl-surface); }
+.rl-token-form .rl-btn-primary { align-self: flex-start; }
+.rl-repo-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
+.rl-repo-row { appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-13-5); font-weight: 500; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-repo-row:hover:not(:disabled) { background: var(--rl-hover); }
+.rl-repo-row:active:not(:disabled) { background: var(--rl-active); }
+.rl-repo-row:disabled { cursor: default; }
+.rl-repo-row.is-picked { background: var(--rl-tint); }
+.rl-repo-row-project { background: var(--rl-tint); }
+.rl-repo-row-project:hover:not(:disabled) { background: var(--rl-tint-strong); }
+.rl-repo-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.rl-repo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-13-5); font-weight: 600; color: var(--rl-ink); }
+.rl-repo-side { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-variant-numeric: tabular-nums; }
+.rl-repo-side svg { display: block; }
+.rl-wizard .rl-row .rl-input { flex: 1; min-width: 0; }
+.rl-wizard-link { appearance: none; align-self: flex-start; padding: 2px 0; border: 0; background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rl-rule-strong); }
+.rl-wizard-link:hover { color: var(--rl-ink); }
+.rl-wizard-skip { margin-top: 0; }
+.rl-wizard-hint { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; }
+.rl-wizard-note, .rl-wizard-error { padding: 8px 12px; border-radius: var(--rl-r-row); font-size: var(--rl-fs-12-5); line-height: 1.5; }
+.rl-wizard-note { background: var(--rl-tint); color: var(--rl-accent-ink); }
+.rl-wizard-error { background: var(--rl-danger-tint); color: var(--rl-danger-ink); }
+.rl-disconnected { display: flex; flex-direction: column; }
+.rl-disconnected-inner { width: 100%; }
+.rl-disconnected-actions { flex-wrap: wrap; }
 
-/* ---- pending invitations in 跟进 ---- */
-.rl-invite-org { font-size: 11px; color: var(--rl-muted); line-height: 1.5; }
-.rl-invite-org .rl-md-link { font-weight: 600; }
+/* =====================================================================
+   Pages: 分支 · 成员
+   ===================================================================== */
+.rl-branch { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: var(--rl-r-row); transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-branch:hover { background: var(--rl-hover); }
+.rl-branch-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-branch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-13-5); font-weight: 600; color: var(--rl-ink); }
+.rl-branch-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-12-5); font-weight: 500; color: var(--rl-ink); }
+.rl-member-list { padding: 4px; border-radius: var(--rl-r-lg); background: var(--rl-surface); display: flex; flex-direction: column; gap: 2px; }
+.rl-member { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 6px 10px; border-radius: var(--rl-r-row); transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-member:hover { background: var(--rl-hover); }
+.rl-member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-13-5); font-weight: 600; color: var(--rl-ink); }
+.rl-members .rl-select { max-width: 280px; }
+
+/* =====================================================================
+   跟进 + the collaboration views (tasks / requests / permissions)
+   ===================================================================== */
+.rl-inbox-page { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--rl-bg); }
+.rl-inbox-page > .rl-page-bar .rl-inbox-badge { margin-left: 2px; }
+.rl-inbox-section { display: flex; flex-direction: column; gap: 8px; }
+/* The follow-up section's head: title, then its nav and CTA at the right. On a
+   narrow pane the actions drop to their own line instead of squeezing the title. */
+.rl-inbox-section .rl-section-head { min-height: 32px; padding: 0; flex-wrap: wrap; row-gap: 6px; }
+.rl-inbox-section .rl-section-title { flex: 0 1 auto; min-width: 0; }
+.rl-inbox-section .rl-section-head > button:first-of-type { margin-left: auto; }
+.rl-inbox-list { padding: 4px; border-radius: var(--rl-r-lg); background: var(--rl-surface); display: flex; flex-direction: column; gap: 2px; }
+.rl-inbox-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border-radius: var(--rl-r-row); }
+.rl-inbox-row.is-done > .rl-inbox-main, .rl-inbox-row.is-done > .rl-inbox-kind { opacity: 0.6; }
+.rl-inbox-kind { display: inline-flex; align-items: center; flex: 0 0 auto; height: 20px; padding: 0 8px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; white-space: nowrap; }
+.rl-inbox-kind-muted { background: var(--rl-surface-2); color: var(--rl-muted); }
+.rl-inbox-kind-quiet { background: var(--rl-surface-2); color: var(--rl-ink); }
+.rl-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 24px; }
+button.rl-inbox-main { appearance: none; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rl-inbox-main-button:hover .rl-inbox-title { color: var(--rl-accent-ink); }
+.rl-inbox-title { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.rl-inbox-meta { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rl-inbox-actions { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.rl-inbox-accept { flex: 0 0 auto; }
+.rl-inbox-more { align-self: flex-start; margin-left: 4px; }
+/* the one quiet way out to GitHub's own invitation page */
+.rl-invite-org { color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.5; }
+.rl-invite-org .rl-md-link { font-weight: 500; }
+/* follow-ups */
+.rl-follow { display: grid; gap: 6px; min-width: 0; padding: 10px; border-radius: var(--rl-r-row); overflow-wrap: anywhere; }
+.rl-follow.is-attention { background: var(--rl-tint); }
+.rl-follow > .rl-inbox-kind { justify-self: start; }
+.rl-follow.is-attention > .rl-inbox-kind { padding: 0; background: transparent; }
+.rl-follow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rl-follow-text { white-space: pre-wrap; font-size: var(--rl-fs-13-5); line-height: 1.6; color: var(--rl-ink); }
+/* the follow-up form and the alert settings are an inset inside a group */
+.rl-follow-fields { display: grid; gap: 12px; min-width: 0; padding: 12px; border-radius: var(--rl-r-card); background: var(--rl-bg); }
+.rl-follow-fields label:not(.rl-check) { display: grid; gap: 6px; min-width: 0; color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 600; }
+.rl-follow-fields label.rl-check { font-weight: 500; }
+.rl-follow-pair { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(88px, 30%); }
+.rl-follow-times { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rl-follow-fields .rl-btn { justify-self: start; }
+.rl-inbox-section > .rl-follow-fields { background: var(--rl-surface); }
+
+/* =====================================================================
+   设置 — typographic sections over flat groups
+   ===================================================================== */
+.rl-settings-page { background: var(--rl-bg); }
+.rl-settings-section { display: flex; flex-direction: column; gap: 8px; }
+.rl-setting-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: var(--rl-r-row); }
+.rl-setting-main { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rl-setting-label { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; line-height: 1.4; }
+.rl-setting-hint { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; line-height: 1.5; }
+/* language as a segmented control: a base-coloured thumb, no accent noise */
+.rl-lang-opts { display: inline-flex; flex: 0 0 auto; gap: 2px; padding: 2px; border-radius: var(--rl-pill); background: var(--rl-surface-2); }
+.rl-lang-btn { appearance: none; min-height: 26px; padding: 0 10px; border: 0; border-radius: var(--rl-pill); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; white-space: nowrap; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-lang-btn:hover { color: var(--rl-ink); }
+.rl-lang-btn.is-active { background: var(--rl-bg); color: var(--rl-ink); }
+/* accounts */
+.rl-account-mark { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--rl-r-action); background: var(--rl-surface-2); color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 600; }
+.rl-account-mark.is-on { background: var(--rl-tint); color: var(--rl-accent-ink); }
+.rl-account-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rl-account-name { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; line-height: 1.4; }
+.rl-account-status { display: flex; align-items: center; gap: 6px; color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-account-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--rl-muted); }
+.rl-account-dot.is-on { background: var(--rl-accent); box-shadow: none; }
+/* default projects */
+.rl-settings-repos { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 4px; }
+.rl-settings-repo { display: inline-flex; align-items: center; max-width: 100%; height: 24px; padding: 0 10px; border-radius: var(--rl-pill); background: var(--rl-surface-2); color: var(--rl-ink); font-size: var(--rl-fs-11-5); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-settings-add-repo { display: flex; align-items: center; gap: 6px; padding: 10px 12px 4px; }
+.rl-settings-add-repo .rl-input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-size: var(--rl-fs-12-5); }
+/* usage */
+.rl-settings-collapse { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 4px; border: 0; border-radius: var(--rl-r-action); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rl-settings-collapse .rl-section-title { color: var(--rl-muted); }
+.rl-settings-collapse:hover .rl-section-title { color: var(--rl-ink); }
+.rl-settings-chevron { display: inline-flex; flex: 0 0 auto; color: var(--rl-muted); }
+.rl-settings-chevron svg { display: block; transition: transform var(--rl-dur) var(--rl-ease); }
+.rl-settings-chevron.is-open svg { transform: rotate(90deg); }
+.rl-usage-total { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rl-usage-list { padding: 4px; border-radius: var(--rl-r-lg); background: var(--rl-surface); display: flex; flex-direction: column; gap: 2px; }
+.rl-usage-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--rl-r-row); }
+.rl-usage-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rl-usage-label { color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-usage-bar { display: block; height: 4px; border-radius: var(--rl-pill); background: var(--rl-surface-2); overflow: hidden; }
+.rl-usage-fill { display: block; height: 100%; border-radius: var(--rl-pill); background: var(--rl-accent); }
+.rl-account-card { flex-wrap: nowrap; }
+.rl-account-picker-close { flex: 0 0 auto; width: 28px; height: 28px; }
+.rl-account-repo-provider, .rl-account-repo-source { display: inline-flex; align-items: center; flex: 0 0 auto; height: 18px; padding: 0 6px; border-radius: var(--rl-r-action); background: var(--rl-surface-2); color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; }
+.rl-account-repo-source { background: var(--rl-tint); color: var(--rl-accent-ink); }
+.rl-repo-back-hint { color: var(--rl-muted); }
+.rl-empty-action { padding: 12px 10px; }
+.rl-empty-cta-only { margin-top: 0; }
+.rl-usage-count { flex: 0 0 auto; min-width: 28px; text-align: right; color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* tools: navigation rows */
+.rl-nav-row { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-13-5); font-weight: 500; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-nav-row:hover { background: var(--rl-hover); }
+.rl-nav-row > svg { flex: 0 0 auto; margin-left: auto; color: var(--rl-muted); }
+
+/* =====================================================================
+   记忆 — scopes as flat groups, slots as rows
+   ===================================================================== */
+.rl-memory-scope { display: flex; flex-direction: column; gap: 8px; padding: 4px; border-radius: var(--rl-r-lg); background: var(--rl-surface); }
+.rl-memory-scope-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 8px 10px 2px; }
+.rl-memory-scope-title { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.rl-memory-scope-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; }
+/* first run: the Agent drafts the empty slots — a group like the scopes, its draft an inset */
+.rl-memory-init { gap: 10px; }
+.rl-memory-init-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 0; }
+.rl-memory-init-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rl-memory-init-copy .rl-section-title { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-memory-init-status { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; line-height: 1.5; }
+.rl-memory-init > .rl-notice { margin: 0 10px; }
+.rl-memory-init-draft { display: flex; flex-direction: column; gap: 12px; margin: 0 10px 10px; padding: 10px; border-radius: var(--rl-r-row); background: var(--rl-bg); }
+.rl-memory-init-draft-head { display: flex; flex-direction: column; gap: 2px; }
+.rl-memory-init-hint { color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.5; }
+.rl-memory-init-draft .rl-memory-textarea { min-height: 84px; background: var(--rl-surface-2); }
+.rl-memory-slots { display: flex; flex-direction: column; gap: 2px; }
+.rl-memory-slot { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--rl-r-row); transition: background-color var(--rl-dur) var(--rl-ease); }
+/* the slot being edited lifts to an inset: base fill, accent edge */
+.rl-memory-slot.is-editing { background: var(--rl-bg); box-shadow: 0 0 0 1px var(--rl-accent), 0 0 0 4px var(--rl-tint); }
+.rl-memory-slot-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-memory-slot-label { color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.rl-memory-slot-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; font-variant-numeric: tabular-nums; }
+.rl-memory-edit-btn { flex: 0 0 auto; }
+.rl-memory-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rl-memory-preview.is-empty { font-style: italic; }
+.rl-memory-editor { display: flex; flex-direction: column; gap: 8px; }
+.rl-memory-textarea { width: 100%; min-height: 110px; resize: vertical; padding: 9px 11px; border: 1px solid var(--rl-rule-strong); border-radius: var(--rl-r-row); background: var(--rl-surface-2); color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-13-5); line-height: 1.55; transition: border-color var(--rl-dur) var(--rl-ease), background-color var(--rl-dur) var(--rl-ease); }
+.rl-memory-slot-foot { display: flex; align-items: center; gap: 8px; }
+.rl-memory-budget { padding: 2px 10px 4px; color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.rl-memory-history summary { display: flex; align-items: center; gap: 6px; min-height: 26px; list-style: none; color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; }
+.rl-memory-history summary::-webkit-details-marker { display: none; }
+.rl-memory-history summary:hover { color: var(--rl-ink); }
+.rl-memory-history summary svg { display: inline-flex; transition: transform var(--rl-dur) var(--rl-ease); }
+.rl-memory-history[open] summary svg { transform: rotate(90deg); }
+.rl-memory-history-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.rl-memory-rev { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: var(--rl-r-action); background: var(--rl-surface-2); }
+.rl-memory-rev-text { flex: 1; min-width: 0; max-height: 80px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--rl-ink); font-size: var(--rl-fs-12-5); line-height: 1.55; }
+
+/* =====================================================================
+   Agent 动态 — a timeline in the message vocabulary
+   ===================================================================== */
+.rl-activity-item { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 8px; margin: 0 -8px; border-radius: var(--rl-r-card); transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-activity-item:hover { background: var(--rl-hover); }
+/* The mark keeps to the head line; it does not drift to the middle of a long entry. */
+.rl-activity-avatar { flex: 0 0 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; }
+.rl-activity-avatar .rl-agent-avatar { width: 28px; height: 28px; font-size: var(--rl-fs-12-5); }
+.rl-activity-body-col { flex: 1; min-width: 0; }
+.rl-activity-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 28px; }
+.rl-activity-title { flex: 1; min-width: 0; color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.rl-activity-body { max-height: 320px; overflow-y: auto; margin-top: 2px; }
+.rl-activity-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.rl-activity-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 6px; border-radius: var(--rl-r-action); color: var(--rl-accent-ink); font-size: var(--rl-fs-11-5); font-weight: 600; text-decoration: none; }
+.rl-activity-link:hover { background: var(--rl-tint); text-decoration: underline; text-underline-offset: 2px; }
+.rl-activity-link svg { display: block; }
+
+/* =====================================================================
+   Markdown
+   ===================================================================== */
+.rl-md { white-space: normal; }
+.rl-md-p { display: block; }
+.rl-md p { margin: 0 0 6px; }
+.rl-md p:last-child { margin-bottom: 0; }
+.rl-inline-code { padding: 1px 6px; border-radius: var(--rl-r-action); background: var(--rl-code-inline-bg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--rl-fs-12-5); }
+.rl-md-link { color: var(--rl-accent-ink); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.rl-md-link:hover { color: var(--rl-accent-hover); }
+.rl-md .rl-mention { padding: 0 5px; border-radius: var(--rl-r-action); background: var(--rl-tint); color: var(--rl-accent-ink); font-weight: 600; }
+/* a @mention is the same AuthorButton as the message head */
+.rl-md .rl-mention-wrap { display: inline; }
+.rl-md .rl-mention-wrap .rl-author-wrap { display: inline-flex; vertical-align: baseline; }
+.rl-md .rl-mention-wrap button.rl-author { padding: 0 5px; border-radius: var(--rl-r-action); background: var(--rl-tint); color: var(--rl-accent-ink); font-size: inherit; font-weight: 600; }
+.rl-md .rl-mention-wrap button.rl-author:hover { background: var(--rl-tint-strong); }
+/* a stand-alone /agent is a command chip: the spark + the word, never a mention */
+.rl-agent-command { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 4px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-weight: 600; vertical-align: baseline; }
+.rl-agent-command svg { display: block; }
+.rl-codeblock { margin: 6px 0; padding: 10px 12px; border-radius: var(--rl-r-row); background: var(--rl-code-bg); color: var(--rl-ink); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--rl-fs-12-5); line-height: 1.55; overflow-x: auto; white-space: pre; }
+.rl-md-quote { margin: 4px 0; padding: 8px 12px; border-radius: var(--rl-r-action); background: var(--rl-surface-2); color: var(--rl-ink); }
+.rl-md-list { margin: 4px 0; padding-left: 20px; }
+.rl-md-list li { margin: 2px 0; }
+.rl-md-heading { margin: 8px 0 2px; font-size: var(--rl-fs-15); font-weight: 700; line-height: 1.35; }
+
+/* =====================================================================
+   Floating: menus, user card
+   ===================================================================== */
+.rl-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 176px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--rl-r-card); background: var(--rl-bg); box-shadow: var(--rl-shadow); }
+.rl-menu-item { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-menu-item svg { flex: 0 0 auto; color: var(--rl-muted); }
+.rl-menu-item:hover:not(:disabled) { background: var(--rl-hover); }
+.rl-menu-item:hover:not(:disabled) svg { color: var(--rl-ink); }
+.rl-menu-item:disabled { opacity: 0.5; cursor: default; }
+.rl-menu-item-rich { flex-wrap: wrap; align-items: center; }
+.rl-menu-check { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 14px; width: 14px; color: var(--rl-accent-ink); }
+.rl-menu-sep { flex: 0 0 auto; height: 6px; margin: 0 6px; }
+.rl-menu-item-danger, .rl-menu-item-danger svg { color: var(--rl-danger-ink); }
+.rl-menu-item-danger:hover:not(:disabled) { background: var(--rl-danger-tint); }
+.rl-menu-item-danger:hover:not(:disabled) svg { color: var(--rl-danger-ink); }
+.rl-msg-menu { top: calc(100% + 6px); right: 0; left: auto; min-width: 168px; }
+.rl-thread-menu { min-width: 224px; }
+.rl-usercard { position: fixed; z-index: 1000; width: 280px; padding: 14px; display: flex; flex-direction: column; gap: 8px; border-radius: var(--rl-r-lg); background: var(--rl-bg); box-shadow: var(--rl-shadow); }
+.rl-usercard-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rl-usercard-avatar { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+.rl-usercard-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; font-size: var(--rl-fs-15); font-weight: 600; }
+.rl-usercard-id { min-width: 0; }
+.rl-usercard-name { font-size: var(--rl-fs-15); font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-usercard-actions { display: flex; gap: 6px; }
+a.rl-btn-mini { text-decoration: none; }
+
+/* =====================================================================
+   Outside the pane: the Session-title button that opens it
+   ===================================================================== */
+.rl-header-action { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 8px; border: 0; border-radius: var(--rl-pill); background: transparent; color: inherit; font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; line-height: 1.2; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
+.rl-header-action:hover { background: var(--rl-hover); }
+.rl-header-action svg { display: block; flex: 0 0 auto; }
+
+/* =====================================================================
+   Narrow: one pane at a time (list ↔ conversation), 12px gutter
+   ===================================================================== */
+@container rl (max-width: 560px) {
+  .rl-root { --rl-gutter: 12px; }
+  .rl-body { flex-direction: column; }
+  .rl-body:not(.has-selection) .rl-main-slot { display: none; }
+  .rl-body.has-selection .rl-sidebar { display: none; }
+  .rl-sidebar { width: auto; flex: 1 1 auto; border-right: 0; }
+  .rl-back { display: inline-flex; }
+  .rl-thread-head { padding-top: 8px; }
+  .rl-welcome-inner { padding: 24px 16px; }
+}
+@media (hover: none) {
+  .rl-msg-actions { position: static; opacity: 1; transform: none; pointer-events: auto; margin-top: 4px; justify-content: flex-start; padding: 0; background: transparent; box-shadow: none; }
+  .rl-row-act { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rl-root *, .rl-root *::before, .rl-root *::after, .rl-header-action, .rl-header-action * { transition: none !important; animation: none !important; }
+  .rl-scroll { scroll-behavior: auto; }
+}
 `
 
-    const S = {
-      root: { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, boxSizing: 'border-box', background: C.base, color: C.text, fontSize: 13 },
-      header: { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: '1px solid ' + C.border, flexShrink: 0 },
-      title: { fontSize: 15, fontWeight: 600, margin: 0 },
-      spacer: { flex: 1 },
-      subtle: { color: C.text2, fontSize: 12 },
-      body: { display: 'flex', flex: 1, minHeight: 0 },
-      sidebar: { width: 300, minWidth: 200, flexShrink: 0, display: 'flex', flexDirection: 'column', borderRight: '1px solid ' + C.border, minHeight: 0 },
-      sidebarTop: { padding: '10px 12px', borderBottom: '1px solid ' + C.border, display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 },
-      select: { width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13 },
-      input: { flex: 1, minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13 },
-      btn: { padding: '6px 12px', borderRadius: 6, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, fontSize: 13, cursor: 'pointer' },
-      btnPrimary: { padding: '6px 14px', borderRadius: 6, border: 'none', background: 'var(--dsw-alias-button-primary-fill)', color: 'var(--dsw-alias-label-primary-foreground)', fontSize: 13, cursor: 'pointer', fontWeight: 500 },
-      list: { flex: 1, overflowY: 'auto', minHeight: 0 },
-      item: (active) => ({ display: 'block', width: '100%', textAlign: 'left', background: active ? C.layer2 : 'transparent', border: 'none', borderBottom: '1px solid ' + C.border, padding: '8px 12px', cursor: 'pointer', color: 'inherit', font: 'inherit' }),
-      itemTitle: { fontWeight: 500, marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      right: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 },
-      threadHead: { padding: '10px 16px', borderBottom: '1px solid ' + C.border, flexShrink: 0 },
-      scroll: { flex: 1, overflowY: 'auto', minHeight: 0, padding: '12px 16px' },
-      comment: { padding: '8px 10px', borderRadius: 8, background: C.layer1, marginBottom: 10, border: '1px solid ' + C.border },
-      commentBody: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: 4, lineHeight: 1.5 },
-      composer: { borderTop: '1px solid ' + C.border, padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 },
-      textarea: { width: '100%', minHeight: 64, boxSizing: 'border-box', resize: 'vertical', padding: '8px 10px', borderRadius: 8, border: '1px solid ' + C.border2, background: C.layer1, color: C.text, font: 'inherit', lineHeight: 1.5 },
-      notice: { padding: '8px 16px', color: C.error, fontSize: 12, borderBottom: '1px solid ' + C.border },
-      empty: { padding: 24, color: C.text2, textAlign: 'center' },
-    }
-
-    function SkeletonList() {
+    function SkeletonList({ rows = 5 } = {}) {
       return h('div', { className: 'rl-list', 'aria-hidden': 'true' },
-        [0, 1, 2, 3, 4].map((i) => h('div', { key: i, className: 'rl-skel-row' },
+        Array.from({ length: rows }, (_, i) => h('div', { key: i, className: 'rl-skel-row' },
           h('div', { className: 'rl-skel', style: { width: '34%' } }),
           h('div', { className: 'rl-skel', style: { width: '82%', marginTop: 6 } }),
           h('div', { className: 'rl-skel', style: { width: '58%', marginTop: 6 } }),
         )),
       )
+    }
+
+    /**
+     * The bar every non-chat view starts with: the one way back, the title
+     * with its count set in the same words ("Agent 动态 · 3"), then the view's
+     * own actions. It replaces the per-view headers, so every page begins at
+     * the same height with the same words. `meta` is the line under the title
+     * (which repo the page is about). `badge` is for a count that means
+     * "waiting for you" (跟进): the one place the accent pill is earned.
+     */
+    function PageBar({ title, count, badge, meta, onBack, actions }) {
+      return h('div', { className: 'rl-page-bar' },
+        onBack ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-shell-back', title: '回到聊天', 'aria-label': '回到聊天', onClick: onBack }, h(ArrowLeftIcon, { size: 15 }), '聊天') : null,
+        h('h2', { className: 'rl-page-title' }, count ? title + ' · ' + (count > 99 ? '99+' : String(count)) : title),
+        badge ? h('span', { className: 'rl-inbox-badge', 'aria-label': badge + ' 条待处理' }, badge > 99 ? '99+' : String(badge)) : null,
+        meta || null,
+        h('span', { className: 'rl-grow' }),
+        actions && actions.length ? h('div', { className: 'rl-page-actions' }, actions) : null,
+      )
+    }
+
+    /**
+     * The settings gear, bottom-left in flow: under the content, never over a
+     * row. Every state of the pane renders one — a view's page, the chat
+     * sidebar's foot, the wizard, the disconnected panel — so settings is
+     * always one click away without a floating button.
+     */
+    function SettingsGear({ onClick, active }) {
+      return h('div', { className: 'rl-shell-foot' },
+        h('button', {
+          type: 'button', className: 'rl-btn rl-icon-btn rl-settings-gear' + (active ? ' is-active' : ''),
+          title: '设置', 'aria-label': '设置', 'aria-current': active ? 'page' : undefined,
+          onClick,
+        }, h(GearIcon, { size: 15 })),
+      )
+    }
+
+    /** A pastel disc with the initial: the avatar for anyone without a photo. */
+    function InitialAvatar({ name }) {
+      const tone = avatarTone(name)
+      return h('span', { className: 'rl-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } },
+        String(name || '?').slice(0, 1).toUpperCase())
+    }
+
+    /**
+     * Which repo a page is about and how you got there — anchor or deviation —
+     * with the one-step way back. A wrong-repo read is cheap; a wrong-repo
+     * comment is not, so the state is stated wherever the repo matters.
+     */
+    function RepoLine({ strip, repo }) {
+      return strip.tone === 'none'
+        ? h('span', { className: 'rl-meta rl-repo', title: repo }, repo)
+        : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
     }
 
     function ThreadList({ threads, selected, onSelect, loading, error }) {
@@ -2691,8 +2392,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         ),
         h('div', { className: 'rl-meta' }, facts.messageCount + ' 条消息' + (facts.isMember ? ' · 成员' : '')),
         h('div', { className: 'rl-usercard-actions' },
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => onMention(facts.login) }, '@ 提及'),
-          h('a', { className: 'rl-btn rl-btn-mini', href: facts.profileUrl, target: '_blank', rel: 'noopener noreferrer' }, '主页 ↗'),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', onClick: () => onMention(facts.login) }, '@ 提及'),
+          h('a', { className: 'rl-btn rl-btn-ghost rl-btn-mini', href: facts.profileUrl, target: '_blank', rel: 'noopener noreferrer' }, '主页', h(ExternalIcon, { size: 13 })),
         ),
       )
     }
@@ -2925,11 +2626,19 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         const targetAuthor = replyTarget ? replyTarget.author : undefined
         Promise.resolve(onSend(target, targetAuthor)).then(() => { setReplyTarget(null); setQuoteOriginal(false) }).catch(() => {})
       }
-      const backButton = onBack ? h('button', { type: 'button', className: 'rl-back', onClick: onBack }, '← 返回') : null
+      const backButton = onBack ? h('button', { type: 'button', className: 'rl-back', onClick: onBack }, h(ArrowLeftIcon, { size: 14 }), '返回') : null
       if (loading && !detail) return h('div', { className: 'rl-main' }, backButton, h(SkeletonList))
-      if (error) return h('div', { className: 'rl-main' }, backButton, h('div', { className: 'rl-empty rl-error' }, error))
+      // An error says what happened and offers the way out.
+      if (error) return h('div', { className: 'rl-main' }, backButton,
+        h('div', { className: 'rl-empty rl-error' },
+          h('span', { className: 'rl-empty-title' }, '没能读出这条会话'),
+          h('span', { className: 'rl-empty-hint' }, error),
+          typeof onRefresh === 'function' ? h('button', { type: 'button', className: 'rl-btn rl-empty-cta', onClick: onRefresh }, '重试') : null,
+        ))
       if (!detail) return h('div', { className: 'rl-main' }, backButton, h('div', { className: 'rl-empty' }, '选择一个频道'))
       const t = detail.thread
+      // A channel's tag takes its pastel from the name, the way an avatar does from its author.
+      const channelTone = avatarTone(channelName(t.title))
       const mentionMatch = /(?:^|\s)@([A-Za-z0-9_.-]*)$/.exec(draft || '')
       const collaboratorLogins = (Array.isArray(members) ? members : [])
         .map((m) => (m && typeof m === 'object' ? m.login : m))
@@ -3012,7 +2721,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           h('div', { className: 'rl-msg-body' },
             // A grouped follow-up hides the whole head; keep the Agent mark visible on the row.
             grouped && marks.agent ? h('div', { className: 'rl-msg-head rl-msg-head-grouped' },
-              h('span', { className: 'rl-agent-badge', title: 'Agent 起草' }, 'AGENT'),
+              h('span', { className: 'rl-agent-badge', title: 'Agent 起草' }, 'Agent'),
               c.createdAt ? h('time', { className: 'rl-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
             ) : null,
             grouped ? null : h('div', { className: 'rl-msg-head' },
@@ -3023,16 +2732,16 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 cardId, setCardId,
                 onMention: mentionSomeone,
               }),
-              c.agent ? h('span', { className: 'rl-agent-badge', title: 'Agent 起草，由你确认后发出' }, 'AGENT') : null,
-              /\[bot\]$/.test(c.author) ? h('span', { className: 'rl-bot-badge' }, 'BOT') : null,
+              c.agent ? h('span', { className: 'rl-agent-badge', title: 'Agent 起草，由你确认后发出' }, 'Agent') : null,
+              /\[bot\]$/.test(c.author) ? h('span', { className: 'rl-bot-badge' }, 'Bot') : null,
               c.createdAt ? h('time', { className: 'rl-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
             ),
             editing
               ? h('div', { className: 'rl-msg-edit' },
                   h('textarea', { className: 'rl-textarea rl-edit-textarea', value: editDraft, onChange: (e) => setEditDraft(e.target.value), 'aria-label': '编辑评论' }),
                   h('div', { className: 'rl-msg-edit-actions' },
-                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini', onClick: () => { setEditingId(null); setEditDraft('') } }, '取消'),
-                    h('button', { type: 'button', className: 'rl-send rl-send-text', disabled: busyId === 'edit:' + c.id || !editDraft.trim(), onClick: () => saveEdit(c) }, busyId === 'edit:' + c.id ? '保存中…' : '保存'),
+                    h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', onClick: () => { setEditingId(null); setEditDraft('') } }, '取消'),
+                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busyId === 'edit:' + c.id || !editDraft.trim(), onClick: () => saveEdit(c) }, busyId === 'edit:' + c.id ? '保存中…' : '保存'),
                   ),
                 )
               : h('div', { className: 'rl-body-text rl-md' }, renderMarkdown(c.body, 'm' + c.id + '-', { mention: mentionNode })),
@@ -3086,7 +2795,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   key: content, type: 'button', className: 'rl-reaction-option', title: '用 ' + REACTION_EMOJI[content] + ' 回应', 'aria-label': '用 ' + REACTION_EMOJI[content] + ' 回应',
                   onClick: () => { setPickerId(null); doReact(c.id, content) },
                 }, REACTION_EMOJI[content])),
-                h('button', { type: 'button', className: 'rl-reaction-option rl-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, '×'),
+                h('button', { type: 'button', className: 'rl-reaction-option rl-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, h(XIcon)),
               ) : null,
             ) : null,
             depth === 0 && (childrenOf.get(c.id) || []).length ? (() => {
@@ -3104,7 +2813,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                       h('span', { className: 'rl-msg-avatar rl-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
                       h('span', { className: 'rl-thread-when' }, relativeWhen(last.createdAt)),
                     ) : null,
-                    h('span', { className: 'rl-thread-caret', 'aria-hidden': 'true' }, '▸'),
+                    h('span', { className: 'rl-thread-caret', 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
                   ),
                 )
               }
@@ -3114,7 +2823,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 replies.map((r, ri) => renderMessage(r, ri, 1)),
                 h('button', { type: 'button', className: 'rl-thread-toggle rl-thread-toggle-collapse', 'aria-expanded': 'true', onClick: toggle },
                   h('span', null, '收起 ' + replies.length + ' 条回复'),
-                  h('span', { className: 'rl-thread-caret', 'aria-hidden': 'true' }, '▴'),
+                  h('span', { className: 'rl-thread-caret is-open', 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
                 ),
               )
             })() : null,
@@ -3126,34 +2835,36 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       return h('div', { className: 'rl-main' },
         h('div', { className: 'rl-thread-head' + (channelActions ? ' is-channel' : '') },
           backButton,
-          // Row 1: star · name · ⋯ on the right. The ⋯ menu lives here, on the
+          // Row 1: subscribe · name · ⋯ on the right. The ⋯ menu lives here, on the
           // title row, so the header never grows an actions row of its own.
           h('div', { className: 'rl-thread-title' },
             channelActions && channelActions.onToggleSub ? h('button', {
               type: 'button',
-              className: 'rl-sub ' + (channelActions.subscribed ? 'is-on' : ''),
+              className: 'rl-sub' + (channelActions.subscribed ? ' is-on' : ''),
               title: channelActions.subscribed ? '取消订阅' : '订阅',
               'aria-label': (channelActions.subscribed ? '取消订阅 ' : '订阅 ') + t.title,
               'aria-pressed': channelActions.subscribed ? 'true' : 'false',
               onClick: channelActions.onToggleSub,
-            }, channelActions.subscribed ? '★' : '☆') : null,
+            }, h(StarIcon, { filled: Boolean(channelActions.subscribed) })) : null,
             // A channel's name already reads "#lobby"; the issue number is
             // storage detail, so only issue/PR threads show "#12 · title".
-            h('span', { className: 'rl-grow' }, channelActions ? channelLabel(t.title) : '#' + t.number + ' · ' + t.title),
+            channelActions
+              ? h('span', { className: 'rl-grow' }, h('span', { className: 'rl-channel-tag', style: { background: channelTone[0], color: channelTone[1] } }, channelLabel(t.title)))
+              : h('span', { className: 'rl-grow' }, '#' + t.number + ' · ' + t.title),
             // The panel only shows the conversation; open the full issue/PR
             // on the provider for diffs, checks and everything else.
             !channelActions && t.url ? h('a', {
               className: 'rl-title-link', href: t.url, target: '_blank', rel: 'noreferrer noopener',
               title: openLinkTitle({ provider: repoProvider(repo), private: repoInfo && repoInfo.private, login: viewerLogin }),
               'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
-            }, '↗') : null,
+            }, h(ExternalIcon)) : null,
             t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
             channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
               h('button', {
-                type: 'button', className: 'rl-btn rl-btn-ghost rl-menu-btn',
+                type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn',
                 'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多',
                 onClick: () => setChannelMenuOpen((v) => !v),
-              }, '⋯'),
+              }, h(MoreIcon)),
               channelMenuOpen ? h('div', { className: 'rl-menu rl-thread-menu', role: 'menu' },
                 channelActions ? [
                   h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } },
@@ -3168,7 +2879,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                     className: 'rl-menu-item rl-menu-item-rich' + (channelActions.pinned ? ' is-checked' : ''),
                     onClick: () => { setChannelMenuOpen(false); channelActions.onTogglePin() },
                   }, h(PinIcon, { size: 15 }), '置顶',
-                    h('span', { className: 'rl-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? '✓' : '')),
+                    h('span', { className: 'rl-menu-check', 'aria-hidden': 'true' }, channelActions.pinned ? h(CheckIcon) : null)),
                 ] : null,
                 channelActions && issueActions && issueActions.canClose ? h('div', { className: 'rl-menu-sep', role: 'separator' }) : null,
                 issueActions && issueActions.canClose ? h('button', {
@@ -3231,7 +2942,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               'aria-label': channelActions.org ? '邮箱或 GitHub 用户名' : 'GitHub 用户名',
               disabled: channelActions.inviting, onChange: (e) => setInviteDraft(e.target.value),
             }),
-            h('button', { type: 'submit', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: channelActions.inviting || !inviteDraft.trim() }, channelActions.inviting ? '邀请中…' : '邀请'),
+            h('button', { type: 'submit', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: channelActions.inviting || !inviteDraft.trim() }, channelActions.inviting ? '邀请中…' : '邀请'),
           ),
           channelActions.org ? h('div', { className: 'rl-invite-hint' }, '填邮箱会把 TA 邀请进 ' + channelActions.org + ' 组织（GitHub 发邮件）；填用户名直接加进频道。') : null,
           channelActions.inviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, channelActions.inviteNote) : null,
@@ -3324,8 +3035,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
     /** Create a brand-new issue in the current repo (title required, body optional). */
     function Welcome({ onNewChannel, onNewIssue, repo }) {
-      // New members read the team's conventions first: what the project has
-      // agreed, visible before the first message is sent.
+      // New members read the team's conventions before the first message:
+      // what the project has agreed. They rest under the invitation as plain
+      // reading, so the mark and the two actions stay the first thing seen.
       const [conv, setConv] = useState(null)
       useEffect(() => {
         let cancelled = false
@@ -3335,14 +3047,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       }, [repo])
       const entries = (conv && Array.isArray(conv.entries)) ? conv.entries : []
       return h('div', { className: 'rl-main rl-welcome' },
-        entries.length ? h('div', { className: 'rl-welcome-conventions' },
-          h('h3', { className: 'rl-section-title' }, '项目约定 · ' + entries.length),
-          h('div', { className: 'rl-meta' }, '团队已经确认的约定，所有成员的 Agent 都读同一份。'),
-          h('div', { className: 'rl-welcome-conv-list' }, entries.slice(0, 6).map((e) => h('div', { key: e.id, className: 'rl-welcome-conv' },
-            h('span', { className: 'rl-welcome-conv-head' }, e.heading),
-            h('span', { className: 'rl-welcome-conv-body' }, String(e.body || '').replace(/\s+/g, ' ').slice(0, 200)),
-          ))),
-        ) : null,
         h('div', { className: 'rl-welcome-inner' },
           h('div', { className: 'rl-welcome-mark' }, h(RelayMark, { size: 58 })),
           h('div', { className: 'rl-welcome-copy' },
@@ -3354,9 +3058,43 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-welcome-btn rl-welcome-link', onClick: onNewIssue }, '新建 Issue'),
           ),
         ),
+        entries.length ? h('section', { className: 'rl-welcome-conventions' },
+          h('h3', { className: 'rl-section-title' }, '项目约定 · ' + entries.length),
+          h('div', { className: 'rl-welcome-conv-list' }, entries.slice(0, 6).map((e) => h('div', { key: e.id, className: 'rl-welcome-conv' },
+            h('span', { className: 'rl-welcome-conv-head' }, e.heading),
+            h('span', { className: 'rl-welcome-conv-body' }, String(e.body || '').replace(/\s+/g, ' ').slice(0, 200)),
+          ))),
+          h('div', { className: 'rl-welcome-conv-note' }, '团队已经确认的约定，所有成员的 Agent 都读同一份。'),
+        ) : null,
       )
     }
 
+    /**
+     * The one page the three forms share: a title, one intro line, labelled
+     * fields, the actions last. A form is a page on the reading measure, not a
+     * card, so its left edge is the thread's left edge.
+     */
+    function FormPage({ title, intro, fields, error, actions }) {
+      return h('div', { className: 'rl-main' },
+        h('div', { className: 'rl-form-screen' },
+          h('div', { className: 'rl-form-head' },
+            h('h2', { className: 'rl-form-title' }, title),
+            intro ? h('p', { className: 'rl-form-sub' }, intro) : null,
+          ),
+          h('div', { className: 'rl-form-body' }, fields, error || null),
+          h('div', { className: 'rl-form-foot' }, h('div', { className: 'rl-form-actions' }, actions)),
+        ),
+      )
+    }
+    /** A labelled field. The label is visible; the control keeps its own aria-label. */
+    function Field({ label, optional, control }) {
+      return h('label', { className: 'rl-field' },
+        h('span', { className: 'rl-label' }, label, optional ? h('span', { className: 'rl-optional' }, '可选') : null),
+        control,
+      )
+    }
+
+    /** Create a brand-new issue in the current repo (title required, body optional). */
     function NewIssueForm({ repo, onDone, onCancel }) {
       const [title, setTitle] = useState('')
       const [body, setBody] = useState('')
@@ -3377,30 +3115,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         }
       }
 
-      return h('div', { className: 'rl-main' },
-        h('div', { className: 'rl-form-screen' },
-          h('div', { className: 'rl-form-card' },
-            h('div', { className: 'rl-form-head' },
-              h('h2', { className: 'rl-form-title' }, '新建 Issue'),
-            ),
-            h('div', { className: 'rl-form-body' },
-              h('label', { className: 'rl-field' },
-                h('input', { className: 'rl-input rl-input-title', placeholder: '标题', 'aria-label': '标题', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
-              ),
-              h('label', { className: 'rl-field' },
-                h('textarea', { className: 'rl-textarea rl-form-textarea', placeholder: '正文', 'aria-label': '正文', value: body, onChange: (e) => setBody(e.target.value) }),
-              ),
-              err ? h('div', { className: 'rl-form-error' }, '创建失败：' + err) : null,
-            ),
-            h('div', { className: 'rl-form-foot' },
-              h('div', { className: 'rl-form-actions' },
-                h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-                h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建 Issue'),
-              ),
-            ),
-          ),
-        ),
-      )
+      return h(FormPage, {
+        title: '新建 Issue',
+        // Say where it lands: a comment in the wrong repo is the costliest mistake here.
+        intro: tr('会作为新 Issue 发到 {repo}', { repo }),
+        fields: [
+          h(Field, { key: 'title', label: '标题', control: h('input', { className: 'rl-input rl-input-title', placeholder: '一句话说清要解决什么', 'aria-label': '标题', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }) }),
+          h(Field, { key: 'body', label: '正文', optional: true, control: h('textarea', { className: 'rl-textarea rl-form-textarea', placeholder: '背景、复现步骤、期望结果', 'aria-label': '正文', value: body, onChange: (e) => setBody(e.target.value) }) }),
+        ],
+        error: err ? h('div', { className: 'rl-form-error', role: 'alert' }, '创建失败：' + err) : null,
+        actions: [
+          h('button', { key: 'cancel', type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+          h('button', { key: 'submit', type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建 Issue'),
+        ],
+      })
     }
 
     /** Slack-style channel list: each row is a channel issue in the chat repo. */
@@ -3422,11 +3150,11 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         },
           h('div', { className: 'rl-item-title' },
             h('span', { className: 'rl-grow' },
-              c.pinned ? h('span', { className: 'rl-badge', style: { marginRight: 6 } }, '置顶') : null,
+              c.pinned ? h('span', { className: 'rl-badge' }, '置顶') : null,
               channelLabel(c.title),
               // A closed channel issue is the repo owner's doing, not this
               // viewer's archive; name it plainly and keep the two apart.
-              c.state && c.state !== 'open' ? h('span', { className: 'rl-badge', style: { marginLeft: 6 } }, '已关闭') : null,
+              c.state && c.state !== 'open' ? h('span', { className: 'rl-badge' }, '已关闭') : null,
               c.unread ? h('span', { className: 'rl-dot', title: '有未读' }) : null,
             ),
             // Subscription shortcut on the row; the same action also lives in
@@ -3476,30 +3204,19 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         }
       }
 
-      return h('div', { className: 'rl-main' },
-        h('div', { className: 'rl-form-screen' },
-          h('div', { className: 'rl-form-card' },
-            h('div', { className: 'rl-form-head' },
-              h('h2', { className: 'rl-form-title' }, '新建频道'),
-            ),
-            h('div', { className: 'rl-form-body' },
-              h('label', { className: 'rl-field' },
-                h('input', { className: 'rl-input rl-input-title', placeholder: '如：后端（不需要打 #）', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }),
-              ),
-              h('label', { className: 'rl-field' },
-                h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: 'Topic', 'aria-label': 'Topic', value: topic, onChange: (e) => setTopic(e.target.value) }),
-              ),
-              err ? h('div', { className: 'rl-form-error' }, '创建失败：' + err) : null,
-            ),
-            h('div', { className: 'rl-form-foot' },
-              h('div', { className: 'rl-form-actions' },
-                h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-                h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建频道'),
-              ),
-            ),
-          ),
-        ),
-      )
+      return h(FormPage, {
+        title: '新建频道',
+        intro: tr('频道是 {repo} 里的一个 issue，评论就是消息', { repo }),
+        fields: [
+          h(Field, { key: 'name', label: '频道名', control: h('input', { className: 'rl-input rl-input-title', placeholder: '如：后端（不需要打 #）', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }) }),
+          h(Field, { key: 'topic', label: '话题', optional: true, control: h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: '这个频道聊什么', 'aria-label': '话题', value: topic, onChange: (e) => setTopic(e.target.value) }) }),
+        ],
+        error: err ? h('div', { className: 'rl-form-error', role: 'alert' }, '创建失败：' + err) : null,
+        actions: [
+          h('button', { key: 'cancel', type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+          h('button', { key: 'submit', type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '创建中…' : '创建频道'),
+        ],
+      })
     }
 
     function ChannelEditForm({ repo, detail, onDone, onCancel }) {
@@ -3523,30 +3240,18 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         }
       }
 
-      return h('div', { className: 'rl-main' },
-        h('div', { className: 'rl-form-screen' },
-          h('div', { className: 'rl-form-card' },
-            h('div', { className: 'rl-form-head' },
-              h('h2', { className: 'rl-form-title' }, '编辑频道'),
-            ),
-            h('div', { className: 'rl-form-body' },
-              h('label', { className: 'rl-field' },
-                h('input', { className: 'rl-input rl-input-title', placeholder: '如：后端（不需要打 #）', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value) }),
-              ),
-              h('label', { className: 'rl-field' },
-                h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: 'Topic', 'aria-label': 'Topic', value: topic, onChange: (e) => setTopic(e.target.value) }),
-              ),
-              err ? h('div', { className: 'rl-form-error' }, '保存失败：' + err) : null,
-            ),
-            h('div', { className: 'rl-form-foot' },
-              h('div', { className: 'rl-form-actions' },
-                h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
-                h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存'),
-              ),
-            ),
-          ),
-        ),
-      )
+      return h(FormPage, {
+        title: '编辑频道',
+        fields: [
+          h(Field, { key: 'name', label: '频道名', control: h('input', { className: 'rl-input rl-input-title', placeholder: '如：后端（不需要打 #）', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value) }) }),
+          h(Field, { key: 'topic', label: '话题', optional: true, control: h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: '这个频道聊什么', 'aria-label': '话题', value: topic, onChange: (e) => setTopic(e.target.value) }) }),
+        ],
+        error: err ? h('div', { className: 'rl-form-error', role: 'alert' }, '保存失败：' + err) : null,
+        actions: [
+          h('button', { key: 'cancel', type: 'button', className: 'rl-btn rl-btn-ghost', onClick: () => onCancel && onCancel(), disabled: busy }, '取消'),
+          h('button', { key: 'submit', type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存'),
+        ],
+      })
     }
 
     /**
@@ -3590,12 +3295,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         ),
         showBack
           ? h('button', {
-              type: 'button', className: 'rl-btn rl-btn-ghost rl-repo-back',
+              type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-repo-back',
               title: '回到当前项目 ' + backTo, onClick: onBack,
-            }, backLabel || (inline ? '回到项目' : '← 回到当前项目'))
+            }, h(ArrowLeftIcon, { size: 13 }), String(backLabel || (inline ? '回到项目' : '回到当前项目')).replace(/^←\s*/, ''))
           : null,
       )
     }
+
 
     /**
      * The one place that answers "which workspace am I in, how did I get
@@ -3603,7 +3309,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
      * look: a solid dot for the anchor (project / default), a hollow grey dot
      * for a manual pick, with the way back shown as a link beside it.
      */
-    function WorkspacePicker({ repo, groups, strip, otherRepo, repoDraft, setRepoDraft, onPick, onOther, onCancelOther, onBack, identity }) {
+    function WorkspacePicker({ repo, groups, strip, otherRepo, repoDraft, setRepoDraft, onPick, onOther, onCancelOther, identity }) {
       const deviated = strip.tone === 'deviated'
       return h('div', { className: 'rl-workspace' + (deviated ? ' is-deviated' : ''), 'data-tone': strip.tone || 'none' },
         h('div', { className: 'rl-row' },
@@ -3685,36 +3391,31 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         return () => { cancelled = true }
       }, [repo, channelNumber])
 
-      if (phase === 'loading') return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '正在读取成员…'))
-      if (phase === 'error') return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty rl-error' }, '无法读取成员：' + error))
-
       const strip = repoStatus(facts)
+      const bar = h(PageBar, { title: '成员', onBack: props && props.onBack, meta: repo ? h(RepoLine, { strip, repo }) : null })
 
-      return h('div', { className: 'rl-root' },
-        h('div', { className: 'rl-header' },
-          h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'rl-title' }, '仓库成员'),
-          h('span', { className: 'rl-grow' }),
-          strip.tone === 'none'
-            ? h('span', { className: 'rl-meta rl-repo', title: repo }, repo)
-            : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' }),
-        ),
-        error ? h('div', { className: 'rl-notice' }, error) : null,
+      if (phase === 'loading') return h('div', { className: 'rl-root rl-page' }, bar, h('div', { className: 'rl-members' }, h(SkeletonList)))
+      if (phase === 'error') return h('div', { className: 'rl-root rl-page' }, bar, h('div', { className: 'rl-members' },
+        h('div', { className: 'rl-empty rl-error' }, '无法读取成员：' + error)))
+
+      return h('div', { className: 'rl-root rl-page' },
+        bar,
+        error ? h('div', { className: 'rl-members' }, h('div', { className: 'rl-notice rl-error', role: 'alert' }, error)) : null,
         h('div', { className: 'rl-members' },
           h('section', { className: 'rl-col' },
             h('h3', { className: 'rl-section-title' }, '仓库成员' + (data ? ' · ' + data.members.length : '')),
-            !data
-              ? h(SkeletonList)
-              : data.members.length === 0
-                ? h('div', { className: 'rl-empty' }, '这个仓库还没有协作者。')
-                : h('div', { className: 'rl-member-list' },
-                    data.members.map((m) => h('div', { key: m.login, className: 'rl-member' },
-                      m.avatarUrl ? h('img', { className: 'rl-avatar', src: m.avatarUrl, alt: '' }) : h('span', { className: 'rl-avatar' }),
+            h('div', { className: 'rl-member-list' },
+              !data
+                ? h(SkeletonList)
+                : data.members.length === 0
+                  ? h('div', { className: 'rl-empty' }, '这个仓库还没有协作者。')
+                  : data.members.map((m) => h('div', { key: m.login, className: 'rl-member' },
+                      m.avatarUrl ? h('img', { className: 'rl-avatar', src: m.avatarUrl, alt: '' }) : h(InitialAvatar, { name: m.login }),
                       h('span', { className: 'rl-member-name' }, '@' + m.login + (m.name && m.name !== m.login ? ' · ' + m.name : '')),
                       h('span', { className: 'rl-grow' }),
                       h('span', { className: 'rl-badge' }, m.role),
                     )),
-                  ),
+            ),
           ),
           channels.length ? h('section', { className: 'rl-col' },
             h('h3', { className: 'rl-section-title' }, '频道参与者'),
@@ -3723,14 +3424,13 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               channels.map((c) => h('option', { key: c.number, value: String(c.number) }, channelLabel(c.title))),
             ),
             channelNumber && data && data.participants
-              ? h('div', { className: 'rl-col' },
-                  h('div', { className: 'rl-member-list' },
-                    data.participants.map((p) => h('div', { key: p.login, className: 'rl-member' },
-                      h('span', { className: 'rl-member-name' }, '@' + p.login),
-                      h('span', { className: 'rl-grow' }),
-                      h('span', { className: 'rl-meta' }, p.messages + ' 条'),
-                    )),
-                  ),
+              ? h('div', { className: 'rl-member-list' },
+                  data.participants.map((p) => h('div', { key: p.login, className: 'rl-member' },
+                    h(InitialAvatar, { name: p.login }),
+                    h('span', { className: 'rl-member-name' }, '@' + p.login),
+                    h('span', { className: 'rl-grow' }),
+                    h('span', { className: 'rl-meta' }, p.messages + ' 条'),
+                  )),
                 )
               : null,
           ) : null,
@@ -3888,23 +3588,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         return rank(a.scope) - rank(b.scope)
       })
       const repoDisplay = String(repo || '').replace(/^(?:github|gitee):/i, '')
+      const byWord = (who) => (who === 'agent' ? 'Agent' : '你')
 
-      return h('div', { className: 'rl-root' },
-        h('div', { className: 'rl-header' },
-          h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'rl-title' }, '记忆'),
-          h('span', { className: 'rl-grow' }),
-          repo && strip.tone !== 'none'
-            ? h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
-            : (repo ? h('span', { className: 'rl-meta rl-repo', title: repo }, repoDisplay) : null),
-        ),
-        error ? h('div', { className: 'rl-notice' }, error) : null,
+      return h('div', { className: 'rl-root rl-page' },
+        h(PageBar, { title: '记忆', onBack: props && props.onBack, meta: repoDisplay ? h(RepoLine, { strip, repo: repoDisplay }) : null }),
         h('div', { className: 'rl-memory' },
-          canInit ? h('section', { className: 'rl-memory-init-card' },
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          // First run on this project: the Agent drafts the empty workspace
+          // slots; a flat group like the scopes below, the accent on its one
+          // forward action (start, then apply).
+          canInit ? h('section', { className: 'rl-group rl-memory-init' },
             h('div', { className: 'rl-memory-init-head' },
               h('div', { className: 'rl-memory-init-copy' },
-                h('h3', { className: 'rl-wizard-section-title' }, '初始化项目记忆'),
-                init.status === 'pending' ? h('span', { className: 'rl-memory-init-status' }, '等待 Agent 生成草稿…') : null,
+                h('h3', { className: 'rl-section-title' }, '初始化项目记忆'),
+                init.status === 'pending' ? h('span', { className: 'rl-memory-init-status', role: 'status' }, '等待 Agent 生成草稿…') : null,
                 init.status === 'timeout' ? h('span', { className: 'rl-memory-init-status' }, '初始化超时，请重试') : null,
               ),
               init.status === 'ready' ? null : h('button', {
@@ -3912,13 +3609,15 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 disabled: initBusy || init.status === 'pending', onClick: startInit,
               }, initBusy || init.status === 'pending' ? '初始化中…' : '初始化项目记忆'),
             ),
-            initError ? h('div', { className: 'rl-form-error', role: 'alert' }, initError) : null,
-            initNote ? h('div', { className: 'rl-wizard-note', role: 'status' }, initNote) : null,
+            initError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, initError) : null,
+            initNote ? h('div', { className: 'rl-notice', role: 'status' }, initNote) : null,
             init.status === 'ready' && initDraft ? h('div', { className: 'rl-memory-init-draft' },
-              h('div', { className: 'rl-memory-init-draft-head' }, h('span', { className: 'rl-memory-slot-label' }, '初始化草稿')),
-              h('div', { className: 'rl-memory-init-hint' }, '确认后会写入空白槽位，不覆盖已有记忆。'),
-              MEMORY_INIT_SLOT_KEYS.map((slot) => h('label', { key: slot, className: 'rl-memory-init-field' },
-                h('span', { className: 'rl-memory-init-label' }, MEMORY_SLOT_NAMES.workspace[slot] || slot),
+              h('div', { className: 'rl-memory-init-draft-head' },
+                h('span', { className: 'rl-memory-slot-label' }, '初始化草稿'),
+                h('span', { className: 'rl-memory-init-hint' }, '确认后会写入空白槽位，不覆盖已有记忆。'),
+              ),
+              MEMORY_INIT_SLOT_KEYS.map((slot) => h('label', { key: slot, className: 'rl-field' },
+                h('span', { className: 'rl-label' }, MEMORY_SLOT_NAMES.workspace[slot] || slot),
                 h('textarea', {
                   className: 'rl-memory-textarea', rows: 3, value: initDraft[slot] || '',
                   onChange: (e) => setInitDraft((prev) => ({ ...(prev || {}), [slot]: e.target.value })),
@@ -3931,8 +3630,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               ),
             ) : null,
           ) : null,
-          loading && !contexts.length ? h('div', { className: 'rl-empty' }, '正在读取…') : null,
-          !loading && !contexts.length ? h('div', { className: 'rl-empty' }, '还没有可编辑的记忆。') : null,
+          loading && !contexts.length ? h(SkeletonList) : null,
+          !loading && !contexts.length ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有可编辑的记忆。')) : null,
+          // Each scope is one flat group; its slots are rows inside it. Only the
+          // slot being edited lifts to an inset, so the page rests as text.
           ordered.map((ctx) => {
             const budget = Number((budgets && budgets[ctx.scope]) || 0)
             const note = ctx.scope === 'personal'
@@ -3957,7 +3658,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   h('div', { className: 'rl-memory-slot-head' },
                     h('span', { className: 'rl-memory-slot-label' }, slot.label),
                     h('span', { className: 'rl-memory-slot-meta' },
-                      slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
+                      slot.updatedBy ? byWord(slot.updatedBy) + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
                     !editing ? h('button', {
                       type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost rl-memory-edit-btn',
                       onClick: () => { setEditingKey(key); setDrafts((prev) => ({ ...prev, [key]: content })); setError('') },
@@ -3967,6 +3668,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                     ? h('div', { className: 'rl-memory-editor' },
                         h('textarea', {
                           className: 'rl-memory-textarea', value: draft, 'aria-label': slot.label, autoFocus: true,
+                          placeholder: tr('最多 {n} 字', { n: maxChars }),
                           onChange: (e) => setDrafts((prev) => ({ ...prev, [key]: e.target.value })),
                         }),
                         h('div', { className: 'rl-memory-slot-foot' },
@@ -3980,10 +3682,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                           }, busyKey === key ? '保存中…' : '保存'),
                         ),
                         revs.length ? h('details', { className: 'rl-memory-history' },
-                          h('summary', null, '历史 · ' + revs.length),
+                          h('summary', null, h(ChevronIcon, { size: 12 }), '历史 · ' + revs.length),
                           h('div', { className: 'rl-memory-history-list' },
                             shown.map((rev, ri) => h('div', { key: ri, className: 'rl-memory-rev' },
-                              h('span', { className: 'rl-meta' }, (rev.by === 'agent' ? 'Agent' : '你') + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
+                              h('span', { className: 'rl-meta' }, byWord(rev.by) + (rev.at ? ' · ' + when(new Date(rev.at).toISOString()) : '')),
                               h('span', { className: 'rl-memory-rev-text' }, rev.content || '（空）'),
                               h('button', {
                                 type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busyKey === key,
@@ -4061,7 +3763,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       if (!hasContent && !error) return null
 
       return h('details', { className: 'rl-thread-context' },
-        h('summary', null, '任务上下文'),
+        h('summary', null, h(ChevronIcon, { size: 12 }), '任务上下文'),
         h('div', { className: 'rl-thread-context-body' },
           error ? h('div', { className: 'rl-notice' }, error) : null,
           isChannel && rootOptions && rootOptions.length ? h('select', {
@@ -4102,7 +3804,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     }
 
     /** Review feed: what the Agent replied / which threads it was woken for. */
-    function AgentActivityPanel() {
+    function AgentActivityPanel(props) {
       const [entries, setEntries] = useState([])
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
@@ -4134,47 +3836,47 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           .finally(() => setBusyId(null))
       }
 
-      return h('div', { className: 'rl-root' },
-        h('div', { className: 'rl-header' },
-          h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'rl-title' }, 'Agent 动态' + (entries.length ? ' · ' + entries.length : '')),
-          h('span', { className: 'rl-grow' }),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: load, title: '刷新' }, '刷新'),
-        ),
-        error ? h('div', { className: 'rl-notice' }, error) : null,
-        loading && !entries.length
-          ? h('div', { className: 'rl-empty' }, '正在读取…')
-          : entries.length === 0
-            ? h('div', { className: 'rl-empty' }, '还没有 Agent 动态。')
-            : h('div', { className: 'rl-activity' },
-                entries.map((e) => {
+      return h('div', { className: 'rl-root rl-page' },
+        h(PageBar, {
+          title: 'Agent 动态', count: entries.length || null, onBack: props && props.onBack,
+          actions: [h('button', { type: 'button', className: 'rl-icon-btn', onClick: load, title: '刷新', 'aria-label': '刷新' }, h(RefreshIcon))],
+        }),
+        // The feed reads in the conversation's own vocabulary: a mark, a head, a body.
+        h('div', { className: 'rl-activity' },
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          loading && !entries.length
+            ? h(SkeletonList)
+            : entries.length === 0
+              ? h('div', { className: 'rl-empty' },
+                  h('span', { className: 'rl-empty-title' }, '还没有 Agent 动态。'),
+                  h('span', { className: 'rl-empty-hint' }, 'Agent 起草回复、处理消息或改写记忆后，记录会留在这里。'))
+              : entries.map((e) => {
                   const iso = new Date(e.at).toISOString()
                   return h('article', { key: e.id, className: 'rl-activity-item' },
-                    h('div', { className: 'rl-activity-head' },
+                    h('span', { className: 'rl-activity-avatar', 'aria-hidden': 'true' }, h(SparkIcon, { size: 15 })),
+                    h('div', { className: 'rl-activity-body-col' },
+                      h('div', { className: 'rl-activity-head' },
+                        e.kind === 'reply' ? h('span', { className: 'rl-agent-badge' }, 'Agent') : h('span', { className: 'rl-badge' }, e.kind === 'memory' ? '记忆' : '唤醒'),
+                        h('span', { className: 'rl-activity-title rl-grow' },
+                          e.kind === 'memory'
+                            ? '更新了记忆 · ' + (MEMORY_SCOPE_NAMES[e.scope] || e.scope) + ' · ' + ((MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot)
+                            : (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number),
+                        h('time', { className: 'rl-meta', dateTime: iso, title: when(iso) }, relativeWhen(iso)),
+                      ),
+                      (e.kind === 'reply' || e.kind === 'memory') && e.body
+                        ? h('div', { className: 'rl-activity-body rl-body-text rl-md' }, renderMarkdown(e.body, 'act' + e.id + '-'))
+                        : null,
                       e.kind === 'reply'
-                        ? h('span', { className: 'rl-agent-badge' }, 'AGENT')
-                        : e.kind === 'memory'
-                          ? h('span', { className: 'rl-badge' }, '记忆')
-                          : h('span', { className: 'rl-badge' }, '唤醒'),
-                      h('span', { className: 'rl-activity-title rl-grow' },
-                        e.kind === 'memory'
-                          ? '更新了记忆 · ' + (MEMORY_SCOPE_NAMES[e.scope] || e.scope) + ' · ' + ((MEMORY_SLOT_NAMES[e.scope] && MEMORY_SLOT_NAMES[e.scope][e.slot]) || e.slot)
-                          : (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number),
-                      h('time', { className: 'rl-meta', dateTime: iso, title: when(iso) }, relativeWhen(iso)),
+                        ? h('div', { className: 'rl-activity-actions' },
+                            e.url ? h('a', { className: 'rl-activity-link', href: e.url, target: '_blank', rel: 'noreferrer' }, '打开评论', h(ExternalIcon, { size: 13 })) : null,
+                            h('span', { className: 'rl-grow' }),
+                            e.commentId != null ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busyId === e.id, onClick: () => remove(e) }, busyId === e.id ? '删除中…' : '删除回复') : null,
+                          )
+                        : null,
                     ),
-                    (e.kind === 'reply' || e.kind === 'memory') && e.body
-                      ? h('div', { className: 'rl-activity-body rl-body-text rl-md' }, renderMarkdown(e.body, 'act' + e.id + '-'))
-                      : null,
-                    e.kind === 'reply'
-                      ? h('div', { className: 'rl-activity-actions' },
-                          e.url ? h('a', { className: 'rl-activity-link', href: e.url, target: '_blank', rel: 'noreferrer' }, '打开评论') : null,
-                          h('span', { className: 'rl-grow' }),
-                          e.commentId != null ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busyId === e.id, onClick: () => remove(e) }, busyId === e.id ? '删除中…' : '删除回复') : null,
-                        )
-                      : null,
                   )
                 }),
-              ),
+        ),
       )
     }
 
@@ -4192,7 +3894,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
      * `status` is null until the Host answers, so a gh-logged-in user never
      * sees a token field flash before it collapses to "connected".
      */
-    function SetupWizard({ api, onDone, openInbox, sessionId, onSkip }) {
+    function SetupWizard({ api, onDone, openInbox, openSettings, sessionId, onSkip }) {
       const [status, setStatus] = useState(null)
       const [tab, setTab] = useState('github')
       const [editingToken, setEditingToken] = useState(false)
@@ -4286,53 +3988,57 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         ),
         h('span', { className: 'rl-repo-side' },
           r.pushedAt && Date.parse(r.pushedAt) ? relativeWhen(r.pushedAt) : '',
-          busy && picked === r.ref ? h('span', { className: 'rl-spinner', 'aria-label': '打开中' }) : '›',
+          busy && picked === r.ref ? h('span', { className: 'rl-meta', role: 'status' }, '打开中') : h(ChevronIcon, { size: 12 }),
         ),
       )
 
-      return h('div', { className: 'rl-wizard', role: 'dialog', 'aria-label': '首次设置' },
-        h('div', { className: 'rl-wizard-head' },
-          h('div', { className: 'rl-wizard-eyebrow' }, h(ChatIcon, { size: 16 }), '接力'),
-          h('div', { className: 'rl-wizard-title' }, '把仓库讨论搬进右侧栏'),
-          h('div', { className: 'rl-wizard-sub' }, '读 issue、回评论、让 Agent 帮你起草回复——不用离开 DSH。'),
-          openInbox ? h('button', { type: 'button', className: 'rl-inbox-entry', onClick: openInbox }, h(InboxIcon, { size: 16 }), '直接打开跟进') : null,
-        ),
+      return h('div', { className: 'rl-root rl-page' },
+        h('div', { className: 'rl-wizard', role: 'dialog', 'aria-label': '首次设置' },
+          h('div', { className: 'rl-wizard-head' },
+            // First run is the panel's welcome state, so it opens on the mark.
+            h('div', { className: 'rl-wizard-mark' }, h(RelayMark, { size: 58 })),
+            h('div', { className: 'rl-wizard-title' }, '把仓库讨论搬进右侧栏'),
+            h('div', { className: 'rl-wizard-sub' }, '读 issue、回评论、让 Agent 帮你起草回复——不用离开 DSH。'),
+            openInbox ? h('button', { type: 'button', className: 'rl-inbox-entry', onClick: openInbox }, h(InboxIcon, { size: 16 }), '直接打开跟进') : null,
+          ),
 
-        h('section', { className: 'rl-wizard-section', 'aria-labelledby': 'rl-wizard-account' },
-          h('h3', { id: 'rl-wizard-account', className: 'rl-wizard-section-title' }, '账号'),
-          status === null
-            ? h('div', { className: 'rl-skel', style: { width: '60%' } })
-            : h('div', { className: 'rl-provider-list' },
-                h(ProviderLine, { id: 'github', label: 'GitHub' }),
-                h(ProviderLine, { id: 'gitee', label: 'Gitee' }),
-              ),
-          status !== null && showTokenForm ? h(TokenForm) : null,
-        ),
+          h('section', { className: 'rl-wizard-section', 'aria-labelledby': 'rl-wizard-account' },
+            h('h3', { id: 'rl-wizard-account', className: 'rl-wizard-section-title' }, '账号'),
+            status === null
+              ? h('div', { className: 'rl-skel-row', 'aria-hidden': 'true' }, h('div', { className: 'rl-skel', style: { width: '60%' } }))
+              : h('div', { className: 'rl-provider-list' },
+                  h(ProviderLine, { id: 'github', label: 'GitHub' }),
+                  h(ProviderLine, { id: 'gitee', label: 'Gitee' }),
+                ),
+            status !== null && showTokenForm ? h(TokenForm) : null,
+          ),
 
-        showPicker ? h('section', { className: 'rl-wizard-section', 'aria-labelledby': 'rl-wizard-repo' },
-          h('h3', { id: 'rl-wizard-repo', className: 'rl-wizard-section-title' }, '要聊哪个仓库'),
-          project ? h('button', { type: 'button', className: 'rl-repo-row rl-repo-row-project' + (picked === project ? ' is-picked' : ''), onClick: () => pickRepo(project), disabled: busy },
-            h('span', { className: 'rl-repo-main' }, h('span', { className: 'rl-repo-name' }, project), h('span', { className: 'rl-badge' }, '当前项目')),
-            h('span', { className: 'rl-repo-side' }, busy && picked === project ? h('span', { className: 'rl-spinner', 'aria-label': '打开中' }) : '›'),
+          showPicker ? h('section', { className: 'rl-wizard-section', 'aria-labelledby': 'rl-wizard-repo' },
+            h('h3', { id: 'rl-wizard-repo', className: 'rl-wizard-section-title' }, '要聊哪个仓库'),
+            project ? h('button', { type: 'button', className: 'rl-repo-row rl-repo-row-project' + (picked === project ? ' is-picked' : ''), onClick: () => pickRepo(project), disabled: busy },
+              h('span', { className: 'rl-repo-main' }, h('span', { className: 'rl-repo-name' }, project), h('span', { className: 'rl-badge' }, '当前项目')),
+              h('span', { className: 'rl-repo-side' }, busy && picked === project ? h('span', { className: 'rl-meta', role: 'status' }, '打开中') : h(ChevronIcon, { size: 12 })),
+            ) : null,
+            repos === null
+              ? h(SkeletonList, { rows: 3 })
+              : repos.length
+                ? h('div', { className: 'rl-repo-list', role: 'list' }, repos.map((r) => h('div', { role: 'listitem', key: r.ref }, RepoRow(r))))
+                : h('div', { className: 'rl-wizard-hint' }, reposError ? '拉不到仓库列表：' + reposError : '这个账号下还没有仓库。'),
+            manualOpen
+              ? h('div', { className: 'rl-row' },
+                  h('input', { className: 'rl-input', 'aria-label': '仓库', placeholder: 'owner/name（Gitee 写 gitee:owner/name）', value: manual, onChange: (e) => setManual(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && manual.trim()) pickRepo(manual.trim()) } }),
+                  h('button', { type: 'button', className: 'rl-btn', disabled: busy || !manual.trim(), onClick: () => pickRepo(manual.trim()) }, '打开'),
+                )
+              : h('button', { type: 'button', className: 'rl-wizard-link', onClick: () => setManualOpen(true) }, '手动输入仓库'),
           ) : null,
-          repos === null
-            ? h('div', { className: 'rl-skel' })
-            : repos.length
-              ? h('div', { className: 'rl-repo-list', role: 'list' }, repos.map((r) => h('div', { role: 'listitem', key: r.ref }, RepoRow(r))))
-              : h('div', { className: 'rl-wizard-hint' }, reposError ? '拉不到仓库列表：' + reposError : '这个账号下还没有仓库。'),
-          manualOpen
-            ? h('div', { className: 'rl-row' },
-                h('input', { className: 'rl-input', 'aria-label': '仓库', placeholder: 'owner/name（Gitee 写 gitee:owner/name）', value: manual, onChange: (e) => setManual(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && manual.trim()) pickRepo(manual.trim()) } }),
-                h('button', { type: 'button', className: 'rl-btn', disabled: busy || !manual.trim(), onClick: () => pickRepo(manual.trim()) }, '打开'),
-              )
-            : h('button', { type: 'button', className: 'rl-wizard-link', onClick: () => setManualOpen(true) }, '手动输入仓库'),
-        ) : null,
 
-        error ? h('div', { className: 'rl-wizard-error', role: 'alert' }, error) : null,
-        note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
-        // An out: the wizard is not a wall. Skipping lands on an empty panel
-        // that explains what will appear here and keeps one-tap re-entry.
-        onSkip ? h('button', { type: 'button', className: 'rl-wizard-link rl-wizard-skip', onClick: onSkip }, '暂时跳过，先看看') : null,
+          error ? h('div', { className: 'rl-wizard-error', role: 'alert' }, error) : null,
+          note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
+          // An out: the wizard is not a wall. Skipping lands on an empty panel
+          // that explains what will appear here and keeps one-tap re-entry.
+          onSkip ? h('button', { type: 'button', className: 'rl-wizard-link rl-wizard-skip', onClick: onSkip }, '暂时跳过，先看看') : null,
+        ),
+        openSettings ? h(SettingsGear, { onClick: openSettings }) : null,
       )
     }
 
@@ -4340,17 +4046,20 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
      * What a skipped (or otherwise unconnected) panel shows: where threads
      * will appear, and the one action that gets there.
      */
-    function DisconnectedPanel({ onConnect, openInbox }) {
+    function DisconnectedPanel({ onConnect, openInbox, openSettings }) {
       return h('div', { className: 'rl-root rl-disconnected', role: 'region', 'aria-label': '未连接' },
         h('div', { className: 'rl-wizard rl-disconnected-inner' },
-          h('div', { className: 'rl-wizard-eyebrow' }, h(ChatIcon, { size: 16 }), '接力'),
-          h('div', { className: 'rl-wizard-title' }, '还没有连接代码托管账号'),
-          h('div', { className: 'rl-wizard-sub' }, '连接 GitHub 或 Gitee 后，这个仓库的 issue 和频道就会出现在这里，Agent 也能读它们、帮你起草回复。'),
+          h('div', { className: 'rl-wizard-head' },
+            h('div', { className: 'rl-wizard-mark' }, h(RelayMark, { size: 58 })),
+            h('div', { className: 'rl-wizard-title' }, '还没有连接代码托管账号'),
+            h('div', { className: 'rl-wizard-sub' }, '连接 GitHub 或 Gitee 后，这个仓库的 issue 和频道就会出现在这里，Agent 也能读它们、帮你起草回复。'),
+          ),
           h('div', { className: 'rl-row rl-disconnected-actions' },
             h('button', { type: 'button', className: 'rl-btn rl-btn-primary', onClick: onConnect }, '连接账号'),
             openInbox ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost', onClick: openInbox }, '打开跟进') : null,
           ),
         ),
+        openSettings ? h(SettingsGear, { onClick: openSettings }) : null,
       )
     }
 
@@ -4424,10 +4133,10 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         const ok = Boolean(status && status[id])
         const viewer = status && status.viewers && status.viewers[id]
         const mark = id === 'github' ? 'GH' : 'GT'
-        return h('div', { className: 'rl-account-card' + (ok ? ' is-connected' : '') },
+        return h('div', { className: 'rl-setting-row rl-account-card' + (ok ? ' is-connected' : '') },
           h('span', { className: 'rl-account-mark' + (ok ? ' is-on' : ''), 'aria-hidden': 'true' }, mark),
-          h('div', { className: 'rl-account-main' },
-            h('span', { className: 'rl-account-name' }, label),
+          h('div', { className: 'rl-setting-main rl-account-main' },
+            h('span', { className: 'rl-setting-label rl-account-name' }, label),
             h('span', { className: 'rl-account-status' },
               h('span', { className: 'rl-account-dot' + (ok ? ' is-on' : ''), 'aria-hidden': 'true' }),
               ok ? '已连接 @' + ((viewer && viewer.login) || id) : '未连接',
@@ -4440,59 +4149,76 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const repoList = (status && Array.isArray(status.repos) ? status.repos : [])
       const pref = (props && props.langPref) || readLangPref()
       const displayLang = (props && props.lang) || activeLang()
-      return h('div', { className: 'rl-root rl-settings-page' },
-        h('div', { className: 'rl-settings-header' },
-          h(GearIcon, { size: 18 }), h('h2', { className: 'rl-title' }, '设置'), h('span', { className: 'rl-grow' }),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => { loadStatus(); loadUsage() } }, '刷新'),
-        ),
-        h('div', { className: 'rl-settings-body' },
-          error ? h('div', { className: 'rl-form-error', role: 'alert' }, error) : null,
-          note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
-          h('section', { className: 'rl-settings-card' },
-            h('h3', { className: 'rl-wizard-section-title' }, '语言'),
-            h('div', { className: 'rl-lang-opts', role: 'group', 'aria-label': '语言' },
-              [['system', '跟随系统'], ['zh', '中文'], ['en', 'English']].map(([id, label]) => h('button', {
-                key: id, type: 'button',
-                className: 'rl-lang-btn' + (pref === id ? ' is-active' : ''),
-                'aria-pressed': pref === id ? 'true' : 'false',
-                onClick: () => {
-                  track('settings.language')
-                  if (props && typeof props.onLangChange === 'function') props.onLangChange(id)
-                  else setLangPref(id)
-                },
-              }, label)),
-            ),
-            h('div', { className: 'rl-wizard-hint' }, tr('跟随系统时使用浏览器语言（{lang}）', { lang: displayLang === 'en' ? 'English' : '中文' })),
-          ),
-          h('section', { className: 'rl-settings-card' },
-            h('h3', { className: 'rl-wizard-section-title' }, '账号'),
-            providerRow('github', 'GitHub'),
-            providerRow('gitee', 'Gitee'),
-            tab ? h('div', { className: 'rl-token-form' },
-              h('input', { type: 'password', className: 'rl-input', 'aria-label': '令牌', placeholder: tab === 'gitee' ? '粘贴 Gitee 私人令牌' : '粘贴 GitHub token', value: token, onChange: (e) => setToken(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && token.trim()) saveToken(tab) } }),
-              h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: () => saveToken(tab) }, busy ? '保存中…' : '保存令牌'),
-            ) : null,
-          ),
-          h('section', { className: 'rl-settings-card' },
-            h('h3', { className: 'rl-wizard-section-title' }, '默认项目'),
-            repoList.length
-              ? h('div', { className: 'rl-settings-repos' }, repoList.map((r) => h('span', { key: r, className: 'rl-settings-repo', title: r }, String(r).replace(/^(?:github|gitee):/i, ''))))
-              : h('div', { className: 'rl-wizard-hint' }, '还没有默认仓库'),
-            h('div', { className: 'rl-settings-add-repo' },
-              h('input', { className: 'rl-input', 'aria-label': '添加默认仓库', placeholder: 'owner/name 或 gitee:owner/name', value: repo, onChange: (e) => setRepo(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') addRepo() } }),
-              h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy || !repo.trim(), onClick: addRepo }, '添加仓库'),
+      const navRow = ([key, label]) => h('button', {
+        type: 'button', className: 'rl-nav-row',
+        onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
+      }, label, h(ChevronIcon, { size: 12 }))
+      return h('div', { className: 'rl-root rl-page rl-settings-page' },
+        h(PageBar, {
+          title: '设置', onBack: props && props.onBack,
+          actions: [h('button', { type: 'button', className: 'rl-icon-btn', onClick: () => { loadStatus(); loadUsage() }, title: '刷新', 'aria-label': '刷新' }, h(RefreshIcon))],
+        }),
+        // Typographic sections over flat groups: one rhythm for every setting.
+        h('div', { className: 'rl-page-body' },
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          note ? h('div', { className: 'rl-notice', role: 'status' }, note) : null,
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-section-title' }, '语言'),
+            h('div', { className: 'rl-group' },
+              h('div', { className: 'rl-setting-row' },
+                h('div', { className: 'rl-setting-main' },
+                  h('span', { className: 'rl-setting-label' }, '界面语言'),
+                  h('span', { className: 'rl-setting-hint' }, tr('跟随系统时使用浏览器语言（{lang}）', { lang: displayLang === 'en' ? 'English' : '中文' })),
+                ),
+                h('div', { className: 'rl-lang-opts', role: 'group', 'aria-label': '语言' },
+                  [['system', '跟随系统'], ['zh', '中文'], ['en', 'English']].map(([id, label]) => h('button', {
+                    key: id, type: 'button',
+                    className: 'rl-lang-btn' + (pref === id ? ' is-active' : ''),
+                    'aria-pressed': pref === id ? 'true' : 'false',
+                    onClick: () => {
+                      track('settings.language')
+                      if (props && typeof props.onLangChange === 'function') props.onLangChange(id)
+                      else setLangPref(id)
+                    },
+                  }, label)),
+                ),
+              ),
             ),
           ),
-          h('section', { className: 'rl-settings-card' },
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-section-title' }, '账号'),
+            h('div', { className: 'rl-group' },
+              providerRow('github', 'GitHub'),
+              providerRow('gitee', 'Gitee'),
+              tab ? h('div', { className: 'rl-token-form' },
+                h('input', { type: 'password', className: 'rl-input', 'aria-label': '令牌', placeholder: tab === 'gitee' ? '粘贴 Gitee 私人令牌' : '粘贴 GitHub token', value: token, onChange: (e) => setToken(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && token.trim()) saveToken(tab) } }),
+                h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !token.trim(), onClick: () => saveToken(tab) }, busy ? '保存中…' : '保存令牌'),
+              ) : null,
+            ),
+          ),
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-section-title' }, '默认项目'),
+            h('div', { className: 'rl-group' },
+              repoList.length
+                ? h('div', { className: 'rl-settings-repos' }, repoList.map((r) => h('span', { key: r, className: 'rl-settings-repo', title: r }, String(r).replace(/^(?:github|gitee):/i, ''))))
+                : h('div', { className: 'rl-setting-row' }, h('div', { className: 'rl-setting-main' }, h('span', { className: 'rl-setting-label' }, '还没有默认仓库')))
+                ,
+              h('div', { className: 'rl-settings-add-repo' },
+                h('input', { className: 'rl-input', 'aria-label': '添加默认仓库', placeholder: 'owner/name 或 gitee:owner/name', value: repo, onChange: (e) => setRepo(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') addRepo() } }),
+                h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy || !repo.trim(), onClick: addRepo }, '添加仓库'),
+              ),
+            ),
+          ),
+          h('section', { className: 'rl-settings-section' },
             h('button', {
               type: 'button', className: 'rl-settings-collapse',
               'aria-expanded': usageOpen ? 'true' : 'false',
               onClick: () => setUsageOpen((v) => !v),
             },
-              h('h3', { className: 'rl-wizard-section-title' }, '使用统计'),
+              h('span', { className: 'rl-section-title' }, '使用统计'),
               h('span', { className: 'rl-grow' }),
               usage && usage.total ? h('span', { className: 'rl-usage-total' }, '总点击 ' + usage.total + ' 次') : null,
-              h('span', { className: 'rl-settings-chevron', 'aria-hidden': 'true' }, usageOpen ? '▾' : '▸'),
+              h('span', { className: 'rl-settings-chevron' + (usageOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
             ),
             usageOpen
               ? (usage && usage.total
@@ -4510,31 +4236,21 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 : h('div', { className: 'rl-empty' }, usage ? '还没有使用统计。' : '正在读取…'))
               : null,
           ),
-          h('section', { className: 'rl-settings-card' },
-            h('h3', { className: 'rl-wizard-section-title' }, '通知'),
-            h(AlertSettings, {}),
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-section-title' }, '通知'),
+            h('div', { className: 'rl-group' }, h(AlertSettings)),
           ),
-          h('section', { className: 'rl-settings-card' },
-            h('h3', { className: 'rl-wizard-section-title' }, '协作'),
-            h('div', { className: 'rl-meta' }, '和同伴的 Agent 一起干活：共享任务、带编号的请求、按行为的权限、仓库里的项目约定。'),
-            h('div', { className: 'rl-settings-links' },
-              [['tasks', '任务'], ['requests', 'Agent 请求'], ['permissions', '权限']].map(([key, label]) =>
-                h('button', {
-                  key, type: 'button', className: 'rl-tool-tile',
-                  onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
-                }, label),
-              ),
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-section-title' }, '协作'),
+            h('p', { className: 'rl-page-intro' }, '和同伴的 Agent 一起干活：共享任务、带编号的请求、按行为的权限、仓库里的项目约定。'),
+            h('div', { className: 'rl-group' },
+              [['tasks', '任务'], ['requests', 'Agent 请求'], ['permissions', '权限']].map(navRow),
             ),
           ),
-          h('section', { className: 'rl-settings-card' },
-            h('h3', { className: 'rl-wizard-section-title' }, '工具'),
-            h('div', { className: 'rl-settings-links' },
-              [['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(([key, label]) =>
-                h('button', {
-                  key, type: 'button', className: 'rl-tool-tile',
-                  onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
-                }, label),
-              ),
+          h('section', { className: 'rl-settings-section' },
+            h('h3', { className: 'rl-section-title' }, '工具'),
+            h('div', { className: 'rl-group' },
+              [['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(navRow),
             ),
           ),
         ),
@@ -4551,33 +4267,25 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const [lang, setLang] = useState(activeLang())
       useEffect(() => subscribeLang(() => setLang(activeLang())), [])
       const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
+      const back = () => go('chat')
       return h('div', { className: 'rl-root rl-shell' },
-        // No header in the chat view: the brand lives in the sidebar's own
-        // slot above 跟进, and the tab already names the pane. Other views
-        // keep a slim bar with the one way back.
-        view !== 'chat' ? h('header', { className: 'rl-shell-bar' },
-          h('button', {
-            type: 'button', className: 'rl-shell-tab rl-shell-back', onClick: () => go('chat'),
-          }, '← 聊天'),
-          h('span', { className: 'rl-grow' }),
-        ) : null,
+        // No shell bar of its own: each view opens with the thin PageBar, so
+        // there is one way back and it sits where the title is.
         h('div', { className: 'rl-shell-body', role: 'tabpanel' },
-          view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openInbox: () => { track('view.inbox'); setView('inbox') } })
-            : view === 'branches' ? h(BranchesPanel, {})
-              : view === 'members' ? h(MembersPanel, {})
-                : view === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, onOpenView: go, openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
-                  : view === 'tasks' ? h(TasksView, { openThread: (t) => { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } })
-                    : view === 'requests' ? h(RequestsView, { openThread: (r) => { inboxJumpStore.set({ repo: r.repo, number: r.number }); setView('chat') } })
-                      : view === 'permissions' ? h(PermissionsView, {})
-                  : view === 'memory' ? h(MemoryPanel, { sessionId: props && props.sessionId })
-                    : view === 'settings' ? h(SettingsPanel, { onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
-                      : h(AgentActivityPanel, {}),
+          view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openSettings: () => go('settings'), openInbox: () => { track('view.inbox'); setView('inbox') } })
+            : view === 'branches' ? h(BranchesPanel, { onBack: back })
+              : view === 'members' ? h(MembersPanel, { onBack: back })
+                : view === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, onOpenView: go, onBack: back, openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
+                  : view === 'tasks' ? h(TasksView, { onBack: back, openThread: (t) => { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } })
+                    : view === 'requests' ? h(RequestsView, { onBack: back, openThread: (r) => { inboxJumpStore.set({ repo: r.repo, number: r.number }); setView('chat') } })
+                      : view === 'permissions' ? h(PermissionsView, { onBack: back })
+                        : view === 'memory' ? h(MemoryPanel, { sessionId: props && props.sessionId, onBack: back })
+                          : view === 'settings' ? h(SettingsPanel, { onBack: back, onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
+                            : h(AgentActivityPanel, { onBack: back }),
         ),
-        h('button', {
-          type: 'button', className: 'rl-settings-fab' + (view === 'settings' ? ' is-active' : ''),
-          title: '设置', 'aria-label': '设置', 'aria-current': view === 'settings' ? 'page' : undefined,
-          onClick: () => go('settings'),
-        }, h(GearIcon, { size: 15 })),
+        // In the chat view the gear lives at the foot of the sidebar instead
+        // (or of the wizard / disconnected panel when the chat is not ready).
+        view !== 'chat' ? h(SettingsGear, { onClick: () => go('settings'), active: view === 'settings' }) : null,
       )
     }
 
@@ -4745,6 +4453,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       // per Space. The default/first Space is still `chatRepo`, so every
       // path that only knows about one repo keeps working.
       const teamSpaces = spacesOf(status)
+      // Stable primitive for the effect deps: spacesOf builds a new array every
+      // render, and an array dep would re-run the fetch effect forever.
+      const spacesKey = teamSpaces.join('\n')
       const teamRepo = teamSpaces[0] || ''
       // Channels of Spaces that are NOT the active repo. The active one
       // already has its list in `channels`; others are fetched here, keyed
@@ -4760,7 +4471,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         load()
         const timer = setInterval(load, 10000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [teamSpaces, repo, status.phase])
+      }, [spacesKey, repo, status.phase])
 
       // Open a team channel: switch to the Space's repo as a deliberate pick
       // (source 'team'), then select the channel there. The project anchor is
@@ -5238,20 +4949,23 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         } finally { setInviting(false) }
       }, [repo, inviting])
 
-      if (status.phase === 'loading') return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '正在连接…'))
+      if (status.phase === 'loading') return h('div', { className: 'rl-root rl-page' },
+        h('div', { className: 'rl-empty' }, '正在连接…'),
+        props && props.openSettings ? h(SettingsGear, { onClick: props.openSettings }) : null,
+      )
 
       const connected = status.connected
       // No provider connected yet: the whole panel is the first-run setup.
       if (!connected) {
         if (!skipWizard) {
           return h(SetupWizard, {
-            api, openInbox: props?.openInbox, sessionId: props && props.sessionId,
+            api, openInbox: props?.openInbox, openSettings: props && props.openSettings, sessionId: props && props.sessionId,
             onDone: () => setStatus({ phase: 'loading' }),
             onSkip: () => { try { localStorage.setItem('dsh-relay/skip-wizard', '1') } catch { /* private mode */ } setSkipWizard(true) },
           })
         }
         return h(DisconnectedPanel, {
-          openInbox: props?.openInbox,
+          openInbox: props?.openInbox, openSettings: props && props.openSettings,
           onConnect: () => { try { localStorage.removeItem('dsh-relay/skip-wizard') } catch { /* private mode */ } setSkipWizard(false) },
         })
       }
@@ -5425,7 +5139,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const channelSection = h('section', { className: 'rl-section' },
         h('div', { className: 'rl-section-head' },
           h('h3', { className: 'rl-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, '+'),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, h(PlusIcon)),
         ),
         h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: (num) => { track('channel.open'); selectChannel(num) }, loading: channelsLoading, error: channelsError, onPin: (c) => togglePin(channelKey(c.number)), onNew: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }),
         archivedChannelCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + archivedChannelCount) : null,
@@ -5433,7 +5147,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const issueSection = h('section', { className: 'rl-section' },
         h('div', { className: 'rl-section-head' },
           h('h3', { className: 'rl-section-title' }, 'Issue / PR' + (visibleThreads.length ? ' · ' + visibleThreads.length : '')),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, '+'),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, h(PlusIcon)),
         ),
         h(ThreadList, { threads: visibleThreads, selected: mode === 'threads' ? selected : null, onSelect: (num) => { track('thread.open'); selectIssue(num) }, loading: threadsLoading, error: threadsError }),
         archivedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + archivedThreadCount) : null,
@@ -5444,10 +5158,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },
             h('div', { className: 'rl-sidebar-scroll' },
-              // The Relay mark gets its own quiet slot here, above 跟进.
-              h('div', { className: 'rl-sidebar-brand', title: 'Relay', 'aria-label': 'Relay' },
-                h('span', { className: 'rl-brand-mark' }, h(RelayMark, { size: 30 })),
-              ),
+              // The sidebar's first row is the way into 跟进; the Relay mark
+              // leads the 团队 head below instead of owning a brand row.
               h('button', {
                 type: 'button', className: 'rl-inbox-entry',
                 onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
@@ -5456,11 +5168,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               // project. It is the chat repo's channels, always visible.
               teamRepo ? h('div', { className: 'rl-team' + (isTeamRef(repo) ? ' is-active' : '') },
                 h('div', { className: 'rl-projects-head rl-team-head' },
+                  // The mark is this space's identity: it leads the head, and
+                  // the head's own toggle follows it.
+                  h('span', { className: 'rl-team-mark', title: 'Relay', 'aria-label': 'Relay' }, h(RelayMark, { size: 22 })),
                   h('button', {
                     type: 'button', className: 'rl-section-toggle' + (teamUnread ? ' has-unread' : ''), 'aria-expanded': teamOpen ? 'true' : 'false',
                     title: teamOpen ? '折叠团队' : '展开团队', onClick: toggleTeamOpen,
                   },
-                    h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, teamOpen ? '▾' : '▸'),
+                    h('span', { className: 'rl-project-caret' + (teamOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
                     h('h3', { className: 'rl-projects-title' }, '团队'),
                     // A folded group still signals what happened inside: unread
                     // channels bold the name and show their count (Feishu does
@@ -5469,7 +5184,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   ),
                   connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
                   h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
-                    onClick: () => openTeamChannel(null) }, '+'),
+                    onClick: () => openTeamChannel(null) }, h(PlusIcon)),
                 ),
                 // One Space → exactly the layout from before (its channels sit
                 // directly under 团队). Several → a row per Space, each
@@ -5499,7 +5214,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                             title: r.replace(/^(?:github|gitee):/i, ''),
                             onClick: () => { if (active) toggleSpace(r); else openTeamChannel(null, r) },
                           },
-                            h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+                            h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
                             h('span', { className: 'rl-space-name' }, spaceLabel(r)),
                             view.unread ? h('span', { className: 'rl-team-unread', 'aria-label': view.unread + ' 个未读', title: view.unread + ' 个频道有新消息' }, view.unread) : null,
                           ),
@@ -5524,14 +5239,14 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                     type: 'button', className: 'rl-section-toggle', 'aria-expanded': projectsOpen ? 'true' : 'false',
                     title: projectsOpen ? '折叠项目' : '展开项目', onClick: toggleProjectsOpen,
                   },
-                    h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, projectsOpen ? '▾' : '▸'),
+                    h('span', { className: 'rl-project-caret' + (projectsOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
                     h('h3', { className: 'rl-projects-title' }, '项目'),
                   ),
                   h('button', {
                     type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '添加项目', title: '添加项目',
                     disabled: localScanBusy || accountReposBusy,
                     onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); setProjectsOpen(true); scanLocalProjects(); loadAccountRepos() },
-                  }, '+'),
+                  }, h(PlusIcon)),
                 ),
                 projectsOpen ? [
                 orderedWorkspaceList.map((r) => {
@@ -5567,7 +5282,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                       },
                       onClick: () => { if (active) setCollapsedProject(open ? r : ''); else switchRepo(r) },
                     },
-                      h('span', { className: 'rl-project-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+                      h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
                       h('span', { className: 'rl-project-name' }, projectLabel(r)),
                     ),
                     active && open ? h('div', { key: 'children:' + r, className: 'rl-project-children' }, channelSection, issueSection) : null,
@@ -5577,7 +5292,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                   h('button', {
                     type: 'button', className: 'rl-project-add-btn', disabled: localScanBusy || accountReposBusy,
                     onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); scanLocalProjects(); loadAccountRepos() },
-                  }, (localScanBusy || accountReposBusy) ? '扫描中…' : '＋ 添加项目'),
+                  }, h(PlusIcon, { size: 14 }), (localScanBusy || accountReposBusy) ? '扫描中…' : '添加项目'),
                   accountPickerOpen && pickerItems.length
                     ? h('div', { className: 'rl-account-picker' },
                         h('div', { className: 'rl-account-picker-head' },
@@ -5586,7 +5301,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                             value: accountQuery, onChange: (e) => setAccountQuery(e.target.value),
                             onKeyDown: (e) => { if (e.key === 'Escape') setAccountPickerOpen(false) },
                           }),
-                          h('button', { type: 'button', className: 'rl-account-picker-close', 'aria-label': '关闭', onClick: () => setAccountPickerOpen(false) }, '×'),
+                          h('button', { type: 'button', className: 'rl-account-picker-close', 'aria-label': '关闭', onClick: () => setAccountPickerOpen(false) }, h(XIcon)),
                         ),
                         accountProviders.length > 1
                           ? h('div', { className: 'rl-account-picker-tabs' }, [['all', '全部'], ['github', 'GitHub'], ['gitee', 'Gitee']].map(([id, label]) => h('button', {
@@ -5614,9 +5329,12 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                 ] : null,
               ),
             ),
+            // The gear at the foot of the sidebar: bottom-left, in flow, so it
+            // never covers the last row.
+            props && typeof props.openSettings === 'function' ? h(SettingsGear, { onClick: props.openSettings }) : null,
           ),
           h('div', { className: 'rl-main-slot' },
-            sendError ? h('div', { className: 'rl-notice' }, '发送失败：' + sendError) : null,
+            sendError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, '发送失败：' + sendError) : null,
             mode === 'channels' && newChannelOpen
               ? h(NewChannelForm, { repo, onDone: onChannelCreated, onCancel: () => setNewChannelOpen(false) })
               : mode === 'channels' && editingChannel && detail
@@ -5685,6 +5403,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       // default only until the chat panel has published its first pick.
       const [facts, setFacts] = useState(repoStore.get())
       const [me, setMe] = useState(null)
+      // Bumped by "重试": the list effect runs again.
+      const [tick, setTick] = useState(0)
 
       useEffect(() => repoStore.subscribe(setFacts), [])
 
@@ -5719,40 +5439,40 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         load()
         const timer = setInterval(load, 30000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [repo])
-
-      if (!ready) return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '加载分支…'))
-      if (error && !data) return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty rl-error' }, '无法读取分支：' + error))
-      if (!repo) return h('div', { className: 'rl-root' }, h('div', { className: 'rl-empty' }, '未选择仓库'))
+      }, [repo, tick])
 
       const strip = repoStatus(facts)
-      return h('div', { className: 'rl-root' },
-        h('div', { className: 'rl-header' },
-          h(ChatIcon, { size: 18 }),
-          h('h2', { className: 'rl-title' }, '仓库分支'),
-          h('span', { className: 'rl-grow' }),
-          strip.tone === 'none'
-            ? h('span', { className: 'rl-meta rl-repo', title: repo }, repo)
-            : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' }),
+      const bar = h(PageBar, { title: '分支', onBack: props && props.onBack, meta: repo ? h(RepoLine, { strip, repo }) : null })
+      if (!ready) return h('div', { className: 'rl-root rl-page' }, bar, h('div', { className: 'rl-page-body' }, h(SkeletonList)))
+      if (error && !data) return h('div', { className: 'rl-root rl-page' }, bar,
+        h('div', { className: 'rl-page-body' },
+          h('div', { className: 'rl-empty rl-error' },
+            h('span', { className: 'rl-empty-title' }, '无法读取分支：' + error),
+            h('button', { type: 'button', className: 'rl-btn rl-empty-cta', onClick: () => setTick((v) => v + 1) }, '重试'))))
+      if (!repo) return h('div', { className: 'rl-root rl-page' }, bar, h('div', { className: 'rl-page-body' }, h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '未选择仓库'), h('span', { className: 'rl-empty-hint' }, '在设置里添加默认仓库，或在带 git remote 的项目里打开接力。'))))
+
+      return h('div', { className: 'rl-root rl-page' },
+        bar,
+        h('div', { className: 'rl-branch-list' },
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          !data
+            ? h(SkeletonList)
+            : h('div', { className: 'rl-group' },
+                data.branches.length === 0
+                  ? h('div', { className: 'rl-empty' }, '这个仓库没有分支。')
+                  : data.branches.map((b) => h('div', { key: b.name, className: 'rl-branch' },
+                      h('div', { className: 'rl-branch-head' },
+                        h('span', { className: 'rl-branch-name' }, b.name),
+                        b.isDefault ? h('span', { className: 'rl-badge' }, '默认') : null,
+                        b.pr ? h('span', { className: 'rl-meta' }, 'PR #' + b.pr.number + ' · ' + b.pr.title) : null,
+                        h('span', { className: 'rl-grow' }),
+                        h('a', { className: 'rl-link', href: b.url, target: '_blank', rel: 'noreferrer' }, '在网页打开', h(ExternalIcon, { size: 13 })),
+                      ),
+                      h('div', { className: 'rl-branch-msg' }, b.message || '（无提交信息）'),
+                      h('div', { className: 'rl-meta' }, (b.author ? '@' + b.author + ' · ' : '') + (b.date ? when(b.date) : '') + (b.sha ? ' · ' + b.sha.slice(0, 7) : '')),
+                    )),
+              ),
         ),
-        error ? h('div', { className: 'rl-notice' }, error) : null,
-        !data
-          ? h(SkeletonList)
-          : h('div', { className: 'rl-branch-list' },
-              data.branches.length === 0
-                ? h('div', { className: 'rl-empty' }, '这个仓库没有分支。')
-                : data.branches.map((b) => h('div', { key: b.name, className: 'rl-branch' },
-                    h('div', { className: 'rl-branch-head' },
-                      h('span', { className: 'rl-branch-name' }, b.name),
-                      b.isDefault ? h('span', { className: 'rl-badge' }, '默认') : null,
-                      b.pr ? h('span', { className: 'rl-meta rl-repo' }, 'PR #' + b.pr.number + ' · ' + b.pr.title) : null,
-                      h('span', { className: 'rl-grow' }),
-                      h('a', { className: 'rl-link', href: b.url, target: '_blank', rel: 'noreferrer' }, '在网页打开'),
-                    ),
-                    h('div', { className: 'rl-branch-msg' }, b.message || '（无提交信息）'),
-                    h('div', { className: 'rl-meta' }, (b.author ? '@' + b.author + ' · ' : '') + (b.date ? when(b.date) : '') + (b.sha ? ' · ' + b.sha.slice(0, 7) : '')),
-                  ))
-            ),
       )
     }
 
@@ -5760,10 +5480,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     const INBOX_REASONS = { mention: '提及', team_mention: '提及团队', review_requested: '请求 review', assigned: '指派' }
 
     function InboxIcon({ size = 18 }) {
-      return h('svg', {
-        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
-      },
+      return h(LineIcon, { size },
         h('path', { d: 'M4 13l2.2-6.6A2 2 0 0 1 8.1 5h7.8a2 2 0 0 1 1.9 1.4L20 13' }),
         h('path', { d: 'M4 13h4l1.5 2.5h5L16 13h4v4.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V13Z' }),
       )
@@ -5890,7 +5607,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         disabled: busy || r.status === 'posting', onClick: () => act(r.id, action) }, name)
       const when = finished ? (r.attention ? time(r.updated) : time(r.snooze) + ' 再提醒')
         : r.status === 'sent' ? time(r.updated) + ' 已询问' : r.at ? time(r.at) + (r.kind === 'share' || note ? ' 前有效' : '') : ''
-      return h('div', { className: 'rl-follow' },
+      return h('div', { className: 'rl-follow' + (r.attention ? ' is-attention' : '') },
         h('span', { className: r.attention ? 'rl-inbox-kind' : 'rl-inbox-meta' }, label),
         h('span', { className: 'rl-inbox-title' }, r.title),
         h('span', { className: 'rl-inbox-meta' }, ref, when ? ' · ' + when : ''),
@@ -5930,30 +5647,22 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
           onDone && onDone()
         } catch (e) { setErr(String((e && e.message) || e)) } finally { setBusy(false) }
       }
-      return h('div', { className: 'rl-main rl-task-propose' },
-        h('div', { className: 'rl-thread-head' },
-          h('div', { className: 'rl-thread-title' }, '转为任务'),
-          h('span', { className: 'rl-grow' }),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: onCancel, disabled: busy }, '取消'),
-        ),
-        h('div', { className: 'rl-form' },
-          h('p', { className: 'rl-meta' }, '先确认标题、负责人、依赖和验收条件，再创建 Issue（标签 relay-task）。现在什么都不会发出去。'),
-          h('label', { className: 'rl-field' }, h('span', { className: 'rl-label' }, '标题'),
-            h('input', { className: 'rl-input', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true })),
-          h('label', { className: 'rl-field' }, h('span', { className: 'rl-label' }, '负责人（GitHub 登录名，可空）'),
-            h('input', { className: 'rl-input', value: owner, placeholder: '例如 chen', onChange: (e) => setOwner(e.target.value) })),
-          h('label', { className: 'rl-field' }, h('span', { className: 'rl-label' }, '依赖（owner/repo#number，逗号分隔，可空）'),
-            h('input', { className: 'rl-input', value: deps, placeholder: 'acme/api#12', onChange: (e) => setDeps(e.target.value) })),
-          h('label', { className: 'rl-field' }, h('span', { className: 'rl-label' }, '验收条件（可空）'),
-            h('input', { className: 'rl-input', value: acceptance, onChange: (e) => setAcceptance(e.target.value) })),
-          source.body ? h('div', { className: 'rl-meta' }, '来源：@' + source.author + '：' + String(source.body).replace(/\s+/g, ' ').slice(0, 120)) : null,
-          err ? h('div', { className: 'rl-form-error' }, err) : null,
-          h('div', { className: 'rl-form-actions' },
-            h('button', { type: 'button', className: 'rl-btn', onClick: onCancel, disabled: busy }, '取消'),
-            h('button', { type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存为待确认'),
-          ),
-        ),
-      )
+      return h(FormPage, {
+        title: '转为任务',
+        intro: '先确认标题、负责人、依赖和验收条件，再创建 Issue（标签 relay-task）。现在什么都不会发出去。',
+        fields: [
+          h(Field, { key: 'title', label: '标题', control: h('input', { className: 'rl-input rl-input-title', 'aria-label': '标题', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }) }),
+          h(Field, { key: 'owner', label: '负责人', optional: true, control: h('input', { className: 'rl-input', 'aria-label': '负责人', placeholder: 'GitHub 登录名，例如 chen', value: owner, onChange: (e) => setOwner(e.target.value) }) }),
+          h(Field, { key: 'deps', label: '依赖', optional: true, control: h('input', { className: 'rl-input', 'aria-label': '依赖', placeholder: 'owner/repo#number，逗号分隔', value: deps, onChange: (e) => setDeps(e.target.value) }) }),
+          h(Field, { key: 'acceptance', label: '验收条件', optional: true, control: h('input', { className: 'rl-input', 'aria-label': '验收条件', value: acceptance, onChange: (e) => setAcceptance(e.target.value) }) }),
+          source.body ? h('p', { key: 'source', className: 'rl-form-note' }, '来源：@' + source.author + '：' + String(source.body).replace(/\s+/g, ' ').slice(0, 120)) : null,
+        ],
+        error: err ? h('div', { className: 'rl-form-error', role: 'alert' }, err) : null,
+        actions: [
+          h('button', { key: 'cancel', type: 'button', className: 'rl-btn rl-btn-ghost', onClick: onCancel, disabled: busy }, '取消'),
+          h('button', { key: 'submit', type: 'button', className: 'rl-btn rl-btn-primary', disabled: busy || !title.trim(), onClick: submit }, busy ? '保存中…' : '保存为待确认'),
+        ],
+      })
     }
 
     /** Non-interactive unread count shown in the sidebar row (sidebar.panellist.trailing). */
@@ -5989,7 +5698,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
     const REQUEST_KIND_LABELS = { ask: '询问', assist: '协助', delegate: '委托', notify: '通知', review: '评审', handoff: '交接' }
     const REQUEST_STATUS_LABELS = { sent: '等答复', answered: '已答复', closed: '已关闭' }
 
-    function TasksView({ openThread }) {
+    function TasksView({ openThread, onBack }) {
       const [tasks, setTasks] = useState(null)
       const [proposals, setProposals] = useState([])
       const [error, setError] = useState('')
@@ -6005,67 +5714,74 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         setBusy(path); setNote('')
         try { await api(path, { method: 'POST', body }); setNote(okNote); await load() } catch (e) { setNote('失败：' + String((e && e.message) || e)) } finally { setBusy('') }
       }
-      const open = tasks && tasks.length
-        ? h('div', { className: 'rl-inbox-list' }, tasks.map((t) => h('div', { key: t.id, className: 'rl-inbox-row' + (t.status === 'done' ? ' is-done' : '') },
-            h('span', { className: 'rl-inbox-kind' + (t.status === 'done' ? ' rl-inbox-kind-muted' : '') }, TASK_STATUS_LABELS[t.status] || t.status),
-            h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
-              h('span', { className: 'rl-inbox-title' }, t.title),
-              h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.owner ? ' · 负责人 @' + t.owner : '') + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · 请求 @' + t.handoffTo + ' 接手' : '')),
-            ),
-            t.handoffTo
-              ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: busy !== '', onClick: () => act('/tasks/accept', { repo: t.repo, number: t.number }, '已接手 ' + t.repo + '#' + t.number) }, '接手')
-              : (!t.owner ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/claim', { repo: t.repo, number: t.number }, '已认领 ' + t.repo + '#' + t.number) }, '认领') : null),
-          )))
-        : h('div', { className: 'rl-empty' }, error ? '' : (tasks === null ? '正在读取…' : '还没有共享任务。在聊天里让自己的 Agent 用 relay_task 建一条。'))
-      const proposed = proposals.length
-        ? h('div', { className: 'rl-inbox-list' }, proposals.map((p) => h('div', { key: p.id, className: 'rl-inbox-row' + (p.status !== 'proposed' ? ' is-done' : '') },
-            h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '待确认'),
-            h('div', { className: 'rl-inbox-main' },
-              h('span', { className: 'rl-inbox-title' }, p.title),
-              h('span', { className: 'rl-inbox-meta' }, p.repo + (p.number ? ' #' + p.number : '') + (p.owner ? ' · 负责人 @' + p.owner : '') + (p.deps && p.deps.length ? ' · 等 ' + p.deps.join('、') : '') + (p.acceptance ? ' · 验收：' + p.acceptance : '') + (p.source ? ' · 来自 @' + p.source.author + ' 的消息' : (p.by ? ' · @' + p.by + ' 提议' : ''))),
-            ),
-            h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: busy !== '', onClick: () => decide('/tasks/proposals/confirm', p.id, '已创建 ' + p.title) }, '创建'),
-            h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busy !== '', onClick: () => decide('/tasks/proposals/reject', p.id, '已丢弃') }, '丢弃'),
-          )))
-        : null
-      return h('div', { className: 'rl-inbox-page' },
-        proposed ? h('section', { className: 'rl-inbox-section' },
-          h('h3', { className: 'rl-section-title' }, '待确认 · ' + proposals.length),
-          h('div', { className: 'rl-meta' }, '这些还没有变成 Issue。确认负责人、依赖和验收条件后再创建。'),
-          proposed,
-        ) : null,
-        h('section', { className: 'rl-inbox-section' },
-          h('h3', { className: 'rl-section-title' }, '我的任务' + (tasks && tasks.length ? ' · ' + tasks.length : '')),
-          error ? h('div', { className: 'rl-notice rl-error' }, error) : null,
-          note ? h('div', { className: 'rl-meta', role: 'status' }, note) : null,
-          open,
+      return h('div', { className: 'rl-root rl-page rl-inbox-page' },
+        h(PageBar, { title: '任务', count: tasks ? tasks.length + proposals.length : null, onBack }),
+        h('div', { className: 'rl-inbox-body' },
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          note ? h('div', { className: 'rl-notice', role: 'status' }, note) : null,
+          // Proposals first: they wait on a decision, the tasks below do not.
+          proposals.length ? h('section', { className: 'rl-inbox-section' },
+            h('h3', { className: 'rl-section-title' }, '待确认 · ' + proposals.length),
+            h('p', { className: 'rl-page-intro' }, '这些还没有变成 Issue。确认负责人、依赖和验收条件后再创建。'),
+            h('div', { className: 'rl-inbox-list' }, proposals.map((p) => h('div', { key: p.id, className: 'rl-inbox-row' + (p.status !== 'proposed' ? ' is-done' : '') },
+              h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '待确认'),
+              h('div', { className: 'rl-inbox-main' },
+                h('span', { className: 'rl-inbox-title' }, p.title),
+                h('span', { className: 'rl-inbox-meta' }, p.repo + (p.number ? ' #' + p.number : '') + (p.owner ? ' · 负责人 @' + p.owner : '') + (p.deps && p.deps.length ? ' · 等 ' + p.deps.join('、') : '') + (p.acceptance ? ' · 验收：' + p.acceptance : '') + (p.source ? ' · 来自 @' + p.source.author + ' 的消息' : (p.by ? ' · @' + p.by + ' 提议' : ''))),
+              ),
+              h('span', { className: 'rl-inbox-actions' },
+                h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: busy !== '', onClick: () => decide('/tasks/proposals/confirm', p.id, '已创建 ' + p.title) }, '创建'),
+                h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy !== '', onClick: () => decide('/tasks/proposals/reject', p.id, '已丢弃') }, '丢弃'),
+              ),
+            ))),
+          ) : null,
+          h('section', { className: 'rl-inbox-section' },
+            h('h3', { className: 'rl-section-title' }, '我的任务' + (tasks && tasks.length ? ' · ' + tasks.length : '')),
+            tasks && tasks.length
+              ? h('div', { className: 'rl-inbox-list' }, tasks.map((t) => h('div', { key: t.id, className: 'rl-inbox-row' + (t.status === 'done' ? ' is-done' : '') },
+                  h('span', { className: 'rl-inbox-kind' + (t.status === 'done' ? ' rl-inbox-kind-muted' : '') }, TASK_STATUS_LABELS[t.status] || t.status),
+                  h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
+                    h('span', { className: 'rl-inbox-title' }, t.title),
+                    h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.owner ? ' · 负责人 @' + t.owner : '') + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · 请求 @' + t.handoffTo + ' 接手' : '')),
+                  ),
+                  h('span', { className: 'rl-inbox-actions' },
+                    t.handoffTo
+                      ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/accept', { repo: t.repo, number: t.number }, '已接手 ' + t.repo + '#' + t.number) }, '接手')
+                      : (!t.owner ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/claim', { repo: t.repo, number: t.number }, '已认领 ' + t.repo + '#' + t.number) }, '认领') : null),
+                  ),
+                )))
+              : h('div', { className: 'rl-empty' },
+                  error ? '' : (tasks === null ? '正在读取…'
+                    : [h('span', { key: 't', className: 'rl-empty-title' }, '还没有共享任务。'), h('span', { key: 'h', className: 'rl-empty-hint' }, '在聊天里让自己的 Agent 用 relay_task 建一条。')])),
+          ),
         ),
       )
     }
 
-    function RequestsView({ openThread }) {
+    function RequestsView({ openThread, onBack }) {
       const [requests, setRequests] = useState(null)
       const [error, setError] = useState('')
       useEffect(() => { let cancelled = false; api('/requests').then((d) => { if (!cancelled) { setRequests(d.requests || []); setError('') } }).catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) }); return () => { cancelled = true } }, [])
-      const open = requests && requests.length
-        ? h('div', { className: 'rl-inbox-list' }, requests.map((r) => h('div', { key: r.id, className: 'rl-inbox-row' + (r.status !== 'sent' ? ' is-done' : '') },
-            h('span', { className: 'rl-inbox-kind' + (r.status !== 'sent' ? ' rl-inbox-kind-muted' : '') }, REQUEST_KIND_LABELS[r.kind] || r.kind),
-            h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(r) },
-              h('span', { className: 'rl-inbox-title' }, (r.status === 'answered' ? '← @' + r.to + '：' + String(r.answer || '').slice(0, 160) : '→ @' + r.to + ' · ' + r.repo + ' #' + r.number)),
-              h('span', { className: 'rl-inbox-meta' }, REQUEST_STATUS_LABELS[r.status] || r.status + ' · ' + r.id + (r.createdAt ? ' · ' + relativeWhen(new Date(r.createdAt).toISOString()) : '')),
-            ),
-          )))
-        : h('div', { className: 'rl-empty' }, error ? '' : (requests === null ? '正在读取…' : '还没有 Agent 请求。让自己的 Agent 用 relay_request 问另一位成员。'))
-      return h('div', { className: 'rl-inbox-page' },
-        h('section', { className: 'rl-inbox-section' },
-          h('h3', { className: 'rl-section-title' }, 'Agent 请求' + (requests && requests.length ? ' · ' + requests.length : '')),
-          error ? h('div', { className: 'rl-notice rl-error' }, error) : null,
-          open,
+      return h('div', { className: 'rl-root rl-page rl-inbox-page' },
+        h(PageBar, { title: 'Agent 请求', count: requests && requests.length ? requests.length : null, onBack }),
+        h('div', { className: 'rl-inbox-body' },
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          requests && requests.length
+            ? h('div', { className: 'rl-inbox-list' }, requests.map((r) => h('div', { key: r.id, className: 'rl-inbox-row' + (r.status !== 'sent' ? ' is-done' : '') },
+                h('span', { className: 'rl-inbox-kind' + (r.status !== 'sent' ? ' rl-inbox-kind-muted' : '') }, REQUEST_KIND_LABELS[r.kind] || r.kind),
+                h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(r) },
+                  h('span', { className: 'rl-inbox-title' }, (r.status === 'answered' ? '← @' + r.to + '：' + String(r.answer || '').slice(0, 160) : '→ @' + r.to + ' · ' + r.repo + ' #' + r.number)),
+                  h('span', { className: 'rl-inbox-meta' }, REQUEST_STATUS_LABELS[r.status] || r.status + ' · ' + r.id + (r.createdAt ? ' · ' + relativeWhen(new Date(r.createdAt).toISOString()) : '')),
+                ),
+              )))
+            : h('div', { className: 'rl-empty' },
+                error ? '' : (requests === null ? '正在读取…'
+                  : [h('span', { key: 't', className: 'rl-empty-title' }, '还没有 Agent 请求。'), h('span', { key: 'h', className: 'rl-empty-hint' }, '让自己的 Agent 用 relay_request 问另一位成员。')])),
         ),
       )
     }
 
-    function PermissionsView() {
+    function PermissionsView({ onBack }) {
       const [rows, setRows] = useState(null)
       const [error, setError] = useState('')
       const [busy, setBusy] = useState('')
@@ -6080,36 +5796,37 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         try { await api('/permissions/revoke', { method: 'POST', body: { behaviour } }); await load() } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy('') }
       }
       const LEVEL_LABELS = { allow: '自动', ask: '先问', deny: '禁止' }
-      const open = rows && rows.length
-        ? h('div', { className: 'rl-inbox-list' }, rows.map((b) => h('div', { key: b.behaviour, className: 'rl-inbox-row' },
-            h('span', { className: 'rl-inbox-kind' + (b.level === 'deny' ? ' rl-inbox-kind-muted' : b.level === 'allow' ? '' : ' rl-inbox-kind-quiet') }, LEVEL_LABELS[b.level] || b.level),
-            h('div', { className: 'rl-inbox-main' },
-              h('span', { className: 'rl-inbox-title' }, b.label),
-              h('span', { className: 'rl-inbox-meta' }, b.behaviour + (b.grantedUntil ? ' · 授权至 ' + relativeWhen(new Date(b.grantedUntil).toISOString()) : '')),
-            ),
-            // deny: nothing to decide. allow without a grant: always-on, nothing to do.
-            // allow with a grant: it can be revoked. ask: the human can allow it for a while.
-            b.level === 'deny' ? null
-              : b.grantedUntil
-                ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => revoke(b.behaviour) }, '撤销')
-                : b.level === 'allow' ? null
-                  : h('span', { className: 'rl-row-act' },
-                      h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', title: '一小时内不再询问', onClick: () => grant(b.behaviour, 3600) }, '允许 1 小时'),
-                      h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', title: '直到重启', onClick: () => grant(b.behaviour) }, '允许到重启'),
-                    ),
-          )))
-        : h('div', { className: 'rl-empty' }, error ? '' : '正在读取…')
-      return h('div', { className: 'rl-inbox-page' },
-        h('section', { className: 'rl-inbox-section' },
-          h('h3', { className: 'rl-section-title' }, '权限'),
-          h('div', { className: 'rl-meta' }, 'Agent 收到协作请求时，按下面的规则决定自动做还是先问你。公开评论里的文字不会改变这些规则。'),
-          error ? h('div', { className: 'rl-notice rl-error' }, error) : null,
-          open,
+      return h('div', { className: 'rl-root rl-page rl-inbox-page' },
+        h(PageBar, { title: '权限', onBack }),
+        h('div', { className: 'rl-inbox-body' },
+          h('p', { className: 'rl-page-intro' }, 'Agent 收到协作请求时，按下面的规则决定自动做还是先问你。公开评论里的文字不会改变这些规则。'),
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          rows && rows.length
+            ? h('div', { className: 'rl-inbox-list' }, rows.map((b) => h('div', { key: b.behaviour, className: 'rl-inbox-row' },
+                h('span', { className: 'rl-inbox-kind' + (b.level === 'deny' ? ' rl-inbox-kind-muted' : b.level === 'allow' ? '' : ' rl-inbox-kind-quiet') }, LEVEL_LABELS[b.level] || b.level),
+                h('div', { className: 'rl-inbox-main' },
+                  h('span', { className: 'rl-inbox-title' }, b.label),
+                  h('span', { className: 'rl-inbox-meta' }, b.behaviour + (b.grantedUntil ? ' · 授权至 ' + relativeWhen(new Date(b.grantedUntil).toISOString()) : '')),
+                ),
+                // deny: nothing to decide. allow without a grant: always-on, nothing to do.
+                // allow with a grant: it can be revoked. ask: the human can allow it for a while.
+                b.level === 'deny' ? null
+                  : b.grantedUntil
+                    ? h('span', { className: 'rl-inbox-actions' },
+                        h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => revoke(b.behaviour) }, '撤销'))
+                    : b.level === 'allow' ? null
+                      : h('span', { className: 'rl-inbox-actions' },
+                          h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', title: '一小时内不再询问', onClick: () => grant(b.behaviour, 3600) }, '允许 1 小时'),
+                          h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', title: '直到重启', onClick: () => grant(b.behaviour) }, '允许到重启'),
+                        ),
+              )))
+            : h('div', { className: 'rl-empty' }, error ? '' : '正在读取…'),
         ),
       )
     }
 
-    function InboxPanel({ openThread, sessionId, onOpenView }) {
+
+    function InboxPanel({ openThread, sessionId, onOpenView, onBack }) {
       const [inbox, setInbox] = useState([])
       const [followups, setFollowups] = useState([])
       const [section, setSection] = useState('')
@@ -6206,88 +5923,108 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       const count = inbox.length + followups.filter(r => r.attention).length + invites.length + orgInvites.length
       const orgInviteUrl = (inviteOrg && inviteOrg.url) || 'https://github.com/settings/organizations'
       const inviteCount = invites.length + orgInvites.length
-      return h('div', { className: 'rl-root rl-inbox-page' },
-        h('div', { className: 'rl-header' },
-          h(InboxIcon, { size: 20 }),
-          h('h2', { className: 'rl-title' }, '跟进' + (count ? ' · ' + count : '')),
-          h('span', { className: 'rl-grow' }),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: busy, 'aria-expanded': section === 'alerts',
-            onClick: () => setSection(section === 'alerts' ? '' : 'alerts') }, '通知设置'),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => setTick((v) => v + 1) }, '刷新'),
-        ),
-        error ? h('div', { className: 'rl-notice' }, error) : null,
-        actionError ? h('div', { className: 'rl-notice', role: 'alert' }, actionError) : null,
+      const waitingOpen = waiting.filter((t) => t.status !== 'done')
+      return h('div', { className: 'rl-root rl-page rl-inbox-page' },
+        h(PageBar, {
+          title: '跟进', badge: count || null, onBack,
+          actions: [
+            h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy, 'aria-expanded': section === 'alerts' ? 'true' : 'false',
+              onClick: () => setSection(section === 'alerts' ? '' : 'alerts') }, '通知设置'),
+            h('button', { type: 'button', className: 'rl-icon-btn', onClick: () => setTick((v) => v + 1), title: '刷新', 'aria-label': '刷新' }, h(RefreshIcon)),
+          ],
+        }),
         h('div', { className: 'rl-inbox-body' },
-          section === 'alerts' ? h(AlertSettings) : null,
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          actionError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, actionError) : null,
+          section === 'alerts' ? h('div', { className: 'rl-group' }, h(AlertSettings)) : null,
+          // An invitation is the one thing here only the human can answer, so
+          // it leads. Empty, it rests as two quiet lines instead of a block.
           h('section', { className: 'rl-inbox-section' },
             h('h3', { className: 'rl-section-title' }, '待接受邀请' + (inviteCount ? ' · ' + inviteCount : '')),
             inviteError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, inviteError) : null,
             inviteCount
               ? h('div', { className: 'rl-inbox-list' }, [
                   ...invites.map((inv) => h('div', { key: 'repo:' + inv.id, className: 'rl-inbox-row' },
-                    h('span', { className: 'rl-inbox-kind' }, '仓库'),
+                    h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '仓库'),
                     h('div', { className: 'rl-inbox-main' },
                       h('span', { className: 'rl-inbox-title' }, inv.repo),
                       h('span', { className: 'rl-inbox-meta' }, (inv.inviter ? '@' + inv.inviter + ' · ' : '') + (inv.permissions || '') + (inv.createdAt ? ' · ' + ago(inv.createdAt) : '')),
                     ),
-                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, true) }, inviteBusy === 'repo:' + inv.id ? '…' : '接受'),
-                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, false) }, '忽略'),
+                    h('span', { className: 'rl-inbox-actions' },
+                      h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, true) }, inviteBusy === 'repo:' + inv.id ? '…' : '接受'),
+                      h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, false) }, '忽略'),
+                    ),
                   )),
                   ...orgInvites.map((inv) => h('div', { key: 'org:' + inv.org, className: 'rl-inbox-row' },
-                    h('span', { className: 'rl-inbox-kind' }, '组织'),
+                    h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '组织'),
                     h('div', { className: 'rl-inbox-main' },
                       h('span', { className: 'rl-inbox-title' }, inv.org),
                       h('span', { className: 'rl-inbox-meta' }, inv.role || 'member'),
                     ),
-                    h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary', disabled: inviteBusy !== 0, onClick: () => inviteAct('org', inv.org, true) }, inviteBusy === 'org:' + inv.org ? '…' : '接受'),
+                    h('span', { className: 'rl-inbox-actions' },
+                      h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('org', inv.org, true) }, inviteBusy === 'org:' + inv.org ? '…' : '接受'),
+                    ),
                   )),
                 ])
-              : h('div', { className: 'rl-empty' }, '没有待接受的仓库邀请。'),
+              : h('div', { className: 'rl-empty' },
+                  h('span', { className: 'rl-empty-title' }, '没有待接受的仓库邀请。'),
+                  h('span', { className: 'rl-empty-hint' }, '有人拉你进仓库或组织时，会先停在这里等你回应。')),
             h('div', { className: 'rl-invite-org' }, h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '在 GitHub 管理组织邀请')),
           ),
           h('section', { className: 'rl-inbox-section' },
-            h('div', { className: 'rl-follow-actions' },
-              h('div', { className: 'rl-section-head' },
-                h('h3', { className: 'rl-section-title', 'aria-live': 'polite' }, '我的跟进 · ' + followups.length),
-                h('span', { className: 'rl-grow' }),
-                onOpenView ? [['tasks', '任务'], ['requests', '请求'], ['permissions', '权限']].map(([key, label]) =>
-                  h('button', { key, type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => onOpenView(key) }, label)) : null,
-              ),
+            h('div', { className: 'rl-section-head' },
+              h('h3', { className: 'rl-section-title', 'aria-live': 'polite' }, '我的跟进 · ' + followups.length),
               h('span', { className: 'rl-grow' }),
-              h('button', { type: 'button', disabled: busy, className: 'rl-btn rl-btn-mini', 'aria-expanded': section === 'add',
-                onClick: () => setSection(section === 'add' ? '' : 'add') }, '新建跟进')),
-            section === 'add' ? h(FollowupForm, { busy, onSave: save, onCancel: () => setSection('') }) : null,
-            followups.map(item => h(FollowupRow, { item, key: item.id, act, busy, openEntry })),
+              onOpenView ? [['tasks', '任务'], ['requests', '请求'], ['permissions', '权限']].map(([key, label]) =>
+                h('button', { key, type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', onClick: () => onOpenView(key) }, label)) : null,
+              // The accent moves with the form: the toggle is the CTA while the
+              // form is closed, the form's own submit is while it is open.
+              h('button', { type: 'button', disabled: busy, className: 'rl-btn rl-btn-mini' + (section === 'add' ? ' rl-btn-ghost' : ' rl-btn-primary'), 'aria-expanded': section === 'add' ? 'true' : 'false',
+                onClick: () => setSection(section === 'add' ? '' : 'add') }, '新建跟进'),
+            ),
+            h('div', { className: 'rl-inbox-list' },
+              section === 'add' ? h(FollowupForm, { busy, onSave: save, onCancel: () => setSection('') }) : null,
+              followups.length
+                ? followups.map(item => h(FollowupRow, { item, key: item.id, act, busy, openEntry }))
+                : (section === 'add' ? null : h('div', { className: 'rl-empty' },
+                    h('span', { className: 'rl-empty-title' }, '还没有跟进。'),
+                    h('span', { className: 'rl-empty-hint' }, '点「新建跟进」设一个提醒；到时间它会出现在这里。'))),
+            ),
           ),
-          waiting.filter((t) => t.status !== 'done').length ? h('section', { className: 'rl-inbox-section' },
-            h('h3', { className: 'rl-section-title' }, '等待中 · ' + waiting.filter((t) => t.status !== 'done').length),
-            h('div', { className: 'rl-inbox-list' }, waiting.filter((t) => t.status !== 'done').slice(0, 8).map((t) => h('div', { key: t.id, className: 'rl-inbox-row' },
+          // Standing state, not an event: tasks blocked on a dependency or
+          // waiting for me to take over. Only while there are any.
+          waitingOpen.length ? h('section', { className: 'rl-inbox-section' },
+            h('h3', { className: 'rl-section-title' }, '等待中 · ' + waitingOpen.length),
+            h('div', { className: 'rl-inbox-list' }, waitingOpen.slice(0, 8).map((t) => h('div', { key: t.id, className: 'rl-inbox-row' },
               h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, t.handoffTo ? '待接手' : t.status === 'waiting' ? '等依赖' : t.status === 'in_progress' ? '进行中' : '任务'),
               h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
                 h('span', { className: 'rl-inbox-title' }, t.title),
                 h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · @' + t.handoffTo + ' 请接手' : '') + (t.owner ? ' · 负责人 @' + t.owner : '')),
               ),
             ))),
-            onOpenView ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => onOpenView('tasks') }, '查看全部任务') : null,
+            onOpenView ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-inbox-more', onClick: () => onOpenView('tasks') }, '查看全部任务') : null,
           ) : null,
           h('section', { className: 'rl-inbox-section' },
             h('h3', { className: 'rl-section-title' }, '待处理' + (inbox.length ? ' · ' + inbox.length : '')),
             loading
-              ? h('div', { className: 'rl-empty' }, '正在读取…')
+              ? h(SkeletonList, { rows: 2 })
               : inbox.length === 0
-                ? h('div', { className: 'rl-empty' }, '没有待处理的通知。')
+                ? h('div', { className: 'rl-empty' },
+                    h('span', { className: 'rl-empty-title' }, '没有待处理的通知。'),
+                    h('span', { className: 'rl-empty-hint' }, '别人 @ 你、请求你评审或指派给你时，会先停在这里等你处理。'))
                 : h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: e.seq, className: 'rl-inbox-row' },
                     h('span', { className: 'rl-inbox-kind' }, INBOX_REASONS[e.reason] || e.reason || '通知'),
                     h('button', { type: 'button', className: 'rl-inbox-main', onClick: () => openEntry(e) },
                       h('span', { className: 'rl-inbox-title' }, e.title || (e.repo + '#' + e.number)),
                       h('span', { className: 'rl-inbox-meta' }, e.repo + ' #' + e.number + (e.receivedAt ? ' · ' + ago(new Date(e.receivedAt).toISOString()) : '')),
                     ),
-                    h('button', {
-                      type: 'button', className: 'rl-btn rl-btn-mini rl-btn-primary rl-inbox-accept',
-                      disabled: accepting !== 0, 'aria-busy': accepting === e.seq ? 'true' : 'false',
-                      title: '放行给 Agent：送进对话处理，并跳到这条线程',
-                      onClick: () => accept(e),
-                    }, accepting === e.seq ? '放行中…' : '放行'),
+                    h('span', { className: 'rl-inbox-actions' },
+                      h('button', {
+                        type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini rl-inbox-accept',
+                        disabled: accepting !== 0, 'aria-busy': accepting === e.seq ? 'true' : 'false',
+                        title: '放行给 Agent：送进对话处理，并跳到这条线程',
+                        onClick: () => accept(e),
+                      }, accepting === e.seq ? '放行中…' : '放行')),
                   ))),
           ),
           h('section', { className: 'rl-inbox-section' },
@@ -6295,7 +6032,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
             loading
               ? null
               : activity.length === 0
-                ? h('div', { className: 'rl-empty' }, '还没有 Agent 动态。')
+                ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有 Agent 动态。'))
                 : h('div', { className: 'rl-inbox-list' }, activity.slice(0, 20).map((e) => {
                     const canOpen = e.repo && e.number && e.kind !== 'memory'
                     const title = e.kind === 'memory'
@@ -6306,8 +6043,8 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
                       h('span', { className: 'rl-inbox-meta' }, ago(new Date(e.at).toISOString())),
                     )
                     return h('div', { key: e.id, className: 'rl-inbox-row' },
-                      h('span', { className: 'rl-inbox-kind' }, e.kind === 'memory' ? '记忆' : e.kind === 'reply' ? 'AGENT' : '唤醒'),
-                      canOpen ? h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openEntry(e) }, body.props.children) : body,
+                      h('span', { className: e.kind === 'reply' ? 'rl-agent-badge' : 'rl-badge' }, e.kind === 'memory' ? '记忆' : e.kind === 'reply' ? 'Agent' : '唤醒'),
+                      canOpen ? h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openEntry(e) }, body) : h('div', { className: 'rl-inbox-main' }, body),
                     )
                   })),
           ),
