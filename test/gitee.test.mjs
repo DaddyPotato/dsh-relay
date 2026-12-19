@@ -103,7 +103,11 @@ await t('get/listComments/postComment/createIssue/updateIssue use the issue key 
 
 await t('collaborators / search / branches map to the shared shapes', async () => {
   const { client, calls } = makeGitee((u) => {
-    if (u.pathname.endsWith('/collaborators')) return json([{ ...user, permission: 'admin' }])
+    if (u.pathname.endsWith('/collaborators')) return json([
+      { ...user, permissions: { pull: true, push: true, admin: true } },
+      { ...user, login: 'writer', name: 'Writer', permissions: { pull: true, push: true, admin: false } },
+      { ...user, login: 'reader', name: 'Reader', permissions: { pull: true, push: false, admin: false } },
+    ])
     if (u.pathname.endsWith('/repos/o/r/issues')) return json([issue])
     if (u.pathname.endsWith('/branches')) return json([{ name: 'master', commit: { sha: 'aaa' } }])
     return json(issue)
@@ -111,6 +115,9 @@ await t('collaborators / search / branches map to the shared shapes', async () =
   const ms = await client.listCollaborators('o/r')
   assert.equal(ms[0].login, 'giteeuser')
   assert.equal(ms[0].role, 'admin')
+  assert.equal(ms[1].role, 'write')
+  assert.equal(ms[2].role, 'read')
+  assert.equal(ms[0].name, 'G')
   assert.equal(calls[0].query.get('per_page'), '100')
 
   const sr = await client.searchIssues('o/r', '部署')
