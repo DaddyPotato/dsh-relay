@@ -105,8 +105,28 @@ const tree2 = mod.ThreadView({
 const flat2 = collect(tree2)
 assert.deepEqual(flat2.map((m) => m.body), ['root', 'followup'], 'reply is nested under its root, not a root row')
 assert.equal(flat2[1].cls, 'ghc-msg is-grouped', 'interleaved reply does not break grouping against the previous root')
+
+// ---- the four Slack-borrowed additions --------------------------------------
+// Day pills: one before the first root of each calendar day (all-today → one).
+assert.equal((json.match(/className":"ghc-day"/g) || []).length, 1, 'one day pill for a same-day fixture')
+assert.ok(json.includes('"role":"separator"') && json.includes('ghc-day-pill'), 'day pill is a labelled separator')
+// Thread link: svg icon, count label, last replier's avatar + relative time, caret.
+assert.ok(json.includes('ghc-thread-icon') && json.includes('ghc-thread-label') && json.includes('ghc-thread-avatar') && json.includes('ghc-thread-when'), 'thread link carries icon, label, last-replier avatar and time')
+assert.ok(!/[▸▾] "\s*,\s*"children"\s*:\s*"\d+ 条回复/.test(json), 'reply count is no longer a text-arrow string')
+// Standing "＋" reaction entry is present even when a message has no reactions yet.
+const adds = (json.match(/ghc-reaction-add"/g) || []).length
+assert.ok(adds >= 3, `every root message shows the standing add-reaction pill (got ${adds})`)
+assert.ok(json.includes('"aria-expanded":false') || json.includes('"aria-expanded":"false"'), 'add pill reports its collapsed state')
+assert.ok(!json.includes('ghc-reaction-picker'), 'picker stays closed until the pill is clicked')
+// Composer tools are icons from the one linear set, not letters.
+assert.ok(json.includes('ghc-composer-tools'), 'composer toolbar is rendered')
+assert.ok(!/className":"ghc-tool-b"|className":"ghc-tool-i"|className":"ghc-tool-code"/.test(json), 'no letter-as-icon tool classes remain')
+const toolSvgs = (json.match(/ghc-composer-tools"[\s\S]*?ghc-composer-actions"/) || [''])[0]
+assert.equal((toolSvgs.match(/"type":"svg"/g) || []).length, 4, 'four composer tools, each an svg')
 // Count may be a bare number in the tree, so capture any primitive.
 const texts = (re) => [...json.matchAll(re)].map((m) => String(m[1]))
 console.log('runtime mount: ok')
 console.log('  time examples:', texts(/ghc-msg-time"[^}]*\},"children":\[*"?([^"\],]+)/g).join(' | '))
 console.log('  reactions   :', texts(/ghc-reaction-emoji"[^}]*\},"children":\[*"?([^"\],]+)/g).join(' '), '/', texts(/ghc-reaction-count"\},"children":\[*"?([^"\],]+)/g).join(' '))
+console.log('  day pills   :', texts(/ghc-day-pill"\},"children":\[*"?([^"\],]+)/g).join(' | '))
+console.log('  thread link :', texts(/ghc-thread-when"\},"children":\[*"?([^"\],]+)/g).join(' | '))
