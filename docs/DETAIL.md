@@ -279,3 +279,9 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 - 通知去重只在内存里（按 notification id + updated_at）；重启后可能重复
   收到最近的未读通知。收件箱上限 50 条，旧的先掉。
 - 只监听当前 gh 账号能看到的通知；切换账号需要重新登录 gh。
+
+## 配套原生能力（随 github-chat 一起安装）
+
+- **Search / read earlier sessions**：github-chat 的 bundle patch 已并入官方 `@deepseek-ai/dsh-experimental-session-search` 的插件行（`optional-session-search` 组：隔离的 sessionQuery + `@deepseek-ai/dsh-tool-session-query`）。这些模块随 DSH 安装提供，安装 github-chat 后即可使用；**不要再单独安装/启用 `@deepseek-ai/dsh-experimental-session-search`**，否则会重复注册工具。
+- **AGENTS.md / CLAUDE.md**：由 DSH 标准 agent preset 内置的 `@deepseek-ai/dsh-agent-instructions` 加载（不需要额外安装；profile 层的 `include:agent-instructions` 行被 preset 覆盖是正常的）。
+- **Gitee 支持**：已内置在本插件的 `lib/gitee.js` / ProviderRouter 中，通过配置 `giteeToken`（或 `GITEE_TOKEN`）和 `gitee:owner/repo` 使用，没有单独的 Gitee 插件。

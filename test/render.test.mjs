@@ -123,6 +123,10 @@ assert(!/正在连接/.test(flat), 'panel left the loading state')
   assert(/ghc-workspace"/.test(flat) && !/ghc-workspace-note/.test(flat), 'picker has no extra status note (removed by request)')
   const header = flat.slice(0, flat.indexOf('ghc-body'))
   assert(!/aria-label":"工作区"/.test(header), 'the header no longer carries a switcher') }
-{ const m = flat.match(/ghc-workspace[^"]*"/g) || []; console.log('DEBUG workspace classes:', m.slice(0,6)); const n = flat.match(/ghc-workspace-note[^}]*}/g); console.log('DEBUG note:', n && n[0]) }
+// Navigation belongs to the host tab strip: the chat header has no overflow
+// menu, and the signed-in identity is shown as quiet status.
+assert(!/aria-haspopup":"menu"/.test(flat.slice(0, flat.indexOf('ghc-body'))), 'chat header has no ⋯ overflow menu')
+assert(!/ghc-menu-note/.test(flat), 'no menu note (identity moved into the header)')
+assert(/ghc-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in identity as quiet status')
 console.log(`client render: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
 process.exit(process.exitCode ?? 0)
