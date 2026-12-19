@@ -269,7 +269,7 @@ window.__ModuleLoader__.load({
           }
         }
         load(true)
-        const timer = setInterval(() => { load(false) }, 15000)
+        const timer = setInterval(() => { load(false) }, 5000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo])
 
@@ -357,11 +357,19 @@ window.__ModuleLoader__.load({
       const onIssueCreated = useCallback((issue) => {
         setNewOpen(false)
         if (!issue) return
+        // Show the created issue immediately — do not wait for the list
+        // endpoint to reflect it (GitHub list responses can lag a second or
+        // two, and a missed first refetch used to mean waiting up to 15s).
+        setThreads((prev) => [issue, ...prev.filter((t) => t.number !== issue.number)])
         setSelected(issue.number)
         setDraft(''); setSendError(''); setWakeNote(''); setDetail(null)
-        api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
+        const refresh = () => api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
           .then((d) => setThreads(d.threads || []))
           .catch(() => {})
+        // Reconcile once with the server list (and again shortly after, in
+        // case GitHub's list endpoint briefly omits the brand-new issue).
+        refresh()
+        setTimeout(refresh, 1200)
       }, [repo])
 
       if (status.phase === 'loading') return h('div', { style: S.root }, h('div', { style: S.empty }, '正在连接 GitHub…'))
