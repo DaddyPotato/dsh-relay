@@ -50,6 +50,23 @@ async function startMockGitHub() {
     if (req.method === 'GET' && p === '/user') return send(200, { login: 'tester', name: 'Tester', avatar_url: 'http://avatar' })
     if (req.method === 'GET' && p === '/notifications') return send(200, state.notifications)
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues') return send(200, [threadIssue, prIssue])
+    if (req.method === 'GET' && p === '/repos/acme/pair-mesh/pulls') return send(200, [
+      { number: 5, title: 'feature PR', html_url: 'https://github.com/acme/pair-mesh/pull/5', head: { ref: 'feature/x' } },
+    ])
+    if (req.method === 'POST' && p === '/graphql') {
+      let raw = ''
+      req.on('data', (c) => { raw += c })
+      req.on('end', () => {
+        send(200, { data: { repository: {
+          defaultBranchRef: { name: 'main' },
+          refs: { nodes: [
+            { name: 'main', target: { oid: 'aaa1111', messageHeadline: 'init commit', committedDate: '2026-12-18T00:00:00Z', author: { name: 'xiaoli', user: { login: 'xiaoli' } } } },
+            { name: 'feature/x', target: { oid: 'bbb2222', messageHeadline: 'feature work', committedDate: '2026-12-19T00:00:00Z', author: { name: 'tester', user: { login: 'tester' } } } },
+          ] },
+        } } })
+      })
+      return
+    }
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12') return send(200, threadIssue)
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/12/comments') return send(200, state.comments)
     if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues') {
@@ -261,6 +278,21 @@ await t('GET /project resolves the active Session cwd git remote to a GitHub rep
 
   fs.rmSync(dir, { recursive: true, force: true })
   fs.rmSync(plain, { recursive: true, force: true })
+})
+
+await t('GET /branches lists branches with last commit and the matching open PR', async () => {
+  const r = await getJson('/branches?repo=acme%2Fpair-mesh')
+  assert.equal(r.status, 200)
+  assert.equal(r.body.repo, 'acme/pair-mesh')
+  assert.equal(r.body.defaultBranch, 'main')
+  assert.equal(r.body.branches.length, 2)
+  const feat = r.body.branches.find((b) => b.name === 'feature/x')
+  assert.equal(feat.message, 'feature work')
+  assert.equal(feat.author, 'tester')
+  assert.equal(feat.pr.number, 5)
+  const main = r.body.branches.find((b) => b.name === 'main')
+  assert.equal(main.isDefault, true)
+  assert.equal(main.pr, null)
 })
 
 await t('POST /comment publishes through the same ChatService as the tool', async () => {

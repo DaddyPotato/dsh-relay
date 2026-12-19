@@ -29,6 +29,17 @@
 
    把 `inbound` 设为 `steer` 可跳过收件箱直接投递——只建议在完全信任的环境用。
 
+## 分支视图（只读）
+
+在 GitHub 聊天面板标题栏点「分支」，或从右侧栏引导页选「GitHub 分支」：
+
+- 列出仓库的分支（按最近提交时间新→旧），显示默认分支标记、最近提交标题、
+  作者、时间、短 SHA、对应的 open PR（若有），点击「在 GitHub 打开」。
+- **只读**：不会 checkout / 切分支 / 改任何东西。
+- 数据一次 GraphQL 取最多 100 个分支头，再在本地按提交时间排序截取（默认 30）；
+  仓库超过 100 个分支时更早的分支可能不出现。没有计算相对 main 的领先/落后。
+- 30 秒刷新一次。
+
 ## 与项目关联
 
 打开某个会话的「GitHub 聊天」标签页时，面板会带着当前 Session 的 id 问 Host：
@@ -73,6 +84,7 @@
 - `GET /api/github-chat/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库
 - `GET /api/github-chat/threads?repo=owner/name&state=all`
 - `GET /api/github-chat/thread?repo=…&number=12`
+- `GET /api/github-chat/branches?repo=…` → `{repo, defaultBranch, branches:[{name, sha, message, author, date, url, isDefault, pr}]}`
 - `POST /api/github-chat/comment` `{repo, number, body}`
 - `POST /api/github-chat/issue` `{repo, title, body}` → 新建 issue，返回 `{repo, issue}`
 - `GET /api/github-chat/inbox`
