@@ -285,6 +285,24 @@ await t('relativeWhen: empty and garbage input render as empty, never "Invalid D
 
 // ---- day dividers (pure) ---------------------------------------------------
 
+// ---- user card placement (pure) -------------------------------------------------
+
+await t('userCardAnchor: opens below the name when there is room', () => {
+  const a = mod.userCardAnchor({ top: 100, bottom: 118, left: 40 }, 1000, 800)
+  assert.equal(a.flip, false)
+  assert.equal(a.top, 124)
+  assert.equal(a.left, 40)
+})
+await t('userCardAnchor: flips above when the card would run off the bottom', () => {
+  const a = mod.userCardAnchor({ top: 700, bottom: 718, left: 40 }, 1000, 760)
+  assert.equal(a.flip, true)
+  assert.equal(a.top, 700 - 6 - mod.USER_CARD_H)
+})
+await t('userCardAnchor: is nudged left so it never leaves the viewport, and never goes negative', () => {
+  assert.equal(mod.userCardAnchor({ top: 10, bottom: 28, left: 950 }, 1000, 800).left, 1000 - 288 - 8)
+  assert.equal(mod.userCardAnchor({ top: 10, bottom: 28, left: -50 }, 1000, 800).left, 8)
+})
+
 // ---- repo web URL (pure) -------------------------------------------------------
 
 await t('repoWebUrl: bare owner/name goes to github.com', () => {

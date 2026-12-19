@@ -10,26 +10,33 @@ globalThis.document = { createElement: () => ({ setAttribute() {}, remove() {}, 
 new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))()
 
 function makeReact() {
-  const slots = []
-  let cursor = 0
+  const root = { slots: [], cursor: 0 }
+  const frames = [root]
   let effects = []
+  const cur = () => frames[frames.length - 1]
   return {
-    reset() { slots.length = 0; cursor = 0; effects = [] },
+    reset() { root.slots.length = 0; root.cursor = 0; effects = []; frames.length = 1 },
     React: {
-      createElement: (type, p, ...children) => (typeof type === 'function' ? type({ ...(p || {}), children }) : { type, props: p || {}, children }),
+      createElement: (type, p, ...children) => {
+        if (typeof type !== 'function') return { type, props: p || {}, children }
+        // A child component's hooks live in their own frame so they never
+        // shift the parent's slot order (AuthorButton inside ThreadView).
+        frames.push({ slots: [], cursor: 0 })
+        try { return type({ ...(p || {}), children }) } finally { frames.pop() }
+      },
       useState(init) {
         const v = typeof init === 'function' ? init() : init
-        const i = cursor++
-        if (!(i in slots)) slots[i] = v
-        // Capture the index in the closure: setters fire from microtasks
-        // after render, when `cursor` has moved on.
-        return [slots[i], (n) => { slots[i] = typeof n === 'function' ? n(slots[i]) : n }]
+        const f = cur(); const i = f.cursor++
+        if (!(i in f.slots)) f.slots[i] = v
+        // Capture the frame: setters fire from microtasks after render,
+        // and must keep writing to the frame they were created in.
+        return [f.slots[i], (n) => { f.slots[i] = typeof n === 'function' ? n(f.slots[i]) : n }]
       },
-      useRef: (v) => { const i = cursor++; if (!(i in slots)) slots[i] = { current: v }; return slots[i] },
-      useEffect: (fn, deps) => { const i = cursor++; const prev = slots[i]; if (!prev || !deps || deps.some((d, k) => d !== prev.deps[k])) { slots[i] = { deps }; effects.push(fn) } },
+      useRef: (v) => { const f = cur(); const i = f.cursor++; if (!(i in f.slots)) f.slots[i] = { current: v }; return f.slots[i] },
+      useEffect: (fn, deps) => { const f = cur(); const i = f.cursor++; const prev = f.slots[i]; if (!prev || !deps || deps.some((d, k) => d !== prev.deps[k])) { f.slots[i] = { deps }; effects.push(fn) } },
       useCallback: (fn) => fn,
     },
-    render(Component, props) { cursor = 0; effects = []; const tree = Component(props); const run = effects; effects = []; run.forEach((f) => f()); return tree },
+    render(Component, props) { root.cursor = 0; effects = []; frames.length = 1; const tree = Component(props); const run = effects; effects = []; run.forEach((f) => f()); return tree },
   }
 }
 

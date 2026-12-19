@@ -819,6 +819,10 @@ a.ghc-repo-name:focus-visible { outline: 2px solid var(--ghc-accent); outline-of
 .ghc-sub.is-on { color: var(--ghc-accent); }
 /* Channels the viewer has not subscribed to stay visible but recede. */
 .ghc-item.is-unsubscribed .ghc-item-title { color: var(--ghc-muted); }
+/* Archived rows (shown only under "已归档 · N") read one step quieter than
+   unsubscribed: muted title at reduced weight, faded kicker. */
+.ghc-item.is-archived .ghc-item-title { color: var(--ghc-muted); font-weight: 500; }
+.ghc-item.is-archived .ghc-item-kicker { opacity: 0.6; }
 
 /* ---- workspace header ---- */
 .ghc-header .ghc-title { flex: 0 0 auto; }
@@ -943,8 +947,7 @@ button.ghc-author { appearance: none; border: 0; background: transparent; paddin
 button.ghc-author:hover { color: var(--ghc-accent); }
 button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-offset: 2px; border-radius: 3px; }
 /* Hover card */
-.ghc-usercard { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 220px; max-width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--ghc-bg); border: 1px solid var(--ghc-rule-strong); border-radius: 14px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14); }
-.ghc-msg.is-near-bottom .ghc-usercard { top: auto; bottom: calc(100% + 6px); }
+.ghc-usercard { position: fixed; z-index: 1000; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--ghc-bg); border: 1px solid var(--ghc-rule-strong); border-radius: 14px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14); }
 .ghc-usercard-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ghc-usercard-avatar { width: 40px; height: 40px; border-radius: 999px; flex: 0 0 40px; object-fit: cover; }
 .ghc-usercard-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; }
@@ -1290,13 +1293,13 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
      * two actions — mention them here, or open their profile on the provider.
      * No bio, no follow: that is the provider's job, not a chat panel's.
      */
-    function UserCard({ facts, onMention }) {
+    function UserCard({ facts, onMention, anchor }) {
       const [imgFailed, setImgFailed] = useState(false)
       const tone = avatarTone(facts.login)
       const avatar = facts.avatarUrl && !imgFailed
         ? h('img', { className: 'ghc-usercard-avatar', src: facts.avatarUrl, alt: '', onError: () => setImgFailed(true) })
         : h('span', { className: 'ghc-usercard-avatar ghc-usercard-avatar-fallback', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, facts.login.slice(0, 1).toUpperCase())
-      return h('div', { className: 'ghc-usercard', role: 'dialog', 'aria-label': '@' + facts.login },
+      return h('div', { className: 'ghc-usercard', role: 'dialog', 'aria-label': '@' + facts.login, style: { top: anchor.top + 'px', left: anchor.left + 'px' } },
         h('div', { className: 'ghc-usercard-head' },
           avatar,
           h('div', { className: 'ghc-usercard-id', minWidth: 0 },
@@ -1316,27 +1319,52 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
      * An author name that reveals its UserCard on hover (300 ms in, 200 ms
      * out) and on keyboard focus. Escape or an outside press closes it.
      */
+    /**
+     * Place the card in viewport coordinates from the button's rect: below it
+     * by default, above when fewer than CARD_H px remain underneath, and
+     * nudged left so it never runs off the right edge. Pure.
+     */
+    const USER_CARD_H = 150
+    function userCardAnchor(rect, vw, vh) {
+      const below = rect.bottom + 6
+      const flip = below + USER_CARD_H > vh && rect.top - 6 - USER_CARD_H > 0
+      const left = Math.max(8, Math.min(rect.left, vw - 288 - 8))
+      return { top: flip ? rect.top - 6 - USER_CARD_H : below, left, flip }
+    }
+
     function AuthorButton({ id, login, facts, onMention, cardId, setCardId }) {
       // Each button owns its card slot. Two buttons for the same person (the
       // message head and an @mention in the body, or two grouped messages)
       // must not share one open state, or every card pops at once.
       const key = id || 'a:' + login
       const open = cardId === key
+      const btnRef = useRef(null)
+      const [anchor, setAnchor] = useState(null)
       const enterTimer = useRef(null)
       const leaveTimer = useRef(null)
-      const show = () => { clearTimeout(leaveTimer.current); clearTimeout(enterTimer.current); enterTimer.current = setTimeout(() => setCardId(key), 300) }
+      const place = () => setAnchor(userCardAnchor(btnRef.current.getBoundingClientRect(), window.innerWidth, window.innerHeight))
+      const show = () => { clearTimeout(leaveTimer.current); clearTimeout(enterTimer.current); enterTimer.current = setTimeout(() => { place(); setCardId(key) }, 300) }
       const hide = () => { clearTimeout(enterTimer.current); leaveTimer.current = setTimeout(() => setCardId(null), 200) }
       useEffect(() => () => { clearTimeout(enterTimer.current); clearTimeout(leaveTimer.current) }, [])
+      // While open, follow the button as the list scrolls or the panel resizes.
+      useEffect(() => {
+        if (!open) return undefined
+        const follow = () => place()
+        window.addEventListener('scroll', follow, true)
+        window.addEventListener('resize', follow)
+        return () => { window.removeEventListener('scroll', follow, true); window.removeEventListener('resize', follow) }
+      }, [open])
       return h('span', { className: 'ghc-author-wrap', onMouseEnter: show, onMouseLeave: hide },
         h('button', {
+          ref: btnRef,
           type: 'button', className: 'ghc-author', 'aria-expanded': open ? 'true' : 'false',
           'data-ghc-popover-toggle': '',
           // Keyboard focus opens the card; a mouse click also focuses, and
           // must not re-open what the click just toggled.
           onFocus: (e) => { try { if (e.target.matches(':focus-visible')) show() } catch { show() } },
-          onClick: () => setCardId(open ? null : key),
+          onClick: () => { if (open) setCardId(null); else { place(); setCardId(key) } },
         }, '@' + login),
-        open && facts ? h(UserCard, { facts, onMention }) : null,
+        open && facts && anchor ? h(UserCard, { facts, onMention, anchor }) : null,
       )
     }
 
@@ -1555,8 +1583,7 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
         const isMine = Boolean(viewerLogin && c.author === viewerLogin)
         const editing = editingId === c.id
         const items = reactions[c.id] || []
-        const nearBottom = idx >= roots.length - 2
-        return h('div', { key: c.id, className: 'ghc-msg' + (grouped ? ' is-grouped' : '') + (nearBottom ? ' is-near-bottom' : '') },
+        return h('div', { key: c.id, className: 'ghc-msg' + (grouped ? ' is-grouped' : '') },
           grouped
             ? h('span', { className: 'ghc-msg-avatar ghc-msg-avatar-empty', 'aria-hidden': 'true' })
             : h('span', { className: 'ghc-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(c.author || '?').slice(0, 1).toUpperCase()),
@@ -1862,7 +1889,9 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
             h('span', { className: 'ghc-grow' },
               c.pinned ? h('span', { className: 'ghc-badge', style: { marginRight: 6 } }, '置顶') : null,
               c.title,
-              c.state && c.state !== 'open' ? h('span', { className: 'ghc-badge', style: { marginLeft: 6 } }, c.state === 'closed' ? '已归档' : c.state) : null,
+              // A closed channel issue is the repo owner's doing, not this
+              // viewer's archive; name it plainly and keep the two apart.
+              c.state && c.state !== 'open' ? h('span', { className: 'ghc-badge', style: { marginLeft: 6 } }, '已关闭') : null,
               c.unread ? h('span', { className: 'ghc-dot', title: '有未读' }) : null,
             ),
             // Subscription shortcut on the row; the same action also lives in
@@ -2357,12 +2386,13 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
           .finally(() => setBusySlot(''))
       }
 
-      // An ordinary issue/PR must not carry an empty "任务上下文" shell above
-      // its messages: the box appears there only once a slot has content.
-      // Channels are where the context is worked, so they always show it.
-      // While loading, render nothing on issues so no empty box flashes.
+      // The box appears only once a slot has content — on issues AND on
+      // channels. An empty "任务上下文" shell above the messages is a
+      // placeholder that explains itself; it also sat on top of the first
+      // message's hover actions. While loading, render nothing so no empty
+      // box flashes.
       const hasContent = slots.some((s) => String((s && s.content) || '').trim())
-      if (!isChannel && !hasContent && !error) return null
+      if (!hasContent && !error) return null
 
       return h('details', { className: 'ghc-thread-context' },
         h('summary', null, '任务上下文'),
@@ -2835,7 +2865,8 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       // setDraft replaces the composer text and the human presses Enter.
       const draftReply = useCallback(async () => {
         if (!detail) return
-        const text = draftPrompt({ repo, number: detail.number, title: detail.title, author: detail.author })
+        const thread = detail.thread || {}
+        const text = draftPrompt({ repo, number: detail.number, title: thread.title, author: thread.author })
         const actions = props && props.inputActions
         if (actions && typeof actions.setDraft === 'function') {
           actions.setDraft(text)
@@ -3269,6 +3300,8 @@ button.ghc-author:focus-visible { outline: 2px solid var(--ghc-accent); outline-
       replyBannerLabel,
       threadActions,
       userCardFacts,
+      userCardAnchor,
+      USER_CARD_H,
       repoWebUrl,
       // Exported for the visual harness (docs/preview) so the real component
       // renders against the real stylesheet. Not part of the plugin surface.

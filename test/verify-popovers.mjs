@@ -18,15 +18,23 @@ new Function(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))(
 
 // ---- stateful React: hook slots persist across renders -----------------------
 function makeReact() {
-  const slots = []
-  let cursor = 0
+  const root = { slots: [], cursor: 0 }
+  const frames = [root]
   let effects = []
   let seededReactions = false
+  const cur = () => frames[frames.length - 1]
   const React = {
-    createElement: (type, p, ...children) => (typeof type === 'function' ? type({ ...(p || {}), children }) : { type, props: p || {}, children }),
+    createElement: (type, p, ...children) => {
+        if (typeof type !== 'function') return { type, props: p || {}, children }
+        // A child component's hooks live in their own frame so they never
+        // shift the parent's slot order (AuthorButton inside ThreadView).
+        frames.push({ slots: [], cursor: 0 })
+        try { return type({ ...(p || {}), children }) } finally { frames.pop() }
+      },
     useState(init) {
       const v = typeof init === 'function' ? init() : init
-      const i = cursor++
+      const f = cur(); const slots = f.slots
+      const i = f.cursor++
       if (!(i in slots)) {
         // First `{}`-initialised state is `reactions` (declared before
         // collapsedThreads); seed it so pills render without a fetch.
@@ -37,18 +45,18 @@ function makeReact() {
       }
       return [slots[i], (next) => { slots[i] = typeof next === 'function' ? next(slots[i]) : next }]
     },
-    useRef: (v) => { const i = cursor++; if (!(i in slots)) slots[i] = { current: v }; return slots[i] },
+    useRef: (v) => { const f = cur(); const i = f.cursor++; if (!(i in f.slots)) f.slots[i] = { current: v }; return f.slots[i] },
     useEffect: (fn, deps) => {
-      const i = cursor++
-      const prev = slots[i]
-      if (!prev || !deps || deps.some((d, k) => d !== prev.deps[k])) { slots[i] = { deps }; effects.push(fn) }
+      const f = cur(); const i = f.cursor++
+      const prev = f.slots[i]
+      if (!prev || !deps || deps.some((d, k) => d !== prev.deps[k])) { f.slots[i] = { deps }; effects.push(fn) }
     },
     useCallback: (fn) => fn,
   }
   return {
     React,
     render(Component, props) {
-      cursor = 0; effects = []
+      root.cursor = 0; effects = []; frames.length = 1
       const tree = Component(props)
       const run = effects; effects = []
       run.forEach((fn) => { if (typeof fn === 'function') fn() })
@@ -173,6 +181,55 @@ find(t2, byLabel('更多操作')).props.onClick()
 t2 = R2.render(mod2.ThreadView, other)
 const otherLabels = menuLabels(t2)
 assert.deepEqual(otherLabels, ['引用', '复制链接'], "someone else's message: no edit/delete, no separator")
+
+
+// ---- 10. thread-head ⋯ menu: archive vs close --------------------------------------
+// Archive is local and always offered; "关闭 Issue" is a GitHub state change and
+// only appears when the viewer can write. A channel never offers close.
+{
+  const R3 = makeReact()
+  const mod3 = captured.factory((n) => { if (n === 'react') return R3.React; throw new Error(n) })
+  // The ⋯ menu sits on the title row inside the thread head.
+  const headLabels = (t) => findAll(find(t, byClass('ghc-thread-head')), (n) => n.props.role === 'menuitem')
+    .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
+  const open = (t) => { find(find(t, byClass('ghc-thread-head')), (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu').props.onClick() }
+  let archived = []
+  const base = {
+    loading: false, error: null, draft: '', setDraft() {}, sending: false, onSend: async () => {},
+    onWake: null, wakeNote: '', onBack: null, repo: 'acme/chat', reactionsEnabled: true, viewerLogin: 'octocat', onRefresh: () => {},
+    detail: { number: 7, thread: { number: 7, title: 'T', author: 'octocat', state: 'open', createdAt: iso(600), body: '' }, comments: [] },
+  }
+  // threadActions returns the { channel, issue } envelope; ThreadView takes the halves separately.
+  const mkActions = (over) => mod3.threadActions('threads', base.detail.thread, {
+    archived: archived.includes('acme/chat#7'), onArchive: () => { archived = mod3.toggleArchived(archived, 'acme/chat#7') }, ...over,
+  }).issue
+  // Viewer can write → both close and archive.
+  let t3 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: true }) })
+  open(t3); t3 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: true }) })
+  let labels = headLabels(t3)
+  assert.ok(labels.includes('关闭 Issue'), 'writer sees 关闭 Issue')
+  assert.ok(labels.includes('归档'), 'archive is offered')
+  // Archive toggles locally and the item flips to 取消归档.
+  find(find(t3, byClass('ghc-thread-head')), (n) => n.props.role === 'menuitem' && n.children.join('').includes('归档') && !n.children.join('').includes('取消')).props.onClick()
+  assert.deepEqual(archived, ['acme/chat#7'], 'archive key stored')
+  t3 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: true }) })
+  open(t3); t3 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: true }) })
+  labels = headLabels(t3)
+  assert.ok(labels.includes('取消归档'), 'archived thread offers 取消归档')
+  // Read-only viewer → archive only, no close.
+  let t4 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: false }) })
+  open(t4); t4 = R3.render(mod3.ThreadView, { ...base, issueActions: mkActions({ canWrite: false }) })
+  labels = headLabels(t4)
+  assert.ok(!labels.includes('关闭 Issue'), 'read-only viewer does not see 关闭 Issue')
+  assert.ok(labels.includes('归档'), 'read-only viewer still sees 归档')
+  // Channel → archive + edit + pin, never close.
+  const chA = mod3.threadActions('channels', { number: 3, state: 'open', title: '#lobby' }, { onEdit() {}, onTogglePin() {}, onArchive() {}, canWrite: true })
+  let t5 = R3.render(mod3.ThreadView, { ...base, channelActions: chA })
+  open(t5); t5 = R3.render(mod3.ThreadView, { ...base, channelActions: chA })
+  labels = headLabels(t5)
+  assert.ok(labels.includes('归档') && labels.includes('编辑频道') && labels.includes('置顶'), 'channel menu: archive, edit, pin')
+  assert.ok(!labels.some((l) => l.includes('关闭')), 'channel menu never closes the underlying issue')
+}
 
 console.log('popover interactions: ok')
 console.log('  own message menu    :', ownLabels.join(' · '))
