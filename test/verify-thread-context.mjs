@@ -49,10 +49,12 @@ const mod = captured.factory((n) => { if (n === 'react') return R.React; throw n
 // Stub fetch: resolve the panel's /memory read with the given slot contents.
 let nextSlots = []
 let resolveGate = null
+let lastMemoryUrl = ''
 globalThis.fetch = async (url) => ({
   ok: true, status: 200,
   json: async () => {
     if (!String(url).includes('/memory')) return {}
+    lastMemoryUrl = String(url)
     if (resolveGate) await new Promise((r) => { resolveGate.push(r) })
     return { slots: nextSlots.map(([slot, content]) => ({ slot, content })), limits: { maxSlotChars: 4000 } }
   },
@@ -86,24 +88,26 @@ const empty = SLOT_NAMES.map((s) => [s, ''])
   assert.ok(JSON.stringify(tree).includes('aria-haspopup'), 'the trigger announces a popover, not an inline box')
 }
 
-// 3. Channel → same rule: an empty box is a placeholder that explains itself,
-//    so it only appears once a slot has content. With content it also gets
-//    the per-root (thread) selector.
+// 3. Channel → it uses channel context, not a task/thread context. Same
+//    visibility rule: only once a slot has content; there is no per-root
+//    thread selector because a channel has channel-level context.
 {
   R.reset()
   nextSlots = empty
-  assert.equal(await mount(R, { isChannel: true, rootOptions: [{ id: 1, label: '@a · hi' }] }), null, 'channel with empty slots renders nothing')
+  assert.equal(await mount(R, { isChannel: true }), null, 'channel with empty slots renders nothing')
   R.reset()
   nextSlots = [['goal', 'Ship it'], ...empty.slice(1)]
-  const tree = await mount(R, { isChannel: true, rootOptions: [{ id: 1, label: '@a · hi' }] })
+  const tree = await mount(R, { isChannel: true })
   assert.equal(tree.type, 'div', 'channel with content renders the trigger wrapper')
-  assert.ok(JSON.stringify(tree).includes('任务上下文'))
-  // Open the popover: the channel's per-root selector lives inside it now.
-  const trigger = (function find(n) { if (n == null || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const c of n) { const r = find(c); if (r) return r } return null } if (n.type === 'button' && n.props['aria-label'] === '任务上下文') return n; for (const c of n.children ?? []) { const r = find(c); if (r) return r } return null })(tree)
+  assert.ok(JSON.stringify(tree).includes('频道上下文'))
+  assert.ok(!JSON.stringify(tree).includes('任务上下文'), 'channels never label their context as task context')
+  assert.ok(lastMemoryUrl.includes('scope=channel'), 'channel context reads scope=channel, not a per-comment thread')
+  const trigger = (function find(n) { if (n == null || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const c of n) { const r = find(c); if (r) return r } return null } if (n.type === 'button' && n.props['aria-label'] === '频道上下文') return n; for (const c of n.children ?? []) { const r = find(c); if (r) return r } return null })(tree)
   assert.ok(trigger, 'trigger button')
   trigger.props.onClick()
-  const opened = R.render(mod.ThreadContextPanel, { repo: 'acme/chat', number: 7, isChannel: true, rootOptions: [{ id: 1, label: '@a · hi' }] })
-  assert.ok(JSON.stringify(opened).includes('选择消息线程'), 'channel gets the root selector inside the popover')
+  const opened = R.render(mod.ThreadContextPanel, { repo: 'acme/chat', number: 7, isChannel: true })
+  assert.ok(JSON.stringify(opened).includes('频道上下文'), 'opened popover uses the same channel label')
+  assert.ok(!JSON.stringify(opened).includes('选择消息线程'), 'a channel has no per-root thread selector')
 }
 
 // 4. Loading: must not flash an empty box before the fetch resolves.
