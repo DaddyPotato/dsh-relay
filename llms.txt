@@ -2,7 +2,7 @@
 
 > Relay is a DSH (DeepSeek Harness) plugin that turns GitHub / Gitee issues and pull requests into Slack-like channels beside the DSH conversation. It is for groups with no employment relationship, fragmented time and very different skills who need to finish a highly coordinated complex thing. AI agents bear the coordination cost; humans keep the right to commit.
 
-Relay (中文名「接力」) is open source under MPL-2.0. Source: https://github.com/dsh-relay/dsh-relay
+Relay (中文名「接力」) is source-available under MPL-2.0 + NO CLAUDE (MPL-2.0 with an Anthropic exclusion; not OSI-approved open source). Source: https://github.com/dsh-relay/dsh-relay
 
 ## What it is
 

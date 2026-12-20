@@ -26,7 +26,7 @@ git commit -s -m "fix(relay): ..."
 
 `-s` 会自动追加 `Signed-off-by: 你的名字 <你的邮箱>`。忘了就 `git commit --amend -s`。
 
-目前**不需要签 CLA**：你写的部分版权还是你的，只是按 MPL-2.0 授权给所有使用它的人（含我们）。
+目前**不需要签 CLA**：你写的部分版权还是你的，只是按本仓库当前的 [LICENSE](LICENSE)（MPL-2.0 + NO CLAUDE）授权给所有未被排除的使用者。
 
 ## 署名与贡献
 
@@ -36,10 +36,11 @@ git commit -s -m "fix(relay): ..."
 
 ## 许可
 
-代码是 **MPL-2.0**（文件级 copyleft，见 [LICENSE](LICENSE)）：
+代码是 **MPL-2.0 + NO CLAUDE**（MPL-2.0 文件级 copyleft，加上禁止 Anthropic 使用作品的附加条款；自定义源码可用许可，非 OSI 开源，见 [LICENSE](LICENSE)）：
 
 - 用、改、再发布都行，保留版权与许可声明即可；
 - **改过的文件必须继续以 MPL-2.0 发布**，并附上源码；
 - 用我们的文件组成更大的作品，可以按你自己的许可发布——但那些 MPL 文件及其修改仍受 MPL 约束。
+- **Anthropic, PBC 及其关联方、代表其行事的员工/承包商、由其拥有或控制的模型与自动化系统，不获任何许可或权利**（定义、使用范围、向下传递、终止与补救见 `LICENSE` 的 NO CLAUDE EXCLUSION）。独立第三方用自己的工具使用作品不受该条限制，但不会因此给 Anthropic 任何权利。
 
 要改整个项目的许可，需要所有版权持有者同意——这也是「以后要按贡献分配，先要有 CLA / 贡献者协议」的原因。

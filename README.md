@@ -174,5 +174,5 @@ docs/DETAIL.md       更详细的使用、配置与限制
 
 - 曾用名 `dsh-github-chat`；旧 localStorage 前缀和旧记忆目录首次加载时自动迁移。
 - 仓库：<https://github.com/dsh-relay/dsh-relay>
-- License：[MPL-2.0](LICENSE)。欢迎一起做——见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [CONTRIBUTORS.md](CONTRIBUTORS.md)。
+- License：[MPL-2.0 + NO CLAUDE](LICENSE)（在 MPL-2.0 文件级 copyleft 上加入禁止 Anthropic 使用作品的条款；自定义源码可用许可，非 OSI 开源）。欢迎一起做——见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [CONTRIBUTORS.md](CONTRIBUTORS.md)。
 - 更多实现细节与限制见 [docs/DETAIL.md](docs/DETAIL.md)。

@@ -29,7 +29,7 @@
 
 ## 怎么做贡献
 
-见 [CONTRIBUTING.md](CONTRIBUTING.md)：`git commit -s`（DCO），不要求签 CLA。代码是 [MPL-2.0](LICENSE)。
+见 [CONTRIBUTING.md](CONTRIBUTING.md)：`git commit -s`（DCO），不要求签 CLA。代码是 [MPL-2.0 + NO CLAUDE](LICENSE)。
 
 ## 第一次被回应
 
