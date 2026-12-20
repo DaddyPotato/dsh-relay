@@ -367,9 +367,14 @@ await t('registers /relay-inbox, /relay-accept, /relay-dismiss', () => {
 const tool = (n) => world.tools.find((x) => x.name === n)
 
 await t('relay_list returns issues and PRs from the configured repo', async () => {
+  const props = tool('relay_list').output.schema.properties.threads.items.properties
+  assert.deepEqual(props.assignees, { type: 'array', items: { type: 'string' } })
+  assert.deepEqual(props.labels, { type: 'array', items: { type: 'string' } })
   const r = await tool('relay_list').execute({}, { signal: new AbortController().signal })
   assert.equal(r.repo, 'acme/pair-mesh')
   assert.equal(r.threads.length, 2)
+  assert.ok(Array.isArray(r.threads[0].assignees))
+  assert.ok(Array.isArray(r.threads[0].labels))
   assert.equal(r.threads[0].title, '后端通讯协议')
   assert.equal(typeof r.threads[0].body, 'undefined')
   assert.ok(r.threads.some((x) => x.isPull === true))
