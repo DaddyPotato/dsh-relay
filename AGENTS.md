@@ -31,6 +31,13 @@ Needs `DSH_NODE_EXECUTABLE` (the running DSH Electron is used as Node), the DSH 
 - Test behaviour, not implementation. Run `bash test/run.sh` before claiming success.
 - Issue labels that matter: `relay-task` (shared task; hidden JSON block at the end of the body), `on hold` (do not start), `good first issue` (welcome).
 
+## Gitee issues — API only
+
+Creating or replying to an issue on Gitee **must use the Gitee OpenAPI v5** (or `scripts/gitee-issue.mjs`),
+never computer use / browser clicking. Token = `GITEE_TOKEN` (env or `refs:` in `~/.dsh/.credentials.yaml`).
+Report success only with the returned issue number/URL; on a permission error fix the token scope, don't switch to the browser.
+See the `gitee-issue` skill.
+
 ## Where things live
 
 - `index.js` — Host plugin entry: config, tools, commands, inbox, follow-ups, `/api` wiring
