@@ -1298,6 +1298,33 @@ await t('POST /setup/repo/remove removes one entry from config.repos; validates,
   assert.equal(team.edits.length, 0, 'no editor call for the team repo')
 })
 
+await t('POST /setup/repo merges into the current config.repos, not the list this plugin loaded', async () => {
+  const edits = []
+  // This plugin started with both repos. Meanwhile another edit removed the Gitee entry.
+  const configEditor = { edit: async (entry, fn) => { edits.push({ entry, next: fn({ repos: ['dsh-relay/dsh-relay'], token: '' }) }); return {} } }
+  const w = makeCtx({ configEditor, fiberEntry: 'entry-1' })
+  apply(w.ctx, { repos: ['dsh-relay/dsh-relay', 'gitee:Levinthal/dsh-relay'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
+  const route = w.routes.find((r) => r.path === '/api/relay')
+  const { req, res } = mockReqRes('/setup/repo', { method: 'POST', body: { repo: 'dsh-relay/community' } })
+  await route.handler(req, res)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.__body.repos, ['dsh-relay/dsh-relay', 'dsh-relay/community'])
+  assert.deepEqual(edits[0].next.repos, ['dsh-relay/dsh-relay', 'dsh-relay/community'], 'the removed gitee entry stays gone')
+})
+
+await t('POST /setup/repo/remove edits the current config.repos and never brings back an entry another edit removed', async () => {
+  const edits = []
+  const configEditor = { edit: async (entry, fn) => { edits.push({ entry, next: fn({ repos: ['a/b', 'acme/new'], token: '' }) }); return {} } }
+  const w = makeCtx({ configEditor, fiberEntry: 'entry-1' })
+  apply(w.ctx, { repos: ['a/b', 'acme/new', 'gitee:acme/room'], chatRepo: 'acme/team', token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
+  const route = w.routes.find((r) => r.path === '/api/relay')
+  const { req, res } = mockReqRes('/setup/repo/remove', { method: 'POST', body: { repo: 'acme/new' } })
+  await route.handler(req, res)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.__body.repos, ['a/b'])
+  assert.deepEqual(edits[0].next.repos, ['a/b'], 'gitee:acme/room was already gone and stays gone')
+})
+
 await t('GET /setup/repos returns the viewer repositories newest-first with refs', async () => {
   const w = makeCtx()
   apply(w.ctx, { repos: ['tester/hot'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })

@@ -1611,10 +1611,18 @@ export function apply(ctx, config) {
         const entry = ctx.fiber?.entry
         const editor = ctx.get?.('configEditor')
         if (entry === undefined || editor === undefined) throw new Error('Configuration cannot be saved in this profile')
-        const list = [...(config.repos ?? [])]
-        if (!list.includes(r)) list.push(r)
-        await editor.edit(entry, (current) => ({ ...current, repos: list }))
-        return { repos: list }
+        // Compute from the config the editor hands us, not from the repos this
+        // plugin loaded at startup. Another panel/session may have removed or
+        // added a project since; writing our snapshot back would resurrect a
+        // project the human already removed.
+        let saved = null
+        await editor.edit(entry, (current) => {
+          const now = Array.isArray(current?.repos) ? current.repos : []
+          const next = now.includes(r) ? [...now] : [...now, r]
+          saved = next
+          return { ...(current || {}), repos: next }
+        })
+        return { repos: saved ?? [...(config.repos ?? [])] }
       },
       // Human-initiated removal from the Projects list: only edits config.repos
       // (the repo, its issues, and memory stay untouched). The provider prefix
@@ -1635,10 +1643,18 @@ export function apply(ctx, config) {
         const chat = String(config.chatRepo ?? '').trim()
         if (chat && keyOf(chat) === keyOf(r)) throw new Error('团队仓库不能从项目中移除')
         const list = [...(config.repos ?? [])]
-        const next = list.filter((x) => keyOf(x) !== keyOf(r))
-        if (next.length === list.length) throw new Error('这个仓库不在项目列表中')
-        await editor.edit(entry, (current) => ({ ...current, repos: next }))
-        return { repos: next }
+        if (!list.some((x) => keyOf(x) === keyOf(r))) throw new Error('这个仓库不在项目列表中')
+        let saved = null
+        await editor.edit(entry, (current) => {
+          const now = Array.isArray(current?.repos) ? current.repos : []
+          const next = now.filter((x) => keyOf(x) !== keyOf(r))
+          if (next.length === now.length) throw new Error('这个仓库不在项目列表中')
+          const chatNow = String(current?.chatRepo ?? config.chatRepo ?? '').trim()
+          if (chatNow && keyOf(chatNow) === keyOf(r)) throw new Error('团队仓库不能从项目中移除')
+          saved = next
+          return { ...(current || {}), repos: next }
+        })
+        return { repos: saved ?? list.filter((x) => keyOf(x) !== keyOf(r)) }
       },
       getChatConfig: () => ({
         chatRepo: String(config.chatRepo ?? '').trim(),
