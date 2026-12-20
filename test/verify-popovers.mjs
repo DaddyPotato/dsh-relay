@@ -296,7 +296,7 @@ assert.deepEqual(otherLabels, ['复制链接'], "someone else's message: only co
   tf = R9.render(mod9.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: full })
   find(tf, (n) => n.type === 'button' && n.props.role === 'menuitem' && JSON.stringify(n).includes('邀请成员')).props.onClick()
   tf = R9.render(mod9.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: full })
-  assert.ok(/Space 里的成员都在了/.test(JSON.stringify(find(tf, byClass('rl-invite')))), 'full channel: hint instead of empty chips')
+  assert.ok(/公会里的成员都在了/.test(JSON.stringify(find(tf, byClass('rl-invite')))), 'full channel: hint instead of empty chips')
 
   // Channel invites take a GitHub username only. Space membership (an
   // organization invitation) is a separate action; this form only adds the

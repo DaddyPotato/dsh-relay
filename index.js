@@ -56,6 +56,47 @@ import { TaskProposals } from './lib/task-proposals.js'
 const execFileAsync = promisify(execFile)
 
 export const name = 'relay'
+
+
+// ---- npm release check (inbox notice) ---------------------------------------
+let relaySelfVersion = ''
+let relayUpdateCheckedAt = 0
+let relayUpdateResult = null
+
+/** Latest released version on npm vs the installed one, cached for 6h. Never throws. */
+export async function checkRelayUpdate() {
+  const now = Date.now()
+  if (relayUpdateResult && now - relayUpdateCheckedAt < 6 * 3600 * 1000) return relayUpdateResult
+  try {
+    if (!relaySelfVersion) {
+      const pkg = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'))
+      relaySelfVersion = String(pkg.version || '')
+    }
+  } catch { /* version unknown */ }
+  const current = relaySelfVersion
+  let latest = ''
+  try {
+    if (typeof fetch !== 'function') throw new Error('no fetch')
+    const res = await fetch('https://registry.npmjs.org/@dsh-relay/relay/latest', { signal: AbortSignal.timeout(8000) })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    const data = await res.json()
+    latest = String((data && data.version) || '')
+  } catch (err) {
+    return { current, latest: '', hasUpdate: false, error: String((err && err.message) || err) }
+  }
+  const newer = (a, b) => {
+    const pa = String(a).split('.').map(Number); const pb = String(b).split('.').map(Number)
+    for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d > 0 }
+    return false
+  }
+  relayUpdateResult = {
+    current, latest,
+    hasUpdate: Boolean(latest && current && newer(latest, current)),
+    package: '@dsh-relay/relay', url: 'https://www.npmjs.com/package/@dsh-relay/relay',
+  }
+  relayUpdateCheckedAt = Date.now()
+  return relayUpdateResult
+}
 export const inject = ['tools', 'agents']
 
 /**
@@ -1764,6 +1805,7 @@ export function apply(ctx, config) {
       getProject: resolveProject,
       scanLocalProjects,
       watchHub,
+      updateCheck: checkRelayUpdate,
       // Setup wizard: store a token (credential store, never config) and
       // reconnect; append a repo to config.repos via the config editor
       // (which restarts the plugin with the new list).

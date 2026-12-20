@@ -844,7 +844,7 @@ await t('repoStore: back() prefers the chat panel\'s registered handler', () => 
 await t('repoStatus: the team is an anchor in its own right, not a deviation, with the way back to the project', () => {
   const s = mod.repoStatus({ repo: 'acme/team', repoSource: 'team', projectRepo: 'x/y', chatRepo: 'acme/team' })
   assert.equal(s.tone, 'anchor', 'team reads as an anchor, not 已切换')
-  assert.equal(s.label, '团队')
+  assert.equal(s.label, '公会')
   assert.equal(s.showBack, true, 'offers the way back to the project')
   assert.equal(s.backTo, 'x/y')
   assert.match(s.backLabel, /回到当前项目/)

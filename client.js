@@ -114,9 +114,9 @@ window.__ModuleLoader__.load({
       "写评论": "Write a comment",
       "提及成员": "Mention member",
       "邀请成员": "Invite members",
-      "邀请进 Space": "Invite to Space",
+      "邀请进公会": "Invite to the Guild",
       "收起": "Collapse",
-      "邀请进 Space：GitHub 用户名或邮箱": "Invite to Space: GitHub username or email",
+      "邀请进公会：GitHub 用户名或邮箱": "Invite to the Guild: GitHub username or email",
       "同时加入的频道": "Channel to join",
       "同时加入": "Also join",
       "不加入频道": "No channel",
@@ -383,10 +383,10 @@ window.__ModuleLoader__.load({
       "已移除项目": "Project removed",
       "这个仓库不在项目列表中": "This repository is not in the project list",
       "团队仓库不能从项目中移除": "A team repository cannot be removed from Projects",
-      "在 GitHub 管理组织邀请": "Manage organization invitations on GitHub",
-      "组织": "Organization",
-      "打开 GitHub 组织邀请": "Open GitHub organization invitations",
-      "组织邀请需要到 GitHub 接受：": "Organization invitations must be accepted on GitHub:",
+      "在 GitHub 管理公会邀请": "Manage guild invitations on GitHub",
+      "公会": "Guild",
+      "打开 GitHub 公会邀请": "Open GitHub guild invitations",
+      "公会邀请需要到 GitHub 接受：": "Guild invitations must be accepted on GitHub:",
       "忽略": "Ignore",
       "忽略中…": "Ignoring…",
       "忽略：不唤醒 Agent，直接丢掉这条通知": "Ignore: discard this notification without waking the Agent",
@@ -410,13 +410,13 @@ window.__ModuleLoader__.load({
       "已接手 ": "Accepted ",
       "展开项目": "Expand Projects",
       "折叠项目": "Collapse Projects",
-      "展开团队": "Expand Space",
-      "折叠团队": "Collapse Space",
-      "打开团队频道": "Open team channel",
-      "还没有团队频道": "No team channels yet",
-      "在团队仓库新建频道": "Create a channel in the team repository",
-      "新建团队频道": "New team channel",
-      "团队": "Space",
+      "展开公会": "Expand Guild",
+      "折叠公会": "Collapse Guild",
+      "打开公会频道": "Open guild channel",
+      "还没有公会频道": "No guild channels yet",
+      "在公会仓库新建频道": "Create a channel in the guild repository",
+      "新建公会频道": "New guild channel",
+      "公会": "Guild",
       "本地": "Local",
       "没有匹配的仓库": "No matching repositories",
       "全部": "All",
@@ -545,7 +545,7 @@ window.__ModuleLoader__.load({
       "还没有共享任务。": "No shared tasks yet.",
       "还没有 Agent 请求。": "No Agent requests yet.",
       "还没有频道": "No channels yet",
-      "Space 里的成员都在了。": "Everyone in this Space is already in the channel.",
+      "公会里的成员都在了。": "Everyone in this guild is already in the channel.",
 }
     const RULES = [
       [/^(\d+)\s*分钟前$/, '$1 min ago'],
@@ -785,7 +785,7 @@ window.__ModuleLoader__.load({
         // The team is a legitimate place, so it never reads as a deviation;
         // from a project Session it still offers the one-step way back.
         const back = Boolean(project) && project !== current
-        return { ...none, tone: 'anchor', label: '团队', showBack: back, backTo: back ? project : '', backLabel: back ? '← 回到当前项目' : '' }
+        return { ...none, tone: 'anchor', label: '公会', showBack: back, backTo: back ? project : '', backLabel: back ? '← 回到当前项目' : '' }
       }
       // manual: a deviation, with the way back when an anchor exists
       const canGoBack = Boolean(anchor) && anchor.repo !== current
@@ -2599,8 +2599,18 @@ a.rl-btn-mini { text-decoration: none; }
      * two actions — mention them here, or open their profile on the provider.
      * No bio, no follow: that is the provider's job, not a chat panel's.
      */
-    function UserCard({ facts, onMention, anchor }) {
+    function UserCard({ facts, onMention, anchor, onInvite }) {
       const [imgFailed, setImgFailed] = useState(false)
+      const [inviteBusy, setInviteBusy] = useState(false)
+      const [inviteNote, setInviteNote] = useState('')
+      const invite = () => {
+        if (!onInvite || inviteBusy) return
+        setInviteBusy(true); setInviteNote('')
+        Promise.resolve().then(() => onInvite(facts.login))
+          .then((msg) => { if (msg) setInviteNote(String(msg)) })
+          .catch((e) => setInviteNote('邀请失败：' + String((e && e.message) || e)))
+          .finally(() => setInviteBusy(false))
+      }
       const tone = avatarTone(facts.login)
       const avatar = facts.avatarUrl && !imgFailed
         ? h('img', { className: 'rl-usercard-avatar', src: facts.avatarUrl, alt: '', onError: () => setImgFailed(true) })
@@ -2617,7 +2627,9 @@ a.rl-btn-mini { text-decoration: none; }
         h('div', { className: 'rl-usercard-actions' },
           h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', onClick: () => onMention(facts.login) }, '@ 提及'),
           h('a', { className: 'rl-btn rl-btn-ghost rl-btn-mini', href: facts.profileUrl, target: '_blank', rel: 'noopener noreferrer' }, '主页', h(ExternalIcon, { size: 13 })),
+          onInvite ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: inviteBusy, onClick: invite }, inviteBusy ? '邀请中…' : '邀请进公会') : null,
         ),
+        inviteNote ? h('div', { className: 'rl-meta', role: 'status' }, inviteNote) : null,
       )
     }
 
@@ -2654,7 +2666,7 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
-    function AuthorButton({ id, login, facts, onMention, cardId, setCardId, agent, plain, label, icon }) {
+    function AuthorButton({ id, login, facts, onMention, cardId, setCardId, agent, plain, label, icon, onInvite }) {
       // Each button owns its card slot. Two buttons for the same person (the
       // message head and an @mention in the body, or two grouped messages)
       // must not share one open state, or every card pops at once.
@@ -2687,7 +2699,7 @@ a.rl-btn-mini { text-decoration: none; }
           onClick: () => { if (open) setCardId(null); else { place(); setCardId(key) } },
           title: agent ? '@' + login + ' 的 Agent' : undefined,
         }, agent && icon !== false ? h(SparkIcon, { size: 12 }) : null, label != null ? label : (agent ? 'Agent' : (plain ? '' : '@') + login)),
-        open && facts && anchor ? h(UserCard, { facts, onMention, anchor }) : null,
+        open && facts && anchor ? h(UserCard, { facts, onMention, anchor, onInvite }) : null,
       )
     }
 
@@ -2995,6 +3007,13 @@ a.rl-btn-mini { text-decoration: none; }
         setDraft(String(draft || '').replace(/@[A-Za-z0-9_.-]*$/, '') + '@' + login + ' ')
         if (draftRef.current && typeof draftRef.current.focus === 'function') draftRef.current.focus()
       }
+      /** One-click GitHub organization invitation from a user card (the repo's owner org). */
+      const inviteToSpace = async (login) => {
+        const owner = String(repo || '').replace(/^(?:github|gitee):/i, '').split('/')[0]
+        if (!owner) throw new Error('这个仓库不属于任何公会')
+        const out = await api('/space/invite', { method: 'POST', body: { org: owner, login } })
+        return out && out.pending === false ? '@' + login + ' 已经是 ' + owner + ' 的成员' : '已邀请 @' + login + ' 加入 ' + owner
+      }
       /** Render a @login inside a Markdown body as the same interactive AuthorButton as the message head. */
       const mentionNode = (login, where, agent) => h(AuthorButton, {
         id: 'm:' + where + ':' + login,
@@ -3005,6 +3024,7 @@ a.rl-btn-mini { text-decoration: none; }
         facts: userCardFacts(login, comments, members, providerBase),
         cardId, setCardId,
         onMention: mentionSomeone,
+        onInvite: inviteToSpace,
       })
       const addAgentMention = () => {
         if (!viewerLogin) return
@@ -3076,6 +3096,7 @@ a.rl-btn-mini { text-decoration: none; }
                 facts,
                 cardId, setCardId,
                 onMention: mentionSomeone,
+                onInvite: inviteToSpace,
                 plain: true,
                 agent: Boolean(c.agent),
                 // The name stays the owner's login; the spark-marked avatar says it is their Agent.
@@ -3352,7 +3373,7 @@ a.rl-btn-mini { text-decoration: none; }
                       title: '把 @' + l + ' 加进频道', onClick: () => channelActions.onInvite(l),
                     }, '@' + l)),
                 )
-              : channelActions.members.length > 1 ? h('span', { className: 'rl-invite-hint' }, 'Space 里的成员都在了。') : null,
+              : channelActions.members.length > 1 ? h('span', { className: 'rl-invite-hint' }, '公会里的成员都在了。') : null,
             h('span', { className: 'rl-grow' }),
             h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => { setInviteOpen(false); setInviteDraft('') }, 'aria-label': '收起邀请' }, '收起'),
           ),
@@ -3913,12 +3934,12 @@ a.rl-btn-mini { text-decoration: none; }
             )
           })(),
           ownerOrg ? h('section', { className: 'rl-col' },
-            h('h3', { className: 'rl-section-title' }, 'Space 成员 · ' + ownerOrg + (orgMembers ? ' · ' + orgMembers.length : '')),
+            h('h3', { className: 'rl-section-title' }, '公会成员 · ' + ownerOrg + (orgMembers ? ' · ' + orgMembers.length : '')),
             h('div', { className: 'rl-member-list' },
               orgMembers == null
                 ? h(SkeletonList)
                 : orgMembers.length === 0
-                  ? h('div', { className: 'rl-empty' }, '这个 organization 还没有成员。')
+                  ? h('div', { className: 'rl-empty' }, '这个公会还没有成员。')
                   : orgMembers.map((m) => h('div', { key: m.login, className: 'rl-member' },
                       m.avatarUrl ? h('img', { className: 'rl-avatar', src: m.avatarUrl, alt: '' }) : h(InitialAvatar, { name: m.login }),
                       h('span', { className: 'rl-member-name' }, '@' + m.login),
@@ -3951,8 +3972,8 @@ a.rl-btn-mini { text-decoration: none; }
                     h('span', { className: 'rl-meta' }, p.messages + ' 条'),
                     orgMembers !== null && ownerOrg
                       ? (inOrg(p.login)
-                          ? h('span', { className: 'rl-badge' }, 'Space 成员')
-                          : h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviting === p.login, onClick: () => inviteToSpace(p.login) }, inviting === p.login ? '邀请中…' : '邀请进 Space'))
+                          ? h('span', { className: 'rl-badge' }, '公会成员')
+                          : h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviting === p.login, onClick: () => inviteToSpace(p.login) }, inviting === p.login ? '邀请中…' : '邀请进公会'))
                       : null,
                   )),
                 )
@@ -5781,7 +5802,7 @@ a.rl-btn-mini { text-decoration: none; }
           track('space.invite')
           const who = v.replace(/^@/, '')
           setSpaceInviteNote(r && r.pending
-            ? '已邀请 ' + (body.email ? v : '@' + who) + ' 加入 ' + org + '（GitHub 组织邀请）'
+            ? '已邀请 ' + (body.email ? v : '@' + who) + ' 加入 ' + org + '（GitHub 公会邀请）'
             : (body.email ? v : '@' + who) + ' 已经是 ' + org + ' 的成员')
           setSpaceInviteDraft('')
         } catch (err) {
@@ -6053,7 +6074,7 @@ a.rl-btn-mini { text-decoration: none; }
       // Space invite: a GitHub organization invitation for one of the orgs in
       // the Space. Channel membership is a separate, channel-level thing.
       const spaceInviteForm = () => spaceInviteOpen ? h('form', { className: 'rl-space-invite', onSubmit: submitSpaceInvite },
-        h('select', { className: 'rl-input', 'aria-label': '邀请到哪个 organization', value: spaceInviteOrg || teamOrgs[0] || '', disabled: spaceInviting,
+        h('select', { className: 'rl-input', 'aria-label': '邀请到哪个公会', value: spaceInviteOrg || teamOrgs[0] || '', disabled: spaceInviting,
           onChange: (e) => setSpaceInviteOrg(e.target.value) },
           teamOrgs.map((o) => h('option', { key: o, value: o }, o)),
         ),
@@ -6061,7 +6082,7 @@ a.rl-btn-mini { text-decoration: none; }
           h('input', {
             className: 'rl-input rl-invite-input', type: 'text',
             placeholder: '用户名或邮箱',
-            'aria-label': '邀请进 Space：GitHub 用户名或邮箱',
+            'aria-label': '邀请进公会：GitHub 用户名或邮箱',
             value: spaceInviteDraft, disabled: spaceInviting,
             onChange: (e) => setSpaceInviteDraft(e.target.value),
           }),
@@ -6097,24 +6118,24 @@ a.rl-btn-mini { text-decoration: none; }
                     si === 0 ? h('span', { className: 'rl-team-mark', title: 'Relay', 'aria-label': 'Relay' }, h(RelayMark, { size: 22 })) : null,
                     h('button', {
                       type: 'button', className: 'rl-section-toggle' + (spaceUnread ? ' has-unread' : ''), 'aria-expanded': spaceOpen ? 'true' : 'false',
-                      title: spaceOpen ? '折叠团队' : '展开团队', onClick: () => toggleSpaceOpen(si),
+                      title: spaceOpen ? '折叠公会' : '展开公会', onClick: () => toggleSpaceOpen(si),
                     },
                       h('span', { className: 'rl-project-caret' + (spaceOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
-                      h('h3', { className: 'rl-projects-title' }, sp.name || '团队'),
+                      h('h3', { className: 'rl-projects-title' }, sp.name || '公会'),
                       // The numeric badge is for a folded Space; opened, the unread dots on its channels say it already.
                       spaceUnread && !spaceOpen ? h('span', { className: 'rl-team-unread', 'aria-label': spaceUnread + ' 个未读', title: spaceUnread + ' 个频道有新消息' }, spaceUnread) : null,
                     ),
                     h('div', { className: 'rl-menu-wrap', ref: spaceMenuIdx === si ? spaceMenuRef : null },
                       h('button', {
                         type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-haspopup': 'menu',
-                        'aria-expanded': spaceMenuIdx === si ? 'true' : 'false', 'aria-label': 'Space 操作', title: 'Space 操作',
+                        'aria-expanded': spaceMenuIdx === si ? 'true' : 'false', 'aria-label': '公会操作', title: '公会操作',
                         onClick: () => setSpaceMenuIdx((v) => (v === si ? null : si)),
                       }, h(PlusIcon)),
                       spaceMenuIdx === si ? h('div', { className: 'rl-menu rl-space-menu', role: 'menu' },
                         h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
                           onClick: () => { setSpaceMenuIdx(null); openTeamChannel(null, firstRepo) } }, h(PlusIcon, { size: 15 }), '新建频道'),
                         h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
-                          onClick: () => { setSpaceMenuIdx(null); openSpaceInvite() } }, h(InviteIcon, { size: 15 }), '邀请进 Space'),
+                          onClick: () => { setSpaceMenuIdx(null); openSpaceInvite() } }, h(InviteIcon, { size: 15 }), '邀请进公会'),
                       ) : null,
                     ),
                   ),
@@ -7032,7 +7053,7 @@ a.rl-btn-mini { text-decoration: none; }
                 ),
               )),
               ...orgInvites.map((inv) => h('div', { key: 'org:' + inv.org, className: 'rl-inbox-row' },
-                h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '组织'),
+                h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '公会'),
                 h('div', { className: 'rl-inbox-main' },
                   h('span', { className: 'rl-inbox-title' }, inv.org),
                   h('span', { className: 'rl-inbox-meta' }, inv.role || 'member'),
@@ -7083,7 +7104,7 @@ a.rl-btn-mini { text-decoration: none; }
             !loading && count === 0
               ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '现在没有需要你处理的事。'))
               : null,
-            inviteCount ? h('div', { className: 'rl-invite-org' }, h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '在 GitHub 管理组织邀请')) : null,
+            inviteCount ? h('div', { className: 'rl-invite-org' }, h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '在 GitHub 管理公会邀请')) : null,
           ),
           onOpenView ? h('div', { className: 'rl-inbox-links' },
             [['tasks', '任务'], ['requests', '请求'], ['permissions', '权限']].map(([key, label]) =>
