@@ -5333,7 +5333,11 @@ a.rl-btn-mini { text-decoration: none; }
         d.className = 'rl-popout-dialog'
         d.setAttribute('role', 'dialog')
         d.setAttribute('aria-label', '独立对话窗')
-        d.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:9999;display:flex;flex-direction:column;width:min(460px,calc(100vw - 48px));height:min(640px,calc(100vh - 100px));background:#fff;border:1px solid rgba(0,0,0,.12);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.18);overflow:hidden'
+        const vw = window.innerWidth || 1280
+        const vh = window.innerHeight || 800
+        const width = Math.min(460, vw - 48)
+        const height = Math.min(640, vh - 100)
+        d.style.cssText = 'position:fixed;z-index:9999;display:flex;flex-direction:column;background:#fff;border:1px solid rgba(0,0,0,.12);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.18);overflow:hidden;width:' + width + 'px;height:' + height + 'px;left:' + Math.max(8, vw - width - 24) + 'px;top:' + Math.max(8, vh - height - 24) + 'px'
         const bar = document.createElement('div')
         bar.style.cssText = 'flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid rgba(0,0,0,.1)'
         const span = document.createElement('span')
@@ -5353,8 +5357,35 @@ a.rl-btn-mini { text-decoration: none; }
         fr.src = API + '/popout?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(number)
         fr.title = title || 'Relay thread'
         fr.style.cssText = 'flex:1 1 auto;width:100%;border:0;background:#fff'
+        // Drag the bottom-right corner to resize; double-click the title bar to toggle near-fullscreen.
+        const grip = document.createElement('div')
+        grip.title = '拖动调整大小'
+        grip.style.cssText = 'position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;z-index:2;background:linear-gradient(135deg,transparent 0 55%,rgba(0,0,0,.22) 55% 60%,transparent 60% 70%,rgba(0,0,0,.22) 70% 75%,transparent 75%)'
+        grip.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault()
+          const sx = ev.clientX, sy = ev.clientY
+          const r = d.getBoundingClientRect()
+          const sw = r.width, sh = r.height
+          const move = (e) => {
+            d.style.width = Math.max(300, sw + (e.clientX - sx)) + 'px'
+            d.style.height = Math.max(240, sh + (e.clientY - sy)) + 'px'
+          }
+          const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+          window.addEventListener('pointermove', move)
+          window.addEventListener('pointerup', up)
+        })
+        let saved = null
+        bar.addEventListener('dblclick', () => {
+          if (saved) { d.style.left = saved.left; d.style.top = saved.top; d.style.width = saved.width; d.style.height = saved.height; saved = null; return }
+          const r = d.getBoundingClientRect()
+          saved = { left: d.style.left, top: d.style.top, width: d.style.width, height: d.style.height }
+          d.style.left = '8px'; d.style.top = '8px'
+          d.style.width = Math.max(300, (window.innerWidth || 1280) - 16) + 'px'
+          d.style.height = Math.max(240, (window.innerHeight || 800) - 16) + 'px'
+        })
         d.appendChild(bar)
         d.appendChild(fr)
+        d.appendChild(grip)
         document.body.appendChild(d)
         el = d
       }
@@ -6814,6 +6845,7 @@ a.rl-btn-mini { text-decoration: none; }
                       repo, repoInfo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
                       members, providerBase: repoProvider(repo, status.provider) === 'gitee' ? 'https://gitee.com' : 'https://github.com',
                       onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
+                      onLoadEarlier: (page) => api('/thread/comments?repo=' + encodeURIComponent(repo) + '&number=' + selected + '&page=' + encodeURIComponent(page)),
                       onBack: () => { backToListRef.current = true; setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
                       ...(() => {
                         if (!detail) return { issueActions: null, channelActions: null }
