@@ -18,6 +18,12 @@ globalThis.fetch = async (url) => {
   const j = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
   if (u.includes('/me')) return j(me)
   if (u.includes('/channels')) return j({ channels: [channel, { ...channel, number: 12, title: '#设计', assignees: [] }] })
+  // Auto-selection opens a channel now, so the default stub has to answer the
+  // thread detail for it (otherwise detail = {} and ThreadView reads .thread).
+  if (u.includes('/thread?')) {
+    const num = Number((/number=(\d+)/.exec(u) || [])[1]) || 11
+    return j({ repo: 'acme/chat', number: num, thread: { number: num, title: num === 12 ? '#设计' : '#大厅', state: 'open', author: 'me', comments: 0 }, comments: [] })
+  }
   if (u.includes('/threads')) return j({ threads: [] })
   if (u.includes('/inbox')) return j({ entries: [] })
   if (u.includes('/events')) return { ok: false, status: 503 }
@@ -102,7 +108,9 @@ const render = () => {
 let tree
 try {
   tree = render()
-  for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
+  // Auto-selection adds two hops (pick a channel → fetch its detail), so give
+  // the first render a couple more rounds to settle on the open thread.
+  for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
 } catch (e) { console.error('PANEL RENDER THREW:', e.message, '\n', e.stack?.split('\n').slice(0, 5).join('\n')); process.exit(1) }
 try { tree = expand(tree) } catch (e) { console.error('CHILD RENDER THREW:', e.message, '\n', e.cause?.stack?.split('\n').slice(0, 6).join('\n')); process.exit(1) }
 
@@ -124,7 +132,13 @@ let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
 const assert = (c, m) => { if (!c) { console.error('  FAIL', m); process.exitCode = 1 } else ok(m) }
 assert(/大厅/.test(flat) && /设计/.test(flat), 'the ready state renders the channel list')
-assert(!/rl-sub/.test(flat), 'no subscription ★ on channel rows (it lives on the thread page)')
+// No hero home: with channels present, something opens on its own (last
+// opened → first unread → first channel) and the thread view is on screen.
+assert(!/"rl-welcome/.test(flat), 'the empty-state card is not shown when channels exist')
+assert(/rl-composer/.test(flat), 'auto-selection opened a channel (its composer is on screen)')
+// Scope to the channel rows: the thread on screen (auto-opened) has its own ★.
+{ const teamBlock = flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))
+  assert(!/rl-sub/.test(teamBlock), 'no subscription ★ on channel rows (it lives on the thread page)') }
 assert(!/条消息/.test(flat), 'no message-count / time meta line on channel rows')
 assert(!/全部/.test(flat), 'no show-all switch: every visible channel is listed, subscription only orders/tones it')
 assert(/设计/.test(flat), 'an unsubscribed channel stays in the list')

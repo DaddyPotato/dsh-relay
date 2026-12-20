@@ -545,7 +545,8 @@ await t('ThreadContextPanel: inline textareas, save a changed slot, report error
 await t('Welcome: both actions fire; ThreadList empty/error/loading states', async () => {
   const fired = []
   let tree = await mount(mod.Welcome, { onNewChannel: () => fired.push('channel'), onNewIssue: () => fired.push('issue') })
-  assert(/把话接下去/.test(show(tree)), 'headline')
+  assert(/这个仓库还没有频道/.test(show(tree)), 'one-line empty state, not a hero card')
+  assert(!/把话接下去/.test(show(tree)), 'the slogan card is gone')
   clickText(tree, /新建频道/); clickText(tree, /新建 Issue/)
   assert(fired.join(',') === 'channel,issue', 'actions fire')
   const base = { threads: [], selected: null, onSelect() {} }
