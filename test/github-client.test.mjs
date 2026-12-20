@@ -617,3 +617,46 @@ await t('searchRepos: an org repo outside the first /user/repos page is found by
   assert.deepEqual(out.map((r) => r.name), ['acme-org/dsh-relay'])
   assert.deepEqual(await client.searchRepos('  '), [])
 })
+
+await t('taskHierarchy parses parent + subIssuesSummary across GraphQL pages', async () => {
+  const { client, calls } = makeClient((url, init) => {
+    const body = JSON.parse(init.body)
+    assert.equal(new URL(url).pathname, '/graphql')
+    assert.deepEqual(body.variables, { owner: 'acme', name: 'pair-mesh', cursor: calls.length === 1 ? null : 'c1' })
+    if (calls.length === 1) return json({ data: { repository: { issues: { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [
+      { number: 12, subIssuesSummary: { total: 2, completed: 1 }, parent: null },
+      { number: 13, subIssuesSummary: { total: 0, completed: 0 }, parent: { number: 12, repository: { nameWithOwner: 'acme/pair-mesh' } } },
+    ] } } } })
+    return json({ data: { repository: { issues: { pageInfo: { hasNextPage: false, endCursor: 'c2' }, nodes: [
+      { number: 14, subIssuesSummary: { total: 0, completed: 0 }, parent: { number: 5, repository: { nameWithOwner: 'acme/other' } } },
+    ] } } } })
+  })
+  const h = await client.taskHierarchy('acme/pair-mesh')
+  assert.equal(calls.length, 2)
+  assert.deepEqual(h['12'], { parent: null, total: 2, completed: 1 })
+  assert.deepEqual(h['13'].parent, { repo: 'acme/pair-mesh', number: '12' })
+  assert.deepEqual(h['14'].parent, { repo: 'acme/other', number: '5' })
+})
+
+await t('addSubIssue / removeSubIssue resolve the database id then call the REST sub-issue endpoints', async () => {
+  const seen = []
+  const { client } = makeClient((url, init) => {
+    const u = new URL(url)
+    seen.push({ method: init.method, pathname: u.pathname, body: init.body !== undefined && init.body !== null ? JSON.parse(init.body) : null })
+    if (u.pathname === '/repos/acme/child/issues/7') return json({ id: 12345, number: 7 })
+    if (u.pathname === '/repos/acme/parent/issues/3/sub_issues' && init.method === 'POST') return json({ number: 3 })
+    if (u.pathname === '/repos/acme/parent/issues/3/sub_issue' && init.method === 'DELETE') return json({})
+    return json({ message: 'unexpected ' + u.pathname }, { status: 500 })
+  })
+  const r = await client.addSubIssue('acme/parent', 3, 'acme/child', 7)
+  assert.equal(r.ok, true)
+  assert.deepEqual(seen[0], { method: 'GET', pathname: '/repos/acme/child/issues/7', body: null })
+  assert.equal(seen[1].method, 'POST')
+  assert.equal(seen[1].pathname, '/repos/acme/parent/issues/3/sub_issues')
+  assert.deepEqual(seen[1].body, { sub_issue_id: 12345, replace_parent: true })
+  await client.removeSubIssue('acme/parent', 3, 'acme/child', 7)
+  assert.equal(seen[3].method, 'DELETE')
+  assert.equal(seen[3].pathname, '/repos/acme/parent/issues/3/sub_issue')
+  assert.deepEqual(seen[3].body, { sub_issue_id: 12345 })
+  await assert.rejects(() => client.addSubIssue('acme/parent', 3, 'acme/parent', 3), /own sub-issue/)
+})

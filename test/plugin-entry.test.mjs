@@ -184,11 +184,17 @@ async function startMockGitHub() {
           number: 13, title: parsed.title, state: 'open', user: { login: 'tester' }, comments: 0,
           created_at: '2026-12-19T12:00:00Z', updated_at: '2026-12-19T12:00:00Z',
           html_url: 'https://github.com/acme/pair-mesh/issues/13', body: parsed.body || '',
-          labels: (parsed.labels || []).map((name) => ({ name })), assignees: [],
+          labels: (parsed.labels || []).map((name) => ({ name })), assignees: [], id: 7013,
         }
         ;(state.created ??= []).push(issue)
         send(201, issue)
       })
+    }
+    if (req.method === 'POST' && p === '/repos/acme/pair-mesh/issues/12/sub_issues') {
+      return readBodyLater((b) => { (state.subIssues ??= []).push({ parent: '12', id: b.sub_issue_id, replace: b.replace_parent }); send(201, { number: 12 }) })
+    }
+    if (req.method === 'DELETE' && p === '/repos/acme/pair-mesh/issues/12/sub_issue') {
+      return readBodyLater((b) => { state.subIssues = (state.subIssues || []).filter((x) => x.id !== b.sub_issue_id); send(200, {}) })
     }
     if (req.method === 'GET' && p === '/repos/acme/pair-mesh/issues/13') return send(200, state.created?.at(-1) ?? { message: 'Not Found' })
     if (req.method === 'PATCH' && p === '/repos/acme/pair-mesh/issues/13') {
@@ -1455,6 +1461,14 @@ await t('collaboration: relay_task creates a relay-task issue through the mock, 
   assert.equal(accepted2.status, 200); assert.equal(accepted2.body.task.owner, 'tester')
   await assert.rejects(() => tool('relay_task').execute({ action: 'bogus', repo: 'acme/pair-mesh', number: '13' }, {}), /action must be/)
   await assert.rejects(() => tool('relay_task').execute({ action: 'create', repo: 'acme/pair-mesh' }, {}), /title/)
+})
+
+await t('collaboration: relay_task update accepts a parent and links it as a GitHub sub-issue', async () => {
+  // Issue 13 was created by the previous relay_task test; attach it to #12.
+  const moved = await tool('relay_task').execute({ action: 'update', repo: 'acme/pair-mesh', number: '13', parent: '#12' }, {})
+  assert.equal(moved.task.parent, 'acme/pair-mesh#12')
+  assert.ok((mock.state.subIssues || []).some((x) => x.parent === '12' && x.id === 7013 && x.replace === true), 'native sub-issue add called with replace_parent')
+  await assert.rejects(() => tool('relay_task').execute({ action: 'update', repo: 'acme/pair-mesh', number: '13', parent: 'not a ref' }, {}), /invalid parent/)
 })
 
 await t('collaboration: relay_request asks with a marker, the reply comes back to the requesting Session, list/close work', async () => {

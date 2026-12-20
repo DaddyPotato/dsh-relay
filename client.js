@@ -374,6 +374,16 @@ window.__ModuleLoader__.load({
       " 的一次进度询问。": "’s one-time check-in only.",
       "更多": "More",
       "默认项目": "Default projects",
+      "已移出父任务": "Unlinked from its parent",
+      "已新建父任务并归并": "Created a parent task and grouped this task under it",
+      "已归并到父任务": "Grouped under the parent task",
+      "新建父任务": "New parent task",
+      "或新建父任务标题…": "Or a new parent task title…",
+      "选择父任务…": "Choose a parent task…",
+      "收起子任务": "Collapse sub-tasks",
+      "展开子任务": "Expand sub-tasks",
+      "移出": "Unlink",
+      "归并": "Group",
       "唤醒当前会话的 Agent，让它在本地解决冲突并把结果推回 PR 分支": "Wake this Session’s Agent to resolve the conflict locally and push the result back to the PR branch",
       "让 Agent 处理冲突": "Let the Agent resolve the conflict",
       "条待处理": " pending",
@@ -2539,6 +2549,12 @@ a.rl-btn-mini { text-decoration: none; }
   .rl-scroll { scroll-behavior: auto; }
 }.rl-nav-count { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .rl-nav-count .rl-inbox-badge { margin-left: auto; font-variant-numeric: tabular-nums; }
+.rl-task-node { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rl-task-children { display: flex; flex-direction: column; gap: 2px; margin-left: 14px; padding-left: 10px; border-left: 2px solid var(--rl-rule); }
+.rl-task-toggle { appearance: none; border: 0; background: transparent; color: var(--rl-muted); font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 6px; cursor: pointer; flex: 0 0 auto; }
+.rl-task-toggle:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-task-merge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px 10px; padding: 8px 10px; border-radius: var(--rl-r-row); background: var(--rl-surface-2); }
+.rl-task-merge .rl-input, .rl-task-merge .rl-select { height: 28px; min-width: 130px; flex: 1 1 160px; font-size: var(--rl-fs-12-5); }
 
 `
 
@@ -6856,6 +6872,13 @@ a.rl-btn-mini { text-decoration: none; }
       const [error, setError] = useState('')
       const [busy, setBusy] = useState('')
       const [note, setNote] = useState('')
+      // Parent/child view: a task's sub-issues (native GitHub sub-issues that
+      // are relay tasks) fold under it. A task can be grouped under an
+      // existing task or under a newly created parent task; unlink reverses it.
+      const [collapsed, setCollapsed] = useState({})
+      const [mergeFor, setMergeFor] = useState('')
+      const [mergeParent, setMergeParent] = useState('')
+      const [newParentTitle, setNewParentTitle] = useState('')
       const load = () => api('/tasks').then((d) => { setTasks(d.tasks || []); setProposals(d.proposals || []); setError('') }).catch((e) => setError(String((e && e.message) || e)))
       useEffect(() => { let cancelled = false; api('/tasks').then((d) => { if (!cancelled) { setTasks(d.tasks || []); setProposals(d.proposals || []); setError('') } }).catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) }); return () => { cancelled = true } }, [])
       const decide = async (path, id, okNote) => {
@@ -6866,8 +6889,77 @@ a.rl-btn-mini { text-decoration: none; }
         setBusy(path); setNote('')
         try { await api(path, { method: 'POST', body }); setNote(okNote); await load() } catch (e) { setNote('失败：' + String((e && e.message) || e)) } finally { setBusy('') }
       }
+      const allTasks = Array.isArray(tasks) ? tasks : []
+      const byId = new Map(allTasks.map((t) => [t.id, t]))
+      const childrenOf = new Map()
+      for (const t of allTasks) {
+        if (t.parent && t.parent !== t.id && byId.has(t.parent)) {
+          if (!childrenOf.has(t.parent)) childrenOf.set(t.parent, [])
+          childrenOf.get(t.parent).push(t)
+        }
+      }
+      const isChildTask = (t) => Boolean(t.parent && t.parent !== t.id && byId.has(t.parent))
+      const roots = allTasks.filter((t) => !isChildTask(t))
+      const descendants = (t) => {
+        const out = new Set(); const stack = [...(childrenOf.get(t.id) || [])]
+        while (stack.length) {
+          const x = stack.pop()
+          if (out.has(x.id)) continue
+          out.add(x.id)
+          for (const k of childrenOf.get(x.id) || []) stack.push(k)
+        }
+        return out
+      }
+      const toggleMerge = (t) => {
+        if (mergeFor === t.id) { setMergeFor(''); return }
+        setMergeFor(t.id); setMergeParent(''); setNewParentTitle('')
+      }
+      const submitParent = (t, body, okNote) => { setMergeFor(''); act('/tasks/parent', body, okNote) }
+      const renderTask = (t, depth, seen) => {
+        if (!t || seen.has(t.id)) return null
+        seen.add(t.id)
+        const kids = (childrenOf.get(t.id) || []).filter((k) => !seen.has(k.id))
+        const hasProgress = t.subIssues && Number(t.subIssues.total) > 0
+        const total = hasProgress ? Number(t.subIssues.total) : kids.length
+        const completed = hasProgress ? Number(t.subIssues.completed) : kids.filter((k) => k.status === 'done').length
+        const folded = Boolean(collapsed[t.id])
+        const mergeOpen = mergeFor === t.id
+        const blockedParents = descendants(t)
+        const candidates = allTasks.filter((x) => x.id !== t.id && !blockedParents.has(x.id))
+        return h('div', { key: t.id, className: 'rl-task-node' + (depth ? ' is-child' : '') },
+          h('div', { className: 'rl-inbox-row' + (t.status === 'done' ? ' is-done' : '') },
+            h('span', { className: 'rl-inbox-kind' + (t.status === 'done' ? ' rl-inbox-kind-muted' : '') }, TASK_STATUS_LABELS[t.status] || t.status),
+            h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
+              h('span', { className: 'rl-inbox-title' }, t.title),
+              h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.owner ? ' · 负责人 @' + t.owner : '') + (total ? ' · 子任务 ' + completed + '/' + total : '') + (t.parent && !byId.has(t.parent) ? ' · 父 ' + t.parent : '') + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · 请求 @' + t.handoffTo + ' 接手' : '')),
+            ),
+            h('span', { className: 'rl-inbox-actions' },
+              kids.length
+                ? h('button', { type: 'button', className: 'rl-task-toggle', 'aria-expanded': folded ? 'false' : 'true', 'aria-label': folded ? '展开子任务' : '收起子任务', onClick: () => setCollapsed((v) => ({ ...v, [t.id]: !v[t.id] })) }, folded ? '▸' : '▾')
+                : null,
+              t.handoffTo
+                ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/accept', { repo: t.repo, number: t.number }, '已接手 ' + t.repo + '#' + t.number) }, '接手')
+                : (!t.owner ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/claim', { repo: t.repo, number: t.number }, '已认领 ' + t.repo + '#' + t.number) }, '认领') : null),
+              t.parent
+                ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/parent', { repo: t.repo, number: t.number, parent: '' }, '已移出父任务') }, '移出')
+                : h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy !== '', 'aria-expanded': mergeOpen ? 'true' : 'false', onClick: () => toggleMerge(t) }, '归并'),
+            ),
+          ),
+          mergeOpen ? h('div', { key: 'merge', className: 'rl-task-merge' },
+            h('select', { className: 'rl-input rl-select', 'aria-label': '选择父任务', value: mergeParent, onChange: (e) => setMergeParent(e && e.target ? e.target.value : '') },
+              h('option', { value: '' }, '选择父任务…'),
+              ...candidates.map((c) => h('option', { key: c.id, value: c.id }, c.title + ' · ' + c.repo + ' #' + c.number)),
+            ),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: busy !== '' || !mergeParent, onClick: () => submitParent(t, { repo: t.repo, number: t.number, parent: mergeParent }, '已归并到父任务') }, '归并'),
+            h('input', { className: 'rl-input', placeholder: '或新建父任务标题…', value: newParentTitle, onChange: (e) => setNewParentTitle(e && e.target ? e.target.value : '') }),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: busy !== '' || !newParentTitle.trim(), onClick: () => submitParent(t, { repo: t.repo, number: t.number, newParentTitle: newParentTitle.trim() }, '已新建父任务并归并') }, '新建父任务'),
+          ) : null,
+          kids.length && !folded ? h('div', { key: 'kids', className: 'rl-task-children' }, kids.map((k) => renderTask(k, depth + 1, seen))) : null,
+        )
+      }
+      const seen = new Set()
       return h('div', { className: 'rl-root rl-page rl-inbox-page' },
-        h(PageBar, { title: '任务', count: tasks ? tasks.length + proposals.length : null, onBack }),
+        h(PageBar, { title: '任务', count: tasks ? roots.length + proposals.length : null, onBack }),
         h('div', { className: 'rl-inbox-body' },
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
           note ? h('div', { className: 'rl-notice', role: 'status' }, note) : null,
@@ -6887,20 +6979,9 @@ a.rl-btn-mini { text-decoration: none; }
             ))),
           ) : null,
           h('section', { className: 'rl-inbox-section' },
-            h('h3', { className: 'rl-section-title' }, '我的任务' + (tasks && tasks.length ? ' · ' + tasks.length : '')),
+            h('h3', { className: 'rl-section-title' }, '我的任务' + (tasks && tasks.length ? ' · ' + roots.length : '')),
             tasks && tasks.length
-              ? h('div', { className: 'rl-inbox-list' }, tasks.map((t) => h('div', { key: t.id, className: 'rl-inbox-row' + (t.status === 'done' ? ' is-done' : '') },
-                  h('span', { className: 'rl-inbox-kind' + (t.status === 'done' ? ' rl-inbox-kind-muted' : '') }, TASK_STATUS_LABELS[t.status] || t.status),
-                  h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
-                    h('span', { className: 'rl-inbox-title' }, t.title),
-                    h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.owner ? ' · 负责人 @' + t.owner : '') + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · 请求 @' + t.handoffTo + ' 接手' : '')),
-                  ),
-                  h('span', { className: 'rl-inbox-actions' },
-                    t.handoffTo
-                      ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/accept', { repo: t.repo, number: t.number }, '已接手 ' + t.repo + '#' + t.number) }, '接手')
-                      : (!t.owner ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/claim', { repo: t.repo, number: t.number }, '已认领 ' + t.repo + '#' + t.number) }, '认领') : null),
-                  ),
-                )))
+              ? h('div', { className: 'rl-inbox-list' }, roots.map((t) => renderTask(t, 0, seen)))
               : h('div', { className: 'rl-empty' },
                   error ? '' : (tasks === null ? '正在读取…'
                     : h('span', { className: 'rl-empty-title' }, '还没有共享任务。'))),

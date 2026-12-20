@@ -1576,7 +1576,7 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'relay_task',
     host: 'independent',
-    description: 'Shared project task: an issue labelled relay-task carrying owner, executor, dependencies, acceptance and deliverable. Actions: list (by repo or by project, across all repos of the project), create, update, claim (owner+executor+in_progress), handoff (ask another member; owner changes only when they accept), accept. A dependency is repo#number of another task; the task is blocked until that task is done.',
+    description: 'Shared project task: an issue labelled relay-task carrying owner, executor, dependencies, acceptance and deliverable. Actions: list (by repo or by project, across all repos of the project), create, update, claim (owner+executor+in_progress), handoff (ask another member; owner changes only when they accept), accept. A dependency is repo#number of another task; the task is blocked until that task is done. For multi-step work prefer ONE parent task with sub-issues rather than many flat sibling tasks: pass parent (repo#number, or #number in the same repo) on create to create a child, and on update to move an existing task under a parent (empty string unlinks it). Parent/child is a GitHub sub-issue relation and is separate from deps.',
     parameters: {
       action: { type: 'string', required: true, description: 'list | create | update | claim | handoff | accept' },
       repo: { type: 'string', description: 'Repository owner/name, optionally provider-qualified.' },
@@ -1587,6 +1587,7 @@ export function apply(ctx, config) {
       owner: { type: 'string', description: 'Owner login.' },
       executor: { type: 'string', description: 'Agent expected to execute it.' },
       deps: { type: 'string', description: 'Comma-separated dependency refs like acme/api#12.' },
+      parent: { type: 'string', description: 'Parent issue for this task: repo#number, or #number in the same repo. On create links it as a GitHub sub-issue; on update moves/links it; empty string on update unlinks. GitHub only.' },
       acceptance: { type: 'string', description: 'Acceptance condition.' },
       deliverable: { type: 'string', description: 'Deliverable, e.g. PR or issue ref.' },
       status: { type: 'string', description: 'todo | in_progress | waiting | done' },
@@ -1609,14 +1610,16 @@ export function apply(ctx, config) {
       const deps = args.deps ? String(args.deps).split(',').map((d) => d.trim()).filter(Boolean) : undefined
       if (action === 'list') return { tasks: await t.list({ repo: repo || undefined, project: args.project || undefined }) }
       if (!repo) throw new ToolArgsError(['repo is required for ' + action])
-      if (action === 'create') return { task: await t.create({ repo, title: args.title, body: args.body || '', owner: args.owner || '', executor: args.executor || '', deps, acceptance: args.acceptance || '', deliverable: args.deliverable || '' }) }
+      if (action === 'create') return { task: await t.create({ repo, title: args.title, body: args.body || '', owner: args.owner || '', executor: args.executor || '', deps, acceptance: args.acceptance || '', deliverable: args.deliverable || '', parent: args.parent || '' }) }
       if (action === 'update') {
         const patch = {}
         for (const k of ['owner', 'executor', 'acceptance', 'deliverable', 'status']) if (args[k] !== undefined && args[k] !== '') patch[k] = args[k]
         if (deps !== undefined) patch.deps = deps
         if (!number) throw new ToolArgsError(['number is required for update'])
         if (patch.status === 'done') await state.service.setIssueState({ repo, number, state: 'closed' })
-        return { task: await t.update(repo, number, patch) }
+        let task = await t.update(repo, number, patch)
+        if (args.parent !== undefined) task = await t.setParent(repo, number, args.parent)
+        return { task }
       }
       if (!number) throw new ToolArgsError(['number is required for ' + action])
       if (action === 'claim') return { task: await t.claim(repo, number, args.login || selfLogin()) }
@@ -1915,6 +1918,16 @@ export function apply(ctx, config) {
       conventionsApprove: (id) => conventions.approve(id, { by: selfLogin() }),
       conventionsReject: (id) => conventions.reject(id),
       taskClaim: (repo, number) => tasksFor().claim(repo, number, selfLogin()),
+      taskSetParent: async (repo, number, parent, newParentTitle) => {
+        const t = tasksFor()
+        const title = String(newParentTitle ?? '').trim()
+        if (title) {
+          // "归并到新父任务": create the umbrella task, then link the old task.
+          const created = await t.create({ repo, title })
+          return t.setParent(repo, number, `${repo}#${created.number}`)
+        }
+        return t.setParent(repo, number, parent)
+      },
       taskPropose: (p) => taskProposals.add({ ...p, by: selfLogin() }),
       taskProposalsList: (repo) => taskProposals.list({ repo }),
       taskProposalConfirm: (id) => taskProposals.confirm(id, (p) => tasksFor().create({ repo: p.repo, title: p.title, body: p.source ? '来自讨论：@' + p.source.author + '：' + String(p.source.body || '').slice(0, 500) : '', owner: p.owner, deps: p.deps, acceptance: p.acceptance })),

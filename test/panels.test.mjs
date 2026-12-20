@@ -429,6 +429,73 @@ await t('TasksView: error state, populated rows with deps/handoff, claim and acc
   assert(/已接手 acme\/ui#3/.test(show(tree)), 'accept note')
 })
 
+await t('TasksView: sub-issues fold under their parent with progress; collapse, 归并, 新建父任务 and 移出 post /tasks/parent', async () => {
+  const mk = (over = {}) => ({ repo: 'acme/api', owner: 'alice', status: 'todo', deps: [], subIssues: { total: 0, completed: 0 }, ...over })
+  const tasks = [
+    mk({ id: 'acme/api#1', number: '1', title: '登录整套', status: 'in_progress', subIssues: { total: 2, completed: 1 } }),
+    mk({ id: 'acme/api#2', number: '2', title: '登录页', status: 'in_progress', parent: 'acme/api#1' }),
+    mk({ id: 'acme/api#3', number: '3', title: '验证码', status: 'done', parent: 'acme/api#1' }),
+    mk({ id: 'acme/api#4', number: '4', title: '未被归并' }),
+  ]
+  routes = { '/tasks': { tasks, proposals: [] }, '/tasks/parent': { task: {} } }
+  let tree = await mount(mod.TasksView, { openThread() {} })
+  let s = show(tree)
+  assert(/子任务 1\/2/.test(s), 'progress from the sub-issue summary: ' + s)
+  const kidsBoxes = findAll(tree, byClass(/rl-task-children/))
+  assert(kidsBoxes.length === 1, 'one children container')
+  assert(/登录页/.test(show(kidsBoxes[0])) && /验证码/.test(show(kidsBoxes[0])), 'children nested under the parent')
+  // collapse the parent: the children disappear, the parent row stays
+  findAll(tree, byClass(/rl-task-toggle/))[0].props.onClick({})
+  tree = await settle(mod.TasksView, { openThread() {} })
+  assert(!/登录页/.test(show(tree)) && /登录整套/.test(show(tree)), 'collapse hides sub-issues only')
+  findAll(tree, byClass(/rl-task-toggle/))[0].props.onClick({})
+  tree = await settle(mod.TasksView, { openThread() {} })
+  assert(/登录页/.test(show(tree)), 'expand brings them back')
+
+  const row4 = findAll(tree, byClass(/rl-task-node/)).find((n) => show(n).includes('未被归并'))
+  const groupBtn = findAll(row4, (n) => n.type === 'button' && texts(n).join('') === '归并')[0]
+  assert(groupBtn, 'root task offers 归并')
+  groupBtn.props.onClick()
+  tree = await settle(mod.TasksView, { openThread() {} })
+  const picker = findAll(tree, (n) => n.type === 'select')[0]
+  assert(picker, 'parent picker shown')
+  // descendants of the candidate can't create a cycle — task #1 is fine to pick for #4
+  picker.props.onChange({ target: { value: 'acme/api#1' } })
+  tree = await settle(mod.TasksView, { openThread() {} })
+  const mergeBox = findAll(tree, byClass(/rl-task-merge/))[0]
+  assert(mergeBox, 'merge panel present')
+  const confirm = findAll(mergeBox, (n) => n.type === 'button' && texts(n).join('') === '归并')[0]
+  assert(confirm, 'confirm 归并 present')
+  confirm.props.onClick()
+  tree = await settle(mod.TasksView, { openThread() {} })
+  let post = calls.filter((c) => c.method === 'POST' && c.u.includes('/tasks/parent')).at(-1)
+  assert(post && post.body.repo === 'acme/api' && post.body.number === '4' && post.body.parent === 'acme/api#1', '归并 posts the chosen parent: ' + JSON.stringify(post))
+  assert(/已归并到父任务/.test(show(tree)), 'note confirms grouping')
+
+  // 新建父任务 from another root task
+  const row4b = findAll(tree, byClass(/rl-task-node/)).find((n) => show(n).includes('未被归并'))
+  findAll(row4b, (n) => n.type === 'button' && texts(n).join('') === '归并')[0].props.onClick()
+  tree = await settle(mod.TasksView, { openThread() {} })
+  const input = findAll(tree, (n) => n.type === 'input' && /父任务标题/.test(n.props.placeholder || ''))[0]
+  assert(input, 'new-parent input shown')
+  input.props.onChange({ target: { value: '  账号体系  ' } })
+  tree = await settle(mod.TasksView, { openThread() {} })
+  const createParent = findAll(tree, (n) => n.type === 'button' && texts(n).join('') === '新建父任务')[0]
+  assert(createParent && !createParent.props.disabled, '新建父任务 enabled')
+  createParent.props.onClick()
+  tree = await settle(mod.TasksView, { openThread() {} })
+  post = calls.filter((c) => c.method === 'POST' && c.u.includes('/tasks/parent')).at(-1)
+  assert(post && post.body.newParentTitle === '账号体系' && !('parent' in post.body), 'new parent title trimmed and posted: ' + JSON.stringify(post))
+
+  // 移出 child #2 (unlink)
+  const row2 = findAll(tree, byClass(/rl-task-node/)).find((n) => show(n).includes('登录页') && show(n).includes('移出'))
+  assert(row2, 'child row offers 移出')
+  findAll(row2, (n) => n.type === 'button' && texts(n).join('') === '移出')[0].props.onClick()
+  await settle(mod.TasksView, { openThread() {} })
+  post = calls.filter((c) => c.method === 'POST' && c.u.includes('/tasks/parent')).at(-1)
+  assert(post && post.body.number === '2' && post.body.parent === '', '移出 posts an empty parent: ' + JSON.stringify(post))
+})
+
 await t('RequestsView: empty, error, answered vs. pending rows, and openThread', async () => {
   routes = { '/requests': fail(503, 'no book') }
   let tree = await mount(mod.RequestsView, { openThread() {} })

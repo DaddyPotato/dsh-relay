@@ -96,6 +96,31 @@ function fakeRouter() {
     async updateIssue(repo, n, patch) { calls.push(['updateIssue', repo, n, Object.keys(patch)]); const i = issues.get(key(repo, n)); Object.assign(i, patch); return { ...i } },
     async setAssignees(repo, n, logins) { calls.push(['setAssignees', repo, n, logins]); const i = issues.get(key(repo, n)); i.assignees = logins; return { ...i } },
     async ensureLabel(repo, name) { calls.push(['ensureLabel', repo, name]) },
+    async addSubIssue(parentRepo, parentNumber, childRepo, childNumber) {
+      calls.push(['addSubIssue', parentRepo, parentNumber, childRepo, childNumber])
+      const c = issues.get(key(childRepo, childNumber)); if (!c) throw new Error('404')
+      c.parent = `${parentRepo}#${parentNumber}`
+      return { ok: true }
+    },
+    async removeSubIssue(parentRepo, parentNumber, childRepo, childNumber) {
+      calls.push(['removeSubIssue', parentRepo, parentNumber, childRepo, childNumber])
+      const c = issues.get(key(childRepo, childNumber))
+      if (c && c.parent === `${parentRepo}#${parentNumber}`) c.parent = ''
+      return { ok: true }
+    },
+    async taskHierarchy(repo) {
+      const out = {}
+      for (const i of issues.values()) {
+        if (i.repo !== repo) continue
+        const kids = [...issues.values()].filter((x) => x.parent === `${repo}#${i.number}`)
+        out[String(i.number)] = {
+          parent: i.parent ? { repo: i.parent.split('#')[0], number: i.parent.split('#')[1] } : null,
+          total: kids.length,
+          completed: kids.filter((k) => k.state === 'closed').length,
+        }
+      }
+      return out
+    },
   }
 }
 
@@ -133,6 +158,49 @@ await t('tasks: claim, request handoff then accept — the owner only changes on
   const accepted = await tasks.acceptHandoff('acme/frontend', created.number, 'chen')
   assert.equal(accepted.owner, 'chen'); assert.equal(accepted.handoffTo, '')
   assert.deepEqual(router.issues.get(`acme/frontend#${created.number}`).assignees, ['chen'])
+})
+
+await t('tasks: create with parent and list expose the native sub-issue hierarchy with progress', async () => {
+  const router = fakeRouter(); const projects = new Projects([{ name: 'login', repos: ['acme/frontend'] }])
+  const tasks = new Tasks({ router, projects })
+  const parent = await tasks.create({ repo: 'acme/frontend', title: '登录整套' })
+  const child = await tasks.create({ repo: 'acme/frontend', title: '登录页', parent: '#' + parent.number })
+  assert.equal(child.parent, `acme/frontend#${parent.number}`, 'same-repo #number resolves to the repo')
+  assert.ok(router.calls.some((c) => c[0] === 'addSubIssue' && c[1] === 'acme/frontend' && c[2] === parent.number && c[3] === 'acme/frontend' && c[4] === child.number), 'native link created')
+  let list = await tasks.list({ project: 'login' })
+  let p = list.find((x) => x.id === parent.id), c = list.find((x) => x.id === child.id)
+  assert.equal(c.parent, `acme/frontend#${parent.number}`)
+  assert.deepEqual(p.subIssues, { total: 1, completed: 0 })
+  await router.updateIssue('acme/frontend', child.number, { state: 'closed' })
+  list = await tasks.list({ project: 'login' })
+  p = list.find((x) => x.id === parent.id)
+  assert.deepEqual(p.subIssues, { total: 1, completed: 1 }, 'progress follows the closed sub-issue')
+  // move to another parent, then unlink (no parent -> flat again)
+  const other = await tasks.create({ repo: 'acme/frontend', title: '账号体系' })
+  const moved = await tasks.setParent('acme/frontend', child.number, `acme/frontend#${other.number}`)
+  assert.equal(moved.parent, `acme/frontend#${other.number}`)
+  const unlinked = await tasks.setParent('acme/frontend', child.number, '')
+  assert.equal(unlinked.parent, '')
+  assert.ok(router.calls.some((c) => c[0] === 'removeSubIssue' && c[2] === other.number && c[4] === child.number), 'remove called on the current parent')
+  // validation: self-parent and malformed references never reach the tracker
+  const before = router.calls.filter((c) => c[0] === 'addSubIssue').length
+  await assert.rejects(() => tasks.setParent('acme/frontend', child.number, '#' + child.number), /own parent/)
+  await assert.rejects(() => tasks.setParent('acme/frontend', child.number, 'not valid'), /invalid parent/)
+  assert.equal(router.calls.filter((c) => c[0] === 'addSubIssue').length, before)
+})
+
+await t('tasks: list without hierarchy support (Gitee) stays flat; parent there is refused before creating anything', async () => {
+  const router = fakeRouter()
+  delete router.taskHierarchy; delete router.addSubIssue; delete router.removeSubIssue
+  const projects = new Projects([{ name: 'login', repos: ['acme/frontend'] }])
+  const tasks = new Tasks({ router, projects })
+  const parent = await tasks.create({ repo: 'acme/frontend', title: '父' })
+  const list = await tasks.list({ project: 'login' })
+  assert.equal(list.find((t) => t.id === parent.id).parent, '')
+  assert.deepEqual(list.find((t) => t.id === parent.id).subIssues, { total: 0, completed: 0 })
+  const before = router.issues.size
+  await assert.rejects(() => tasks.create({ repo: 'acme/frontend', title: '子', parent: '#' + parent.number }), /sub-issues/)
+  assert.equal(router.issues.size, before, 'no orphan issue is created when the parent cannot be linked')
 })
 
 await t('tasks: a dependency blocks the task until it is done (by task id or deliverable)', () => {

@@ -323,6 +323,20 @@ test('tasks: list merges proposals, claim/accept validate input and map domain e
   assert.equal((await drive(base({ taskAccept: async () => ({}) }), '/tasks/claim', { method: 'POST', body: { repo: 'a/b', number: 7 } })).status, 503)
 })
 
+test('POST /tasks/parent forwards repo/number/parent/newParentTitle and maps errors to 400', async () => {
+  assert.equal((await drive(base(), '/tasks/parent', { method: 'POST', body: { repo: 'a/b', number: 1 } })).status, 503)
+  const seen = []
+  const deps = base({ taskSetParent: async (...a) => { seen.push(a); return { ok: true, parent: a[2] } } })
+  const r = await drive(deps, '/tasks/parent', { method: 'POST', body: { repo: 'a/b', number: 7, parent: '#3' } })
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.__body, { task: { ok: true, parent: '#3' } })
+  assert.deepEqual(seen[0], ['a/b', '7', '#3', ''])
+  await drive(deps, '/tasks/parent', { method: 'POST', body: { repo: 'a/b', number: '7', newParentTitle: ' 登录整套 ' } })
+  assert.deepEqual(seen[1], ['a/b', '7', '', ' 登录整套 '])
+  assert.equal((await drive(deps, '/tasks/parent', { method: 'POST', body: { parent: '#3' } })).status, 400, 'repo + number required')
+  assert.equal((await drive(base({ taskSetParent: async () => { throw new Error('invalid parent reference: x') } }), '/tasks/parent', { method: 'POST', body: { repo: 'a/b', number: 1, parent: 'x' } })).status, 400)
+})
+
 test('conventions: read merges proposals; propose validates; approve/reject need an id and map errors', async () => {
   assert.equal((await drive(base(), '/conventions')).status, 503)
   const deps = base({
