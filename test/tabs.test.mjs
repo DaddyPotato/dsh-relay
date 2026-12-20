@@ -344,6 +344,26 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert(/rl-thread-avatar/.test(flat(t2)) && /rl-thread-when/.test(flat(t2)), 'collapsed preview shows last-replier avatar and time')
   })
 
+  await t('ThreadView: replies to a deleted comment stay grouped under one quiet tombstone', async () => {
+    const orphans = [
+      { id: 1, author: 'me', body: 'still here', createdAt: '2026-12-19T09:30:00Z', url: 'u1' },
+      { id: 2, author: 'you', body: 'reply to deleted', createdAt: '2026-12-19T09:40:00Z', url: 'u2', replyTo: 99 },
+      { id: 3, author: 'me', body: 'another reply', createdAt: '2026-12-19T09:41:00Z', url: 'u3', replyTo: 99 },
+    ]
+    const tree = await mount(P, { detail: { ...detail, comments: orphans } })
+    const s = show(tree)
+    assert(/该帖子已删除/.test(s), 'deleted parent leaves an explicit placeholder')
+    assert(/reply to deleted/.test(s) && /another reply/.test(s), 'surviving replies remain visible')
+    assert.equal((s.match(/该帖子已删除/g) || []).length, 1, 'one tombstone per deleted parent, not per reply')
+    assert(/2 条回复/.test(s), 'both replies belong to the same collapsed thread')
+    const tl = mod.withDeletedTombstones(orphans)
+    assert.equal(tl.length, 4)
+    assert.equal(tl[1].deleted, true)
+    assert.equal(tl[2].replyTo, tl[1].id)
+    assert.equal(tl[3].replyTo, tl[1].id)
+    assert.equal(mod.withDeletedTombstones([{ id: 1 }]).length, 1, 'a deleted leaf with no replies cannot be reconstructed from GitHub')
+  })
+
   await t('ThreadView: edit own comment → save posts /comment/update; delete asks then posts /comment/delete', async () => {
     let tree = await mount(P, {})
     const more = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '更多操作')[0]

@@ -1644,6 +1644,35 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * A deleted GitHub comment disappears from the API, but replies still carry
+     * its id in the hidden reply marker. Keep the thread shape with an empty
+     * tombstone — no author, body, time or actions are invented — so surviving
+     * replies stay grouped together instead of becoming unrelated roots.
+     * A deleted leaf with no replies leaves no trace in the API.
+     */
+    function withDeletedTombstones(comments) {
+      const rows = Array.isArray(comments) ? comments : []
+      const present = new Set(rows.map((c) => String(c.id)))
+      const ghosts = new Map()
+      const out = []
+      for (const c of rows) {
+        const parentKey = c && c.replyTo != null ? String(c.replyTo) : ''
+        let ghost = null
+        if (parentKey && !present.has(parentKey)) {
+          if (!ghosts.has(parentKey)) {
+            ghost = { id: 'deleted:' + parentKey, deleted: true, author: '', body: '', createdAt: '', replyTo: null }
+            ghosts.set(parentKey, ghost)
+            out.push(ghost)
+          }
+          ghost = ghosts.get(parentKey)
+        }
+        if (ghost) out.push({ ...c, replyTo: ghost.id })
+        else out.push(c)
+      }
+      return out
+    }
+
+    /**
      * Body for POST /wake. A manual wake is the composer's "let the Agent take
      * over": the comment the human picked "回复" on, and what they had typed
      * (not sent yet), are the Agent's context — without them it reads the whole
@@ -2115,6 +2144,7 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-agent-mark { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--rl-accent); color: #fff; box-shadow: 0 0 0 2px var(--rl-bg); }
 .rl-agent-mark svg { display: block; }
 .rl-msg-body { flex: 1; min-width: 0; }
+.rl-msg-deleted-text { color: var(--rl-muted); font-size: var(--rl-fs-13-5); font-style: italic; line-height: 1.5; padding: 2px 0; }
 .rl-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
 .rl-msg-head-grouped { min-height: 0; padding: 0 0 2px; }
 .rl-msg.is-grouped { padding-top: 2px; }
@@ -3211,11 +3241,14 @@ a.rl-btn-mini { text-decoration: none; }
       }
 
       // Group flat comments into Slack-like threads using replyTo (hidden marker).
-      const byId = new Map(comments.map((c) => [c.id, c]))
+      // A deleted parent is represented by an empty tombstone when replies still
+      // reference it, so they stay together under "该帖子已删除".
+      const timeline = withDeletedTombstones(comments)
+      const byId = new Map(timeline.map((c) => [c.id, c]))
       const rootIdOf = new Map()
       const roots = []
       const childrenOf = new Map()
-      for (const c of comments) {
+      for (const c of timeline) {
         let cur = c
         let guard = 0
         while (cur && cur.replyTo && byId.has(cur.replyTo) && guard++ < 30) cur = byId.get(cur.replyTo)
@@ -3246,7 +3279,8 @@ a.rl-btn-mini { text-decoration: none; }
         // sat in the flat list); replies look at the previous reply in the thread.
         const siblings = depth === 0 ? roots : (childrenOf.get(rootIdOf.get(c.id)) || [])
         const prev = idx > firstVisible ? siblings[idx - 1] : null
-        const grouped = shouldGroup(prev, c, { depth })
+        const deleted = Boolean(c.deleted)
+        const grouped = !deleted && shouldGroup(prev, c, { depth })
         const tone = avatarTone(c.author)
         const isMine = Boolean(viewerLogin && c.author === viewerLogin)
         const editing = editingId === c.id
@@ -3256,8 +3290,10 @@ a.rl-btn-mini { text-decoration: none; }
         // An Agent reply wears its owner's face — the GitHub avatar — with an
         // unmistakable spark badge on top. The name stays the owner's login.
         const agentFace = marks.agent && facts && facts.avatarUrl ? facts.avatarUrl : ''
-        return h('div', { key: c.id, className: 'rl-msg' + (grouped ? ' is-grouped' : '') + (marks.agent ? ' is-agent' : '') },
-          grouped
+        return h('div', { key: c.id, className: 'rl-msg' + (grouped ? ' is-grouped' : '') + (marks.agent ? ' is-agent' : '') + (deleted ? ' rl-msg-deleted' : '') },
+          deleted
+            ? h('span', { className: 'rl-msg-avatar rl-msg-avatar-empty', 'aria-hidden': 'true' })
+            : grouped
             ? h('span', { className: 'rl-msg-avatar rl-msg-avatar-empty', 'aria-hidden': 'true' })
             : h('span', { className: 'rl-msg-avatar' + (marks.agent ? ' rl-msg-avatar-agent' : '') + (agentFace ? ' has-face' : ''), 'aria-hidden': 'true', style: agentFace ? undefined : { background: tone[0], color: tone[1] } },
                 agentFace
@@ -3266,6 +3302,7 @@ a.rl-btn-mini { text-decoration: none; }
                   : marks.agent ? h(SparkIcon, { size: 15 }) : String(c.author || '?').slice(0, 1).toUpperCase(),
               ),
           h('div', { className: 'rl-msg-body' },
+            ...(deleted ? [h('div', { className: 'rl-msg-deleted-text' }, '该帖子已删除')] : [
             grouped ? null : h('div', { className: 'rl-msg-head' },
               h(AuthorButton, {
                 id: 'h:' + c.id,
@@ -3345,6 +3382,7 @@ a.rl-btn-mini { text-decoration: none; }
                 h('button', { type: 'button', className: 'rl-reaction-option rl-reaction-option-close', 'aria-label': '关闭', onClick: () => setPickerId(null) }, h(XIcon)),
               ) : null,
             ) : null,
+            ]),
             depth === 0 && (childrenOf.get(c.id) || []).length ? (() => {
               const replies = childrenOf.get(c.id) || []
               const collapsed = Boolean(collapsedThreads[c.id])
@@ -7622,6 +7660,7 @@ a.rl-btn-mini { text-decoration: none; }
       replyBannerLabel,
       replyBody,
       wakeBody,
+      withDeletedTombstones,
       conflictWakeNote,
       openLinkTitle,
       migrateStoragePrefix,
