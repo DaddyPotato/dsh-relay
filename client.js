@@ -579,6 +579,7 @@ window.__ModuleLoader__.load({
       [/^已连接为 @(.+)$/, 'Connected as @$1'],
       [/^已选择 (.+)，正在打开…$/, 'Selected $1 — opening…'],
       [/^发消息到 (.+)$/, 'Message $1'],
+      [/^在 (.+) 发一条帖子…$/, 'Post in $1…'],
       [/^@(.+) 已答复$/, '@$1 answered'],
       [/^已回复 @(.+)$/, 'Replied to @$1'],
       [/^已请求 @(.+) 接手$/, 'Requested @$1 to take over'],
@@ -2277,6 +2278,13 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-inbox-kind-quiet { background: var(--rl-surface-2); color: var(--rl-ink); }
 .rl-inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 24px; }
 button.rl-inbox-main { appearance: none; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+/* Inbox notification row: kind chip, then the body. Title + preview take the
+   whole width; meta and the actions share the foot line. */
+.rl-inbox-notify-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rl-inbox-notify-body > .rl-inbox-main { flex: 0 0 auto; width: 100%; align-items: stretch; }
+.rl-inbox-notify-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.rl-inbox-notify-foot > .rl-inbox-meta { flex: 1 1 auto; min-width: 0; }
+.rl-inbox-notify-foot > .rl-inbox-actions { flex: 0 0 auto; margin-left: auto; }
 .rl-inbox-main-button:hover .rl-inbox-title { color: var(--rl-accent-ink); }
 .rl-inbox-title { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .rl-inbox-meta { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -2553,7 +2561,7 @@ a.rl-btn-mini { text-decoration: none; }
      */
     function RepoLine({ strip, repo }) {
       return strip.tone === 'none'
-        ? h('span', { className: 'rl-meta rl-repo', title: repo }, repo)
+        ? h('span', { className: 'rl-meta rl-repo', title: (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' · ' + String(repo || '').replace(/^(?:github|gitee):/i, '') }, String(repo || '').replace(/^(?:github|gitee):/i, ''))
         : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
     }
 
@@ -3384,7 +3392,7 @@ a.rl-btn-mini { text-decoration: none; }
             ? h('div', { className: 'rl-channel-intro' },
                 h('span', { className: 'rl-channel-intro-tag', style: { background: channelTone[0], color: channelTone[1] } }, channelName(t.title)),
                 t.body ? h('p', { className: 'rl-channel-intro-topic' }, t.body) : null,
-                h('p', { className: 'rl-channel-intro-hint' }, '还没有消息，来说第一句。'),
+                h('p', { className: 'rl-channel-intro-hint' }, '还没有帖子，来发第一条。'),
               )
             : null,
           !channelActions && !loading && roots.length === 0
@@ -3438,7 +3446,7 @@ a.rl-btn-mini { text-decoration: none; }
           h('div', { className: 'rl-composer-box' },
             h('textarea', {
               ref: draftRef, rows: 1,
-              className: 'rl-textarea', value: draft, placeholder: channelActions ? '发消息到 ' + channelName(t.title) : '发消息到 ' + t.title, 'aria-label': '写评论',
+              className: 'rl-textarea', value: draft, placeholder: channelActions ? '在 ' + channelName(t.title) + ' 发一条帖子…' : '发消息到 ' + t.title, 'aria-label': '写评论',
               onChange: (e) => setDraft(e.target.value),
               onKeyDown: (e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendNow() }
@@ -6823,6 +6831,13 @@ a.rl-btn-mini { text-decoration: none; }
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
       const [tick, setTick] = useState(0)
+      // Newer npm release? The Host asks the registry (cached 6h); only a real update shows a notice.
+      const [updateInfo, setUpdateInfo] = useState(null)
+      useEffect(() => {
+        let cancelled = false
+        api('/update').then((d) => { if (!cancelled && d && d.hasUpdate) setUpdateInfo(d) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [])
       const [accepting, setAccepting] = useState(0)
       const [dismissing, setDismissing] = useState(0)
       const [quiet, setQuiet] = useState({})
@@ -6991,6 +7006,10 @@ a.rl-btn-mini { text-decoration: none; }
               h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: !!projectBusy, onClick: () => answerInboxProject('ungrouped') }, '不用，放到未分组'),
             ),
           ) : null,
+          updateInfo ? h('div', { className: 'rl-notice rl-update-notice', role: 'status' },
+            h('span', { className: 'rl-update-text' }, '接力有新版本 v' + updateInfo.latest + '（当前 v' + updateInfo.current + '）——在 Plugins 里更新，或运行 npm i @dsh-relay/relay@latest'),
+            h('a', { className: 'rl-btn rl-btn-ghost rl-btn-mini', href: updateInfo.url || 'https://www.npmjs.com/package/@dsh-relay/relay', target: '_blank', rel: 'noreferrer noopener' }, '查看版本'),
+          ) : null,
           section === 'alerts' ? h('div', { className: 'rl-group' }, h(AlertSettings)) : null,
           section === 'add' ? h('div', { className: 'rl-inbox-section' },
             h(FollowupForm, { busy, onSave: save, onCancel: () => setSection('') })) : null,
@@ -7026,27 +7045,35 @@ a.rl-btn-mini { text-decoration: none; }
             loading
               ? h(SkeletonList, { rows: 2 })
               : inbox.length
-                ? h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: 'inbox:' + e.seq, className: 'rl-inbox-row' },
+                ? h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: 'inbox:' + e.seq, className: 'rl-inbox-row rl-inbox-notify' },
                     h('span', { className: 'rl-inbox-kind' }, INBOX_REASONS[e.reason] || e.reason || '通知'),
-                    h('button', { type: 'button', className: 'rl-inbox-main', onClick: () => openEntry(e) },
-                      h('span', { className: 'rl-inbox-title' }, e.title || (e.repo + '#' + e.number)),
-                      e.preview ? h('span', { className: 'rl-inbox-preview' },
-                        (e.preview.author ? '@' + e.preview.author + '：' : '') + String(e.preview.body || '')) : null,
-                      h('span', { className: 'rl-inbox-meta' }, e.repo + ' #' + e.number + (e.receivedAt ? ' · ' + ago(new Date(e.receivedAt).toISOString()) : '')),
-                    ),
-                    h('span', { className: 'rl-inbox-actions' },
-                      h('button', {
-                        type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini rl-inbox-accept',
-                        disabled: accepting !== 0, 'aria-busy': accepting === e.seq ? 'true' : 'false',
-                        title: '让 Agent 阅读这条线程并代你回复',
-                        onClick: () => accept(e),
-                      }, accepting === e.seq ? '代回中…' : '代回'),
-                      h('button', {
-                        type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-inbox-dismiss',
-                        disabled: dismissing === e.seq, 'aria-busy': dismissing === e.seq ? 'true' : 'false',
-                        title: '忽略：不唤醒 Agent，直接丢掉这条通知',
-                        onClick: () => dismiss(e),
-                      }, dismissing === e.seq ? '忽略中…' : '忽略'),
+                    // The body takes the full width beside the kind chip: title
+                    // and preview are one line each at full width; meta and the
+                    // two actions share the foot, so the buttons never squeeze
+                    // the preview down to a stub.
+                    h('div', { className: 'rl-inbox-notify-body' },
+                      h('button', { type: 'button', className: 'rl-inbox-main', onClick: () => openEntry(e) },
+                        h('span', { className: 'rl-inbox-title' }, e.title || (e.repo + '#' + e.number)),
+                        e.preview ? h('span', { className: 'rl-inbox-preview' },
+                          (e.preview.author ? '@' + e.preview.author + '：' : '') + String(e.preview.body || '')) : null,
+                      ),
+                      h('div', { className: 'rl-inbox-notify-foot' },
+                        h('span', { className: 'rl-inbox-meta' }, e.repo + ' #' + e.number + (e.receivedAt ? ' · ' + ago(new Date(e.receivedAt).toISOString()) : '')),
+                        h('span', { className: 'rl-inbox-actions' },
+                          h('button', {
+                            type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini rl-inbox-accept',
+                            disabled: accepting !== 0, 'aria-busy': accepting === e.seq ? 'true' : 'false',
+                            title: '让 Agent 阅读这条线程并代你回复',
+                            onClick: () => accept(e),
+                          }, accepting === e.seq ? '代回中…' : '代回'),
+                          h('button', {
+                            type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-inbox-dismiss',
+                            disabled: dismissing === e.seq, 'aria-busy': dismissing === e.seq ? 'true' : 'false',
+                            title: '忽略：不唤醒 Agent，直接丢掉这条通知',
+                            onClick: () => dismiss(e),
+                          }, dismissing === e.seq ? '忽略中…' : '忽略'),
+                        ),
+                      ),
                     ),
                   )))
                 : null,
