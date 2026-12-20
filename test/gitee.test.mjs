@@ -392,4 +392,25 @@ await t('Gitee PR threads fetch detail/comments from pulls endpoints; comments p
   assert.ok(calls.some((c) => c.path === '/repos/o/r/pulls/comments/700' && c.init.method === 'DELETE'), 'pull fallback used')
 })
 
+await t('uploadImage commits the image under .relay/attachments (default branch) and returns a raw URL', async () => {
+  const calls = []
+  const { client } = makeGitee((u, init) => {
+    const p = u.pathname.replace(/^\/api\/v5/, '')
+    calls.push({ p, method: init.method, body: init.body, q: u.searchParams })
+    if (p === '/repos/o/r' && init.method === 'GET') return json({ default_branch: 'main' })
+    if (init.method === 'POST' && p.startsWith('/repos/o/r/contents/.relay/attachments/')) return json({ content: { sha: 's' }, commit: { sha: 'c' } })
+    return json({ message: 'unexpected ' + p }, { status: 404 })
+  })
+  const bytes = Buffer.from([1, 2, 3])
+  const out = await client.uploadImage('o/r', { name: 'shot.png', contentType: 'image/png', data: bytes })
+  assert.match(out.url, /^https:\/\/gitee\.com\/o\/r\/raw\/main\/\.relay\/attachments\/[a-z0-9]+-[0-9a-f]{8}\.png$/)
+  const post = calls.find((c) => c.method === 'POST')
+  assert.ok(post, 'contents POST sent')
+  const rel = new URL(out.url).pathname.split('/raw/main/')[1]
+  assert.equal(post.p, '/repos/o/r/contents/' + rel)
+  const form = new URLSearchParams(post.body)
+  assert.equal(form.get('content'), bytes.toString('base64'))
+  assert.equal(form.get('branch'), 'main')
+  assert.match(form.get('message'), /relay: attach shot\.png/)
+})
 console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

@@ -470,6 +470,56 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert.equal(draft, '@me /agent ', 'agent mention inserts "@me /agent " (slash route, no emoji)')
   })
 
+  await t('composer images: file picker uploads base64 and inserts markdown; pasting an image uploads instead of pasting text', async () => {
+    const prevFetch = globalThis.fetch
+    const prevFR = globalThis.FileReader
+    const uploads = []
+    globalThis.fetch = async (url, init = {}) => {
+      if (init.method === 'POST' && String(url).includes('/upload/image')) {
+        const body = JSON.parse(init.body)
+        uploads.push(body)
+        return ok({ url: 'https://img.test/' + uploads.length + '.png' })
+      }
+      return ok({})
+    }
+    globalThis.FileReader = class {
+      readAsDataURL(file) { this.result = 'data:' + file.type + ';base64,' + file.b64; if (typeof this.onload === 'function') this.onload() }
+    }
+    try {
+      draft = ''
+      let tree = await mount(withTextarea(mk), {})
+      const fileInput = findAll(tree, (n) => n.type === 'input' && n.props && n.props.type === 'file')[0]
+      assert(fileInput && fileInput.props.accept === 'image/*', 'composer exposes an image file input')
+      assert(findButton(tree, /添加图片/), 'an image button exists')
+      fileInput.props.onChange({ target: { files: [{ name: 'shot.png', type: 'image/png', size: 5, b64: 'aGVsbG8=' }], value: 'x' } })
+      for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r, 10)); tree = await settle(withTextarea(mk), {}) }
+      assert.equal(uploads.length, 1, 'one upload posted')
+      assert.equal(uploads[0].repo, 'acme/chat')
+      assert.equal(uploads[0].name, 'shot.png'); assert.equal(uploads[0].contentType, 'image/png'); assert.equal(uploads[0].data, 'aGVsbG8=')
+      assert(/!\[shot\.png\]\(https:\/\/img\.test\/1\.png\)/.test(draft), 'markdown image inserted: ' + draft)
+      // paste an image from the clipboard: intercepted, uploaded, inserted
+      const ta = findAll(tree, (n) => n.type === 'textarea' && n.props && n.props['aria-label'] === '写评论')[0]
+      assert(ta && typeof ta.props.onPaste === 'function', 'composer textarea handles paste')
+      let prevented = 0
+      ta.props.onPaste({ clipboardData: { files: [], items: [{ getAsFile: () => ({ name: 'clip.png', type: 'image/png', size: 4, b64: 'eHl6' }) }] }, preventDefault() { prevented++ } })
+      for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r, 10)); tree = await settle(withTextarea(mk), {}) }
+      assert.equal(uploads.length, 2, 'paste uploaded the image')
+      assert.equal(uploads[1].name, 'clip.png'); assert.equal(uploads[1].data, 'eHl6')
+      assert.equal(prevented, 1, 'the default paste was prevented for an image')
+      assert(/!\[clip\.png\]\(https:\/\/img\.test\/2\.png\)/.test(draft), 'pasted image markdown appended: ' + draft)
+      // a non-image paste is left to the textarea (not uploaded, not prevented)
+      prevented = 0
+      const before = uploads.length
+      ta.props.onPaste({ clipboardData: { files: [{ name: 'a.txt', type: 'text/plain', size: 1 }], items: [] }, preventDefault() { prevented++ } })
+      await new Promise((r) => setTimeout(r, 20))
+      assert.equal(prevented, 0, 'plain text paste is not intercepted')
+      assert.equal(uploads.length, before, 'no upload for non-images')
+    } finally {
+      globalThis.fetch = prevFetch
+      globalThis.FileReader = prevFR
+    }
+  })
+
   await t('channel header: a private repo gets one quiet lock + 私有; public stays unmarked (tooltip only)', async () => {
     const ca = {
       subscribed: true, onToggleSub() {}, pinned: false, onTogglePin() {}, onInvite() {}, onEdit() {},
@@ -610,7 +660,9 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
   const table = R('| a | b |\n|---|---|\n| 1 | 2 |')
   assert.ok(/rl-md-table|table/.test(table) || /1/.test(table), 'table rows survive')
   const img = R('![alt](https://x/y.png)')
-  assert.ok(/img|alt/.test(img), 'image renders or degrades to alt text')
+  assert.ok(/rl-md-image/.test(img) && /"src":"https:\/\/x\/y.png"/.test(img) && /"alt":"alt"/.test(img), 'markdown image renders as a lazy <img> inside a link')
+  const badImg = R('![x](javascript:alert(1))')
+  assert.ok(!/javascript:/.test(badImg), 'a javascript: image src is not emitted')
   const q = R('> quoted\n> more')
   assert.ok(/blockquote/.test(q), 'blockquote rendered')
   const fence = R('```js\nlet x = 1\n```')

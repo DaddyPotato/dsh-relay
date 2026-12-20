@@ -660,3 +660,29 @@ await t('addSubIssue / removeSubIssue resolve the database id then call the REST
   assert.deepEqual(seen[3].body, { sub_issue_id: 12345 })
   await assert.rejects(() => client.addSubIssue('acme/parent', 3, 'acme/parent', 3), /own sub-issue/)
 })
+
+await t('uploadImage posts raw bytes to uploads.github.com user-attachments with repository id + bearer token', async () => {
+  const seen = []
+  const { client } = makeClient(async (url, init) => {
+    const u = new URL(url)
+    seen.push({ host: u.hostname, path: u.pathname, q: u.searchParams, method: init.method, headers: init.headers, body: init.body })
+    if (u.hostname === 'api.example') return json({ id: 4242 })
+    if (u.hostname === 'uploads.github.com') return json({ url: 'https://github.com/user-attachments/assets/abc-123' }, { status: 201 })
+    return json({ message: 'unexpected ' + u.hostname }, { status: 500 })
+  })
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+  const out = await client.uploadImage('acme/pair-mesh', { name: 'shot.png', contentType: 'image/png', data: png })
+  assert.deepEqual(out, { url: 'https://github.com/user-attachments/assets/abc-123' })
+  assert.equal(seen[0].host, 'api.example'); assert.equal(seen[0].path, '/repos/acme/pair-mesh')
+  const up = seen[1]
+  assert.equal(up.host, 'uploads.github.com'); assert.equal(up.path, '/user-attachments/assets')
+  assert.equal(up.method, 'POST')
+  assert.equal(up.q.get('name'), 'shot.png'); assert.equal(up.q.get('content_type'), 'image/png'); assert.equal(up.q.get('repository_id'), '4242')
+  assert.equal(up.headers.Authorization, 'Bearer test-token'); assert.equal(up.headers['Content-Type'], 'image/png')
+  assert.deepEqual(up.body, png)
+  // rejection from the upload endpoint surfaces the server's message
+  const bad = makeClient((url) => new URL(url).hostname === 'api.example'
+    ? json({ id: 1 })
+    : json({ message: 'content_type is not included in the list' }, { status: 422 }))
+  await assert.rejects(() => bad.client.uploadImage('acme/pair-mesh', { contentType: 'text/html', data: Buffer.from('x') }), /GitHub image upload failed \(422\): content_type is not included/)
+})

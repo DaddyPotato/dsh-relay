@@ -1911,6 +1911,10 @@ export function apply(ctx, config) {
         })
         return { repos: saved ?? list.filter((x) => keyOf(x) !== keyOf(r)) }
       },
+      uploadImage: async (repo, file) => {
+        if (!state.service) throw new Error(state.error ?? 'Chat is still starting')
+        return state.service.uploadImage({ repo, ...file })
+      },
       getChatConfig: () => ({
         chatRepo: String(config.chatRepo ?? '').trim(),
         // Ordered, de-duplicated, chatRepo first; blank entries dropped.

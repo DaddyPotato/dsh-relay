@@ -374,6 +374,14 @@ window.__ModuleLoader__.load({
       " 的一次进度询问。": "’s one-time check-in only.",
       "更多": "More",
       "默认项目": "Default projects",
+      "上传没有返回图片地址": "The upload returned no image URL",
+      "当前环境无法读取图片": "Images cannot be read in this environment",
+      "只能发送图片": "Only images can be sent",
+      "图片太大（上限 8 MB）": "Image is too large (max 8 MB)",
+      "上传图片中…": "Uploading image…",
+      "选择图片": "Choose images",
+      "添加图片（也可以直接粘贴或拖入）": "Add an image (you can also paste or drop one)",
+      "添加图片": "Add image",
       "已移出父任务": "Unlinked from its parent",
       "已新建父任务并归并": "Created a parent task and grouped this task under it",
       "已归并到父任务": "Grouped under the parent task",
@@ -1101,7 +1109,7 @@ window.__ModuleLoader__.load({
       // carries the Agent mark (🤖 | :robot: | /agent) after OR before it.
       // The mark is a GitHub-side routing signal; here it is consumed and
       // the renderer draws the Agent avatar chip instead of the emoji.
-      const re = /(?<code>`[^`]+`)|(?<link>\[(?<text>[^\]]+)\]\((?<href>[^)\s]+)\))|(?<strong>\*\*[^*]+\*\*)|(?<dunder>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\*[^*\n]+\*)|(?<und>_[^_\n]+_)|(?<mentionAgent>@[A-Za-z0-9][A-Za-z0-9_.-]*\s*(?:🤖|:robot:|\/agent\b))|(?<agentMention>(?:🤖|:robot:|\/agent\b)\s*@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<mention>@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<agentCmd>\/agent\b)|(?<url>https?:\/\/[^\s<>()]+)/g
+      const re = /(?<image>!\[(?<alt>[^\]]*)\]\((?<src>[^)\s]+)\))|(?<code>`[^`]+`)|(?<link>\[(?<text>[^\]]+)\]\((?<href>[^)\s]+)\))|(?<strong>\*\*[^*]+\*\*)|(?<dunder>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\*[^*\n]+\*)|(?<und>_[^_\n]+_)|(?<mentionAgent>@[A-Za-z0-9][A-Za-z0-9_.-]*\s*(?:🤖|:robot:|\/agent\b))|(?<agentMention>(?:🤖|:robot:|\/agent\b)\s*@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<mention>@[A-Za-z0-9][A-Za-z0-9_.-]*)|(?<agentCmd>\/agent\b)|(?<url>https?:\/\/[^\s<>()]+)/g
       const AGENT_MARK = /\s*(?:🤖|:robot:|\/agent\b)\s*/g
       const loginOf = (tok) => tok.replace(AGENT_MARK, '').replace(/^@/, '')
       let last = 0
@@ -1111,7 +1119,17 @@ window.__ModuleLoader__.load({
         if (m.index > last) out.push(s.slice(last, m.index))
         const g = m.groups
         const tok = m[0]
-        if (g.code) out.push(h('code', { key: keyPrefix + '-c' + i, className: 'rl-inline-code' }, tok.slice(1, -1)))
+        if (g.image) {
+          // Only http(s) images become <img>. Clicking opens the original in a
+          // new tab; loading is lazy and the alt text doubles as the caption.
+          const src = SAFE_URL.test(g.src) ? g.src : null
+          if (src) {
+            out.push(h('a', { key: keyPrefix + '-img' + i, className: 'rl-md-image-link', href: src, target: '_blank', rel: 'noreferrer noopener', title: g.alt || '图片' },
+              h('img', { className: 'rl-md-image', src, alt: g.alt || '图片', loading: 'lazy', decoding: 'async' })))
+          } else {
+            out.push(g.alt || '')
+          }
+        } else if (g.code) out.push(h('code', { key: keyPrefix + '-c' + i, className: 'rl-inline-code' }, tok.slice(1, -1)))
         else if (g.link) {
           const href = SAFE_URL.test(g.href) ? g.href : null
           out.push(href
@@ -1300,6 +1318,13 @@ window.__ModuleLoader__.load({
     }
     function CodeIcon() {
       return h(LineIcon, null, h('path', { d: 'M8 6l-5 6 5 6M16 6l5 6-5 6' }))
+    }
+    function ImageIcon({ size = 15 }) {
+      return h(LineIcon, { size },
+        h('rect', { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }),
+        h('circle', { cx: 8.5, cy: 9.5, r: 1.5 }),
+        h('path', { d: 'm21 15-5-5L5 20' }),
+      )
     }
     function AtIcon() {
       return h(LineIcon, null,
@@ -2562,6 +2587,10 @@ a.rl-btn-mini { text-decoration: none; }
 .rl-task-toggle:hover { background: var(--rl-hover); color: var(--rl-ink); }
 .rl-task-merge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px 10px; padding: 8px 10px; border-radius: var(--rl-r-row); background: var(--rl-surface-2); }
 .rl-task-merge .rl-input, .rl-task-merge .rl-select { height: 28px; min-width: 130px; flex: 1 1 160px; font-size: var(--rl-fs-12-5); }
+.rl-md-image-link { display: inline-block; max-width: 100%; vertical-align: middle; }
+.rl-md-image { display: block; max-width: 100%; max-height: 420px; width: auto; height: auto; border-radius: var(--rl-r-row); border: 1px solid var(--rl-rule); background: var(--rl-surface); }
+.rl-file-input { display: none; }
+.rl-composer .rl-tool[disabled] { opacity: 0.45; cursor: default; }
 
 `
 
@@ -2776,6 +2805,7 @@ a.rl-btn-mini { text-decoration: none; }
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const menuRef = useRef(null)
+      const imageInputRef = useRef(null)
       const [reactions, setReactions] = useState({})
       const [editingId, setEditingId] = useState(null)
       const [editDraft, setEditDraft] = useState('')
@@ -2783,6 +2813,7 @@ a.rl-btn-mini { text-decoration: none; }
       const [flash, setFlash] = useState('')
       const [replyTarget, setReplyTarget] = useState(null)
       const [fmtOpen, setFmtOpen] = useState(false)
+      const [uploading, setUploading] = useState(false)
       useEffect(() => {
         if (!fmtOpen) return undefined
         const onDown = (e) => {
@@ -3025,8 +3056,64 @@ a.rl-btn-mini { text-decoration: none; }
         if (el && typeof el.focus === 'function') el.focus()
       }
 
+      // Insert text at the caret (or append) without losing the rest of the draft.
+      const insertDraftAtCaret = (snippet) => {
+        const el = draftRef.current
+        const value = String(draft || '')
+        const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : value.length
+        const end = el && typeof el.selectionEnd === 'number' ? Math.max(start, el.selectionEnd) : value.length
+        const before = value.slice(0, start)
+        const after = value.slice(end)
+        const lead = before && !/\s$/.test(before) ? '\n' : ''
+        const tail = after && !/^\s/.test(after) ? '\n' : ''
+        if (typeof setDraft === 'function') setDraft(before + lead + snippet + tail + after)
+        if (el && typeof el.focus === 'function') el.focus()
+      }
+      const isImageFile = (f) => Boolean(f && /^image\//i.test(String(f.type || '')))
+      const readImageBase64 = (file) => new Promise((resolve, reject) => {
+        if (typeof FileReader !== 'function') { reject(new Error('当前环境无法读取图片')); return }
+        const reader = new FileReader()
+        reader.onload = () => { const out = String(reader.result || ''); const at = out.indexOf(','); resolve(at >= 0 ? out.slice(at + 1) : out) }
+        reader.onerror = () => reject(new Error('读取图片失败'))
+        reader.readAsDataURL(file)
+      })
+      // Upload picked/pasted/dropped images, then insert their Markdown at the caret.
+      // The comment itself is still sent by the normal Send button.
+      const uploadImages = async (fileList) => {
+        const files = Array.from(fileList || []).filter(isImageFile)
+        if (!files.length) { if (fileList && fileList.length) say('只能发送图片'); return }
+        if (!repo) return
+        setUploading(true)
+        const snippets = []
+        try {
+          for (const file of files) {
+            if (Number(file.size) > 8 * 1024 * 1024) { say('图片太大（上限 8 MB）'); continue }
+            try {
+              const data = await readImageBase64(file)
+              const res = await api('/upload/image', { method: 'POST', body: { repo, name: String(file.name || 'image.png'), contentType: String(file.type || 'image/png'), data } })
+              if (!res || !res.url) throw new Error('上传没有返回图片地址')
+              const alt = String(file.name || 'image').replace(/[\[\]]/g, '').slice(0, 80)
+              snippets.push('![' + alt + '](' + res.url + ')')
+            } catch (e) { say('图片上传失败：' + String((e && e.message) || e)) }
+          }
+          if (snippets.length) insertDraftAtCaret(snippets.join('\n'))
+        } finally { setUploading(false) }
+      }
+      const filesFromEvent = (e) => {
+        const dt = e && (e.clipboardData || e.dataTransfer)
+        if (!dt) return []
+        if (dt.files && dt.files.length) return Array.from(dt.files)
+        if (dt.items && dt.items.length) return Array.from(dt.items).map((it) => (it && typeof it.getAsFile === 'function' ? it.getAsFile() : null)).filter(Boolean)
+        return []
+      }
+      const onPasteOrDropImages = (e) => {
+        const imgs = filesFromEvent(e).filter(isImageFile)
+        if (!imgs.length) return
+        if (e && typeof e.preventDefault === 'function') e.preventDefault()
+        void uploadImages(imgs)
+      }
       const sendNow = () => {
-        if (sending || !draft.trim()) return
+        if (sending || uploading || !draft.trim()) return
         const target = replyTarget ? replyTarget.id : undefined
         // Pass the answered author along: the composer prefixes "@author" so
         // GitHub notifies them (the hidden reply marker never does). The draft
@@ -3499,7 +3586,11 @@ a.rl-btn-mini { text-decoration: none; }
             ]
           }),
         ),
-        h('div', { className: 'rl-composer' },
+        h('div', {
+          className: 'rl-composer',
+          onDragOver: (e) => { const dt = e && e.dataTransfer; if (dt && dt.types && Array.from(dt.types).includes('Files')) { if (typeof e.preventDefault === 'function') e.preventDefault() } },
+          onDrop: onPasteOrDropImages,
+        },
           channelActions && /入门/.test(String(t.title || '')) ? h('div', { className: 'rl-tag-analyze' },
             h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', onClick: () => {
               try { if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(TAG_ANALYZE_PROMPT) } catch { /* clipboard unavailable */ }
@@ -3542,6 +3633,7 @@ a.rl-btn-mini { text-decoration: none; }
               ref: draftRef, rows: 1,
               className: 'rl-textarea', value: draft, placeholder: channelActions ? '在 ' + channelName(t.title) + ' 发一条帖子…' : '发消息到 ' + t.title, 'aria-label': '写评论',
               onChange: (e) => setDraft(e.target.value),
+              onPaste: onPasteOrDropImages,
               onKeyDown: (e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendNow() }
               },
@@ -3558,6 +3650,19 @@ a.rl-btn-mini { text-decoration: none; }
             ) : null,
             h('div', { className: 'rl-composer-toolbar' },
               h('div', { className: 'rl-composer-tools' },
+                h('button', {
+                  type: 'button', className: 'rl-tool', title: '添加图片（也可以直接粘贴或拖入）', 'aria-label': '添加图片', disabled: uploading,
+                  onClick: () => { const el = imageInputRef.current; if (el && typeof el.click === 'function') el.click() },
+                }, h(ImageIcon)),
+                h('input', {
+                  ref: imageInputRef, type: 'file', accept: 'image/*', multiple: true, className: 'rl-file-input', tabIndex: -1, 'aria-hidden': 'true',
+                  'aria-label': '选择图片',
+                  onChange: (e) => {
+                    const picked = e && e.target && e.target.files ? Array.from(e.target.files) : []
+                    void uploadImages(picked)
+                    if (e && e.target) { try { e.target.value = '' } catch { /* some engines lock value */ } }
+                  },
+                }),
                 h('button', { type: 'button', className: 'rl-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => { track('mention.toolbar'); setDraft((draft || '') + '@') } }, h(AtIcon)),
                 h('div', { className: 'rl-menu-wrap' },
                   h('button', {
@@ -3574,6 +3679,7 @@ a.rl-btn-mini { text-decoration: none; }
               h('div', { className: 'rl-composer-actions' },
                 wakeNote ? h('span', { className: 'rl-meta', role: 'status' }, wakeNote) : null,
                 draftNote ? h('span', { className: 'rl-meta', role: 'status' }, draftNote) : null,
+                uploading ? h('span', { className: 'rl-meta', role: 'status' }, '上传图片中…') : null,
                 sending ? h('span', { className: 'rl-meta' }, '发送中…') : null,
                 onWake ? h('button', {
                   type: 'button', className: 'rl-agent-wake',
@@ -3581,7 +3687,7 @@ a.rl-btn-mini { text-decoration: none; }
                   'aria-label': '让 Agent 处理',
                   onClick: () => onWake(replyTarget || null),
                 }, h(SparkIcon, { size: 15 })) : null,
-                h('button', { type: 'button', className: 'rl-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
+                h('button', { type: 'button', className: 'rl-send', disabled: sending || uploading || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
             ),
           ),

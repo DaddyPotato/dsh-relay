@@ -375,6 +375,18 @@ await t('listOrgMembers: returns the organization members offered as channel inv
 })
 
 
+await t('uploadImage: validates the image type, forwards raw bytes and returns markdown', async () => {
+  const calls = []
+  const github = { uploadImage: async (repo, args) => { calls.push([repo, args]); return { url: 'https://example.test/u.png' } } }
+  const svc = new ChatService({ github, config: { repos: ['acme/a'], chatRepo: 'acme/a', channelLabel: 'channel' } })
+  const out = await svc.uploadImage({ repo: 'acme/a', name: 'shot.png', contentType: 'image/png', data: Buffer.from('hi') })
+  assert.equal(out.repo, 'acme/a'); assert.equal(out.url, 'https://example.test/u.png')
+  assert.equal(out.markdown, '![shot.png](https://example.test/u.png)')
+  assert.equal(calls[0][0], 'acme/a'); assert.equal(Buffer.from(calls[0][1].data).toString(), 'hi')
+  await assert.rejects(() => svc.uploadImage({ repo: 'acme/a', name: 'x.html', contentType: 'text/html', data: Buffer.from('x') }), /only image uploads/)
+  await assert.rejects(() => svc.uploadImage({ repo: 'acme/a', name: 'x.png', contentType: 'image/png', data: Buffer.alloc(0) }), /image data is required/)
+})
+
 await t('pullRequest: the intent card gets the PR (description/size/mergeable) + file stats', async () => {
   const { github, calls } = makeStub()
   const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })

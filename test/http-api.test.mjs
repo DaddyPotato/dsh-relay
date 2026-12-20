@@ -337,6 +337,27 @@ test('POST /tasks/parent forwards repo/number/parent/newParentTitle and maps err
   assert.equal((await drive(base({ taskSetParent: async () => { throw new Error('invalid parent reference: x') } }), '/tasks/parent', { method: 'POST', body: { repo: 'a/b', number: 1, parent: 'x' } })).status, 400)
 })
 
+test('POST /upload/image decodes base64, passes raw bytes to uploadImage, and guards empty/oversized data', async () => {
+  const payload = { repo: 'a/b', name: 'x.png', contentType: 'image/png', data: Buffer.from('hello').toString('base64') }
+  assert.equal((await drive(base(), '/upload/image', { method: 'POST', body: payload })).status, 503)
+  const seen = []
+  const deps = base({ uploadImage: async (repo, file) => { seen.push([repo, file]); return { url: 'https://x/y.png', markdown: '![x.png](https://x/y.png)' } } })
+  const r = await drive(deps, '/upload/image', { method: 'POST', body: payload })
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.__body, { url: 'https://x/y.png', markdown: '![x.png](https://x/y.png)' })
+  assert.equal(seen[0][0], 'a/b')
+  assert.equal(seen[0][1].name, 'x.png'); assert.equal(seen[0][1].contentType, 'image/png')
+  assert.equal(Buffer.from(seen[0][1].data).toString(), 'hello', 'base64 decoded to raw bytes')
+  // a data: URL prefix is tolerated
+  await drive(deps, '/upload/image', { method: 'POST', body: { repo: 'a/b', data: 'data:image/png;base64,' + Buffer.from('xy').toString('base64') } })
+  assert.equal(Buffer.from(seen[1][1].data).toString(), 'xy')
+  assert.equal((await drive(deps, '/upload/image', { method: 'POST', body: { repo: 'a/b', data: '' } })).status, 400)
+  assert.equal((await drive(deps, '/upload/image', { method: 'POST', body: { repo: 'a/b', data: Buffer.alloc(8 * 1024 * 1024 + 1).toString('base64') } })).status, 400)
+  const failing = base({ uploadImage: async () => { throw new Error('only image uploads are supported') } })
+  const bad = await drive(failing, '/upload/image', { method: 'POST', body: { repo: 'a/b', data: 'aGk=' } })
+  assert.equal(bad.status, 400); assert.match(bad.__body.error, /only image/)
+})
+
 test('conventions: read merges proposals; propose validates; approve/reject need an id and map errors', async () => {
   assert.equal((await drive(base(), '/conventions')).status, 503)
   const deps = base({
