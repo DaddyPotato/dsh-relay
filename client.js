@@ -1114,7 +1114,11 @@ window.__ModuleLoader__.load({
      * user-attachments (and all other http URLs) load directly.
      */
     function imageSrcFor(url) {
-      const m = /^https?:\/\/gitee\.com\/([^/]+)\/([^/]+)\/raw\/[^/]+\/(\.relay\/attachments\/[^/?#]+)$/.exec(String(url || ''))
+      const raw = String(url || '')
+      if (/^https:\/\/github\.com\/user-attachments\/(?:assets|files)\/[A-Za-z0-9._%~/-]+$/.test(raw)) {
+        return API + '/image?url=' + encodeURIComponent(raw)
+      }
+      const m = /^https?:\/\/gitee\.com\/([^/]+)\/([^/]+)\/raw\/[^/]+\/(\.relay\/attachments\/[^/?#]+)$/.exec(raw)
       if (!m) return url
       return API + '/image?repo=' + encodeURIComponent(m[1] + '/' + m[2]) + '&path=' + encodeURIComponent(m[3])
     }

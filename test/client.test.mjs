@@ -317,6 +317,15 @@ await t('agentMentionBody: the text we POST uses the slash route — never a rob
   assert.equal(mod.agentMentionBody('octocat').includes('🤖'), false, 'no emoji in what we write')
 })
 
+await t('renderMarkdown: GitHub user-attachments load through the authenticated Host image proxy', () => {
+  const tree = mod.renderMarkdown('![image.png](https://github.com/user-attachments/assets/021d90ac-dd69-445d-895b-60b6cf2f8d81)', 'k')
+  const json = JSON.stringify(tree)
+  assert.ok(json.includes('/image?url='), 'proxied through the Host')
+  assert.ok(json.includes(encodeURIComponent('https://github.com/user-attachments/assets/021d90ac-dd69-445d-895b-60b6cf2f8d81')))
+  const external = JSON.stringify(mod.renderMarkdown('![x](https://example.com/a.png)', 'k'))
+  assert.ok(external.includes('https://example.com/a.png'), 'ordinary external images stay direct')
+})
+
 await t('renderMarkdown renders headings, bold, code, lists, fences, quotes and mentions', () => {
   const tree = mod.renderMarkdown('## 标题\n\n**bold** and `code` @bob\n\n- one\n- two\n\n```js\nlet x = 1\n```\n\n> quote')
   const json = JSON.stringify(tree)

@@ -354,6 +354,14 @@ test('GET /image serves only .relay/attachments bytes through readImage with a c
   assert.equal(bad.status, 400); assert.equal(seen.length, before, 'invalid paths never reach the service')
   const failing = base({ getService: () => ({ readImage: async () => { throw new Error('missing') } }) })
   assert.equal((await drive(failing, '/image?repo=a&path=' + encodeURIComponent('.relay/attachments/x.png'))).status, 404)
+  const remote = []
+  const remoteDeps = base({ getService: () => ({ readImage: async (args) => { remote.push(args); return { data: Buffer.from([4, 5]), contentType: 'image/png' } } }) })
+  const { req: rreq, res: rres } = mockReqRes('/image?url=' + encodeURIComponent('https://github.com/user-attachments/assets/abc'))
+  rres.end = (chunk) => { rres.__body = chunk }
+  await createApiHandler(remoteDeps)(rreq, rres)
+  assert.equal(rres.status, 200)
+  assert.deepEqual([...rres.__body], [4, 5])
+  assert.deepEqual(remote[0], { url: 'https://github.com/user-attachments/assets/abc' })
 })
 
 test('GET /update reports the check result without pushing an actionable inbox entry', async () => {
