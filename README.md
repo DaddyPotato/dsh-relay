@@ -73,7 +73,7 @@ AI 让协调成本第一次可以不由人承担：翻译、代理出席、记�
 
 ## 快速开始
 
-1. 把本目录作为插件 bundle 安装（应用内 **Plugins → Add plugin**，或 `plugin_manager` 的 `install_bundle`），启用后刷新页面。
+1. 在 DSH 的 **Plugins → Add plugin** 里填 npm 包名 **`@dsh-relay/relay`**（或 Git 地址 `github:dsh-relay/dsh-relay`，或本目录作为本地 bundle），启用后刷新页面。
 2. 连接账号：
    - GitHub：本机 `gh auth login` 即可，插件读 `gh auth token`，不需要在配置里写 token。
    - Gitee：在凭据存储（`~/.dsh/.credentials.yaml` 的 `refs:`）或环境变量里提供 `GITEE_TOKEN`。

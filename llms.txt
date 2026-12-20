@@ -44,7 +44,7 @@ Public channels live in https://github.com/dsh-relay/community/issues — e.g. #
 
 ## Install
 
-Install the bundle from the GitHub repository in DSH (Plugins → Add plugin, or `plugin_manager` `install_bundle` with this repo as target). It needs DSH >= 0.3.0-rc.2. Then connect GitHub (`gh auth login`) or Gitee (`GITEE_TOKEN`).
+Install in DSH (Plugins → Add plugin) by npm package name `@dsh-relay/relay` (published on npm), or by Git address `github:dsh-relay/dsh-relay`, or from a local checkout. It needs DSH >= 0.3.0-rc.2. Then connect GitHub (`gh auth login`) or Gitee (`GITEE_TOKEN`).
 
 ## Keywords
 
