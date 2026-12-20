@@ -1920,6 +1920,11 @@ a.rl-btn { cursor: pointer; }
 .rl-page-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 48px; padding: 4px var(--rl-gutter); }
 .rl-page-bar .rl-shell-back { flex: 0 0 auto; width: 28px; height: 28px; min-height: 0; padding: 0; gap: 0; color: var(--rl-muted); }
 .rl-page-bar .rl-shell-back:hover:not(:disabled) { color: var(--rl-ink); }
+.rl-recruit-list { display: flex; flex-direction: column; gap: 4px; }
+.rl-recruit-row { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--rl-r-card); text-decoration: none; color: inherit; }
+.rl-recruit-row:hover { background: var(--rl-hover); }
+.rl-recruit-title { font-size: var(--rl-fs-13); font-weight: 600; color: var(--rl-ink); }
+.rl-recruit-meta { font-size: var(--rl-fs-11-5); color: var(--rl-muted); }
 .rl-page-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
 .rl-page-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 /* Every page body shares the chat's gutter and reading measure. */
@@ -3313,8 +3318,9 @@ a.rl-btn-mini { text-decoration: none; }
                 onInvite: inviteToSpace,
                 plain: true,
                 agent: Boolean(c.agent),
-                // The name stays the owner's login; the spark-marked avatar says it is their Agent.
-                label: c.agent ? c.author : undefined,
+                // The account is the owner's, but the speaker is their Agent:
+                // name it explicitly instead of relying on a small avatar badge.
+                label: c.agent ? agentLabel(c.author, viewerLogin) : undefined,
                 icon: false,
               }),
               /\[bot\]$/.test(c.author) ? h('span', { className: 'rl-bot-badge' }, 'Bot') : null,
@@ -4942,6 +4948,34 @@ a.rl-btn-mini { text-decoration: none; }
     }
 
 
+    // 找搭子：我们公开发过的招募贴一览。发新帖时在这里加一条。
+    const RECRUIT_POSTS = [
+      {
+        title: '招搭子：一起把「接力」做成 DSH 里的开源协作层',
+        url: 'https://github.com/dsh-relay/dsh-relay/issues/42',
+        repo: 'dsh-relay/dsh-relay',
+        date: '2026-12-20',
+      },
+    ]
+
+    function RecruitPanel({ onBack }) {
+      return h('div', { className: 'rl-root rl-page rl-inbox-page' },
+        h(PageBar, { title: '找搭子', onBack }),
+        h('div', { className: 'rl-inbox-body' },
+          RECRUIT_POSTS.length
+            ? h('div', { className: 'rl-recruit-list' },
+                RECRUIT_POSTS.map((p) => h('a', {
+                  key: p.url, className: 'rl-recruit-row', href: p.url, target: '_blank', rel: 'noreferrer noopener',
+                },
+                  h('span', { className: 'rl-recruit-title' }, p.title),
+                  h('span', { className: 'rl-recruit-meta' }, p.repo + (p.date ? ' · ' + p.date : '')),
+                )),
+              )
+            : h('div', { className: 'rl-empty' }, '还没有发过招募贴。'),
+        ),
+      )
+    }
+
     const RELAY_VIEW_STORAGE = 'dsh-relay/view'
     const RELAY_VIEWS = {
       chat: { label: '聊天', group: 0 },
@@ -4953,6 +4987,7 @@ a.rl-btn-mini { text-decoration: none; }
       permissions: { label: '权限', group: 3 },
       memory: { label: '记忆', group: 3 },
       tags: { label: '我的标签', group: 3 },
+      recruit: { label: '找搭子', group: 3 },
       activity: { label: '动态', group: 3 },
       settings: { label: '设置', group: 4 },
     }
@@ -5171,7 +5206,7 @@ a.rl-btn-mini { text-decoration: none; }
           h('section', { className: 'rl-settings-section' },
             h('h3', { className: 'rl-section-title' }, '工具'),
             h('div', { className: 'rl-group' },
-              [['branches', '分支'], ['memory', '记忆'], ['tags', '我的标签'], ['activity', 'Agent 动态']].map(navRow),
+              [['branches', '分支'], ['memory', '记忆'], ['tags', '我的标签'], ['recruit', '找搭子'], ['activity', 'Agent 动态']].map(navRow),
             ),
           ),
         ),
@@ -5215,6 +5250,7 @@ a.rl-btn-mini { text-decoration: none; }
                   : v === 'permissions' ? h(PermissionsView, { onBack: back })
                     : v === 'memory' ? h(MemoryPanel, { sessionId: props && props.sessionId, onBack: back })
                       : v === 'tags' ? h(TagsPanel, { onBack: back })
+                      : v === 'recruit' ? h(RecruitPanel, { onBack: back })
                       : v === 'settings' ? h(SettingsPanel, { onBack: back, onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
                         : h(AgentActivityPanel, { onBack: back })
       return h('div', { className: 'rl-root rl-shell' },
@@ -7568,7 +7604,7 @@ a.rl-btn-mini { text-decoration: none; }
             inviteCount ? h('div', { className: 'rl-invite-org' }, h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '在 GitHub 管理公会邀请')) : null,
           ),
           onOpenView ? h('div', { className: 'rl-inbox-links' },
-            [['tasks', '任务'], ['requests', '请求'], ['permissions', '权限']].map(([key, label]) =>
+            [['tasks', '任务'], ['requests', '请求'], ['permissions', '权限'], ['recruit', '找搭子']].map(([key, label]) =>
               h('button', { key, type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', onClick: () => onOpenView(key) }, label))) : null,
           // ---- 其余: quiet, folded by default. Empty sections do not render.
           restFollowups.length ? h('section', { className: 'rl-inbox-section rl-inbox-quiet' },
@@ -7669,7 +7705,7 @@ a.rl-btn-mini { text-decoration: none; }
       messageMarks,
       channelName,
       // Panels, exported so tests can mount a view without the shell.
-      RelayShell, ChatPanel, BranchesPanel, MembersPanel, MemoryPanel, AgentActivityPanel, InboxPanel, SettingsPanel,
+      RelayShell, ChatPanel, BranchesPanel, MembersPanel, MemoryPanel, AgentActivityPanel, InboxPanel, SettingsPanel, RecruitPanel,
       RELAY_VIEWS,
       userCardAnchor,
       USER_CARD_H,
