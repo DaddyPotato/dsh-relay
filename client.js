@@ -1628,6 +1628,38 @@ window.__ModuleLoader__.load({
       return a != null && b != null && String(a) === String(b)
     }
 
+    /**
+     * What should open when nothing is selected (first entry, after archiving
+     * the open thread, after a repo switch). Order:
+     *   1. the last opened item, if it still exists and is open;
+     *   2. the first unread channel;
+     *   3. the first open channel;
+     *   4. the first open issue/PR thread (channels excluded).
+     * Archived and closed items are never picked. Returns { mode, number } or
+     * null when the repo has nothing to open → the one-line empty state.
+     */
+    function pickDefaultSelection({ repo, last, channels, threads, readMap, archived } = {}) {
+      const arch = Array.isArray(archived) ? archived : []
+      const isOpen = (x) => x && x.state !== 'closed' && x.state !== 'rejected'
+      const isArchived = (n) => arch.includes(String(repo || '') + '#' + n)
+      const chan = (Array.isArray(channels) ? channels : []).filter((c) => isOpen(c) && !isArchived(c.number))
+      const chanNums = new Set(chan.map((c) => String(c.number)))
+      const thr = (Array.isArray(threads) ? threads : []).filter((t) => isOpen(t) && !chanNums.has(String(t.number)) && !isArchived(t.number))
+      if (last && last.number != null) {
+        const n = String(last.number)
+        const inChan = chan.find((c) => String(c.number) === n)
+        if (last.mode === 'channels' && inChan) return { mode: 'channels', number: inChan.number }
+        const inThr = thr.find((t) => String(t.number) === n)
+        if (last.mode !== 'channels' && inThr) return { mode: 'threads', number: inThr.number }
+      }
+      const map = readMap && typeof readMap === 'object' ? readMap : {}
+      const unread = chan.find((c) => isChannelUnread(c, String(repo || '') + '#' + c.number, map))
+      if (unread) return { mode: 'channels', number: unread.number }
+      if (chan.length) return { mode: 'channels', number: chan[0].number }
+      if (thr.length) return { mode: 'threads', number: thr[0].number }
+      return null
+    }
+
     function dayDividers(roots, now = Date.now()) {
        const out = new Map()
        const n = new Date(now)
@@ -2162,15 +2194,9 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
    Chat — welcome, forms
    ===================================================================== */
 .rl-main.rl-welcome { align-items: center; justify-content: center; padding: 32px 24px; }
-.rl-welcome-inner { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; max-width: 420px; padding: 32px 24px; border-radius: var(--rl-r-lg); background: var(--rl-surface); }
-.rl-welcome-mark { display: flex; align-items: center; justify-content: center; }
-.rl-welcome-mark svg { display: block; width: 58px; height: 58px; border-radius: var(--rl-r-lg); }
-.rl-welcome-copy { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-.rl-welcome-title { font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
-.rl-welcome-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
-.rl-welcome-btn { min-height: 32px; }
-.rl-welcome-link { min-height: 32px; }
-/* the team's conventions rest under the invitation as plain reading */
+.rl-welcome-empty { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 10px; }
+.rl-welcome-line { color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
+/* the team's conventions rest under the empty line as plain reading */
 .rl-welcome-conventions { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 560px; margin-top: 24px; text-align: left; }
 .rl-welcome-conv-list { display: flex; flex-direction: column; gap: 10px; }
 .rl-welcome-conv { display: flex; flex-direction: column; gap: 2px; }
@@ -2503,7 +2529,6 @@ a.rl-btn-mini { text-decoration: none; }
   .rl-sidebar { width: auto; flex: 1 1 auto; border-right: 0; }
   .rl-back { display: inline-flex; }
   .rl-thread-head { padding-top: 8px; }
-  .rl-welcome-inner { padding: 24px 16px; }
 }
 @media (hover: none) {
   .rl-msg-actions { position: static; opacity: 1; transform: none; pointer-events: auto; margin-top: 4px; justify-content: flex-start; padding: 0; background: transparent; box-shadow: none; }
@@ -3448,6 +3473,12 @@ a.rl-btn-mini { text-decoration: none; }
           }),
         ),
         h('div', { className: 'rl-composer' },
+          channelActions && /入门/.test(String(t.title || '')) ? h('div', { className: 'rl-tag-analyze' },
+            h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', onClick: () => {
+              try { if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(TAG_ANALYZE_PROMPT) } catch { /* clipboard unavailable */ }
+              setFlash('已复制提示词 —— 在本频道回帖，让 Agent 生成你的标签和 relay-profile 块。')
+            } }, '✨ 一键分析我的风格'),
+          ) : null,
           replyTarget ? h('div', { className: 'rl-reply-banner', title: replyTarget.body },
             h(ReplyIcon),
             h('span', { className: 'rl-reply-banner-text' }, replyBannerLabel(replyTarget)),
@@ -3531,11 +3562,12 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
-    /** Create a brand-new issue in the current repo (title required, body optional). */
+    /**
+     * The repo has nothing to open yet (no channel, no open thread): a single
+     * line plus the way in. The project's conventions still rest under it —
+     * a first-time reader should see what the team has agreed.
+     */
     function Welcome({ onNewChannel, onNewIssue, repo }) {
-      // New members read the team's conventions before the first message:
-      // what the project has agreed. They rest under the invitation as plain
-      // reading, so the mark and the two actions stay the first thing seen.
       const [conv, setConv] = useState(null)
       useEffect(() => {
         let cancelled = false
@@ -3545,15 +3577,12 @@ a.rl-btn-mini { text-decoration: none; }
       }, [repo])
       const entries = (conv && Array.isArray(conv.entries)) ? conv.entries : []
       return h('div', { className: 'rl-main rl-welcome' },
-        h('div', { className: 'rl-welcome-inner' },
-          h('div', { className: 'rl-welcome-mark' }, h(RelayMark, { size: 58 })),
-          h('div', { className: 'rl-welcome-copy' },
-            h('h2', { className: 'rl-welcome-title' }, '把话接下去'),
-          ),
-          h('div', { className: 'rl-welcome-actions' },
-            h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-welcome-btn', onClick: onNewChannel }, '新建频道'),
-            h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-welcome-btn rl-welcome-link', onClick: onNewIssue }, '新建 Issue'),
-          ),
+        // Nothing to open in this repo: one line and the way in. Not a hero
+        // card — the empty screen should not outweigh the channels themselves.
+        h('div', { className: 'rl-welcome-empty' },
+          h('span', { className: 'rl-welcome-line' }, '这个仓库还没有频道。'),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', onClick: onNewChannel }, '新建频道'),
+          h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', onClick: onNewIssue }, '新建 Issue'),
         ),
         entries.length ? h('section', { className: 'rl-welcome-conventions' },
           h('h3', { className: 'rl-section-title' }, '项目约定 · ' + entries.length),
@@ -5083,7 +5112,9 @@ a.rl-btn-mini { text-decoration: none; }
       const modeRef = useRef('threads')
       const selectedRef = useRef(null)
       const keepSelectionRef = useRef(false)
-      const restoredRepoRef = useRef('')
+      // 返回 (narrow layout) is the human asking for the list: do not auto-open
+      // anything until they pick a row or the repo changes.
+      const backToListRef = useRef(false)
       const listsForRef = useRef({ threads: '', channels: '' })
       // Keep loaded repo lists and thread pages so switching a Space channel
       // reuses them immediately and only refreshes in the background.
@@ -5306,6 +5337,7 @@ a.rl-btn-mini { text-decoration: none; }
       // Exception: openTeamChannel just picked a channel in the new repo — its
       // selection is deliberate, so don't wipe it in the same turn.
       useEffect(() => {
+        backToListRef.current = false
         if (keepSelectionRef.current) keepSelectionRef.current = false
         else {
           setSelected(null); setDetail(null)
@@ -5457,6 +5489,7 @@ a.rl-btn-mini { text-decoration: none; }
         // here would blank the open thread because the fetch effect only
         // reruns when the selected number actually changes.
         if (sameSelection(selectedRef.current, num)) return
+        if (num != null) backToListRef.current = false
         selectedRef.current = num
         const targetRepo = repoForLast || repo
         const cachedDetail = num != null ? detailCacheRef.current[targetRepo + '#' + num] : null
@@ -5555,36 +5588,26 @@ a.rl-btn-mini { text-decoration: none; }
       // Remember the last channel/issue per workspace and reopen it on entry.
       // Only once per repo, after both lists for that repo have loaded.
       const restoreKey = 'dsh-relay:last:' + (repo || '')
+      // Whenever nothing is selected, fall back to something readable: the last
+      // opened item → first unread channel → first channel → first thread.
+      // (After 「返回」 in the narrow layout the human asked for the list, not
+      // for another thread — backToListRef suppresses the fallback until the
+      // next pick or repo change.) No selection to make → render Welcome.
       useEffect(() => {
-        if (!repo || restoredRepoRef.current === repo) return
-        if (selected != null || newOpen || newChannelOpen || editingChannel) return
+        if (!repo || backToListRef.current) return
+        if (selected != null || newOpen || newChannelOpen || editingChannel || taskSeed) return
         if (channelsLoading || threadsLoading) return
         if (listsForRef.current.threads !== repo || listsForRef.current.channels !== repo) return
-        restoredRepoRef.current = repo
         let last = null
         try {
           const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(restoreKey) : ''
           if (raw) last = JSON.parse(raw)
         } catch { last = null }
-        const isOpen = (x) => x && x.state !== 'closed' && x.state !== 'rejected'
-        if (last && last.number != null) {
-          const numStr = String(last.number)
-          if (last.mode === 'channels') {
-            const c = channels.find((x) => String(x.number) === numStr)
-            if (isOpen(c)) { selectChannel(c.number); return }
-          } else {
-            const t = threads.find((x) => String(x.number) === numStr)
-            const dupChannel = channels.some((c) => String(c.number) === numStr)
-            if (t && !dupChannel && isOpen(t)) { selectIssue(t.number); return }
-          }
-        }
-        // No usable history yet: open the first open channel, else first open issue.
-        const firstChannel = channels.find(isOpen)
-        if (firstChannel) { selectChannel(firstChannel.number); return }
-        const channelNums = new Set(channels.map((c) => String(c.number)))
-        const firstThread = threads.find((x) => !channelNums.has(String(x.number)) && isOpen(x))
-        if (firstThread) selectIssue(firstThread.number)
-      }, [repo, selected, newOpen, newChannelOpen, editingChannel, channelsLoading, threadsLoading, channels, threads, selectChannel, selectIssue, restoreKey])
+        const pick = pickDefaultSelection({ repo, last, channels, threads, readMap, archived })
+        if (!pick) return
+        if (pick.mode === 'channels') selectChannel(pick.number)
+        else selectIssue(pick.number)
+      }, [repo, selected, newOpen, newChannelOpen, editingChannel, taskSeed, channelsLoading, threadsLoading, channels, threads, readMap, archived, selectChannel, selectIssue, restoreKey])
 
       // Left-sidebar inbox → open the target repo/thread in this panel.
       useEffect(() => {
@@ -6452,7 +6475,7 @@ a.rl-btn-mini { text-decoration: none; }
                       repo, repoInfo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
                       members, providerBase: repoProvider(repo, status.provider) === 'gitee' ? 'https://gitee.com' : 'https://github.com',
                       onRefresh: () => api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected).then((d) => setDetail(d)).catch(() => {}),
-                      onBack: () => { setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
+                      onBack: () => { backToListRef.current = true; setSelected(null); setDetail(null); setEditingChannel(false); setNewOpen(false); setNewChannelOpen(false) },
                       ...(() => {
                         if (!detail) return { issueActions: null, channelActions: null }
                         const th = detail.thread || {}
@@ -7302,6 +7325,7 @@ a.rl-btn-mini { text-decoration: none; }
       RepoStatusStrip,
       dayDividers,
       sameSelection,
+      pickDefaultSelection,
       tr,
       setLangPref,
       activeLang,
