@@ -98,6 +98,41 @@ export async function checkRelayUpdate() {
   relayUpdateCheckedAt = Date.now()
   return relayUpdateResult
 }
+/**
+ * Add the just-installed relay version to the profile's pnpm
+ * `minimumReleaseAgeExclude` list. Our explicit update intentionally installs
+ * the fresh release (pnpm's default minimumReleaseAge would otherwise pick an
+ * older one); without this exclusion the new lockfile entry is rejected by the
+ * next pnpm operation (e.g. uninstalling the plugin) as a supply-chain
+ * policy violation.
+ */
+export function addReleaseAgeExclusion(yaml, version) {
+  const v = String(version ?? '').trim()
+  const src = String(yaml ?? '')
+  if (!v) return src
+  const lines = src.split('\n')
+  const itemRe = /^(\s*)-\s*['"]?@dsh-relay\/relay@([^'"]+)['"]?\s*$/
+  const idx = lines.findIndex((l) => /^minimumReleaseAgeExclude\s*:\s*$/.test(l))
+  if (idx >= 0) {
+    let end = idx + 1
+    let seen = false
+    while (end < lines.length) {
+      const m = itemRe.exec(lines[end])
+      if (m) {
+        if (m[2].split('||').map((x) => x.trim()).includes(v)) seen = true
+        end++
+        continue
+      }
+      if (/^\s/.test(lines[end]) && lines[end].trim()) { end++; continue }
+      break
+    }
+    if (seen) return src
+    lines.splice(end, 0, `  - '@dsh-relay/relay@${v}'`)
+    return lines.join('\n')
+  }
+  return src + (src && !src.endsWith('\n') ? '\n' : '') + `minimumReleaseAgeExclude:\n  - '@dsh-relay/relay@${v}'\n`
+}
+
 let relayUpdateApplying = false
 /** Install the latest npm release into the DSH profile that depends on this plugin. */
 const applyRelayUpdate = async () => {
@@ -140,6 +175,20 @@ const applyRelayUpdate = async () => {
     // DSH's pnpm policy has a minimumReleaseAge gate; a just-published version
     // is too fresh for it, so the CLI bypass is needed for an explicit update.
     const { stdout, stderr } = await execFileP(nodeBin, [pnpmCli, 'add', '@dsh-relay/relay@latest', '--config.minimum-release-age=0'], { cwd: dir, timeout: 180000, maxBuffer: 1024 * 1024 })
+    // Record the fresh version in pnpm's release-age exclusion list so later
+    // pnpm operations in the profile (plugin uninstall/install) still pass the
+    // supply-chain lockfile check. Best effort — the install already succeeded.
+    try {
+      const installedPkg = JSON.parse(await readFile(join(dir, 'node_modules', '@dsh-relay', 'relay', 'package.json'), 'utf8'))
+      const installed = String(installedPkg.version || '').trim()
+      if (installed) {
+        const wsFile = join(dir, 'pnpm-workspace.yaml')
+        let ws = ''
+        try { ws = await readFile(wsFile, 'utf8') } catch { /* create below */ }
+        const next = addReleaseAgeExclusion(ws, installed)
+        if (next !== ws) await writeFile(wsFile, next, { mode: 0o600 })
+      }
+    } catch { /* best effort */ }
     return { ok: true, output: String(stdout || stderr || '').trim().split('\n').slice(-2).join(' '), restartRequired: true }
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) }

@@ -15,7 +15,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { apply, Config, inject, name, normalizeSpaces, parseLegacyThreadSessionTitle, pickMemoryPath, resolveSecret, reasonLabel, readGhToken, threadSessionTitle } from '../index.js'
+import { apply, Config, inject, name, normalizeSpaces, parseLegacyThreadSessionTitle, pickMemoryPath, resolveSecret, reasonLabel, readGhToken, threadSessionTitle, addReleaseAgeExclusion } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let passed = 0
@@ -2059,6 +2059,17 @@ await t('memory init: Agent draft is reviewed by the human and applies only to e
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+await t('addReleaseAgeExclusion extends the pnpm release-age exclusion list for a fresh relay version (no duplicates)', () => {
+  const yaml = "packages:\n  - .\nminimumReleaseAgeExclude:\n  - '@dsh-relay/relay@0.1.1 || 0.1.2 || 0.1.4'\nnodeLinker: hoisted\n"
+  const added = addReleaseAgeExclusion(yaml, '0.1.12')
+  assert.match(added, /- '@dsh-relay\/relay@0\.1\.12'/, 'new version appended as its own exclusion item')
+  assert.ok(added.includes("nodeLinker: hoisted"), 'other workspace settings preserved')
+  assert.equal(addReleaseAgeExclusion(added, '0.1.12'), added, 'idempotent')
+  assert.equal(addReleaseAgeExclusion(yaml, '0.1.2'), yaml, 'an already-excluded range version is not duplicated')
+  const fresh = addReleaseAgeExclusion('packages:\n  - .\n', '0.1.12')
+  assert.match(fresh, /minimumReleaseAgeExclude:\n  - '@dsh-relay\/relay@0\.1\.12'/, 'list created when absent')
 })
 
 console.log(`plugin entry: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
