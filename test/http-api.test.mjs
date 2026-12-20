@@ -388,13 +388,14 @@ test('usage: summary degrades to zeros, POST validates the action name and recor
 })
 
 test('inbox: list includes followups (and reports a follow-up read failure), accept validates seq and re-parks on failure', async () => {
-  const inbox = { list: () => [{ seq: 1, repo: 'a/b', number: 2, title: 'T', reason: 'mention', url: 'u', receivedAt: 9 }], take: (seq) => (seq === 1 ? { seq: 1, repo: 'a/b', number: 2 } : null), push: (e) => { inbox.pushed = e } }
+  const inbox = { list: () => [{ seq: 1, repo: 'a/b', number: 2, title: 'T', reason: 'mention', url: 'u', receivedAt: 9, actor: 'lei', snippet: '看看这条' }], take: (seq) => (seq === 1 ? { seq: 1, repo: 'a/b', number: 2 } : null), push: (e) => { inbox.pushed = e } }
   const deps = base({ inbox, followups: { list: async () => [{ id: 'f1' }] } })
   const r = await drive(deps, '/inbox')
   assert.deepEqual(r.__body.followups, [{ id: 'f1' }])
   assert.equal(r.__body.followupError, '')
   assert.equal(r.__body.entries[0].seq, 1)
   assert.equal(r.__body.entries[0].receivedAt, 9)
+  assert.deepEqual(r.__body.entries[0].preview, { author: 'lei', body: '看看这条' }, 'the row carries the triggering post preview')
   const broken = await drive(base({ inbox, followups: { list: async () => { throw new Error('corrupt') } } }), '/inbox')
   assert.match(broken.__body.followupError, /无法读取/)
   const ok = await drive({ ...deps, deliverEvent: async (ev, sid) => ({ messageId: 'm', sid }) }, '/inbox/accept', { method: 'POST', body: { seq: 1, sessionId: 's' } })
@@ -405,6 +406,15 @@ test('inbox: list includes followups (and reports a follow-up read failure), acc
   const fail = await drive({ ...deps, deliverEvent: async () => ({ error: 'no session' }) }, '/inbox/accept', { method: 'POST', body: { seq: 1 } })
   assert.equal(fail.status, 409)
   assert.equal(inbox.pushed.seq, 1, 'a failed delivery is re-parked')
+  // Dismiss drops the entry without ever delivering it or waking an Agent.
+  let delivered = 0
+  const dropped = await drive({ ...deps, deliverEvent: async () => { delivered += 1; return { messageId: 'm' } } }, '/inbox/dismiss', { method: 'POST', body: { seq: 1 } })
+  assert.equal(dropped.status, 200)
+  assert.deepEqual(dropped.__body, { ok: true, seq: 1 })
+  assert.equal(delivered, 0, 'dismiss never delivers')
+  assert.equal((await drive(deps, '/inbox/dismiss', { method: 'POST', body: { seq: 0 } })).status, 400)
+  assert.equal((await drive(deps, '/inbox/dismiss', { method: 'POST', body: { seq: 'x' } })).status, 400)
+  assert.equal((await drive(deps, '/inbox/dismiss', { method: 'POST', body: { seq: 99 } })).status, 404)
 })
 
 test('POST /wake builds a manual event from the thread and reports a delivery failure as 409', async () => {

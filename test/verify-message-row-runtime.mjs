@@ -141,7 +141,7 @@ assert.ok(!json.includes('rl-reaction-picker'), 'picker stays closed at rest')
 assert.ok(json.includes('rl-composer-tools'), 'composer toolbar is rendered')
 assert.ok(!/className":"rl-tool-b"|className":"rl-tool-i"|className":"rl-tool-code"/.test(json), 'no letter-as-icon tool classes remain')
 const toolSvgs = (json.match(/rl-composer-tools"[\s\S]*?rl-composer-actions"/) || [''])[0]
-assert.equal((toolSvgs.match(/"type":"svg"/g) || []).length, 4, 'four composer tools, each an svg')
+assert.equal((toolSvgs.match(/"type":"svg"/g) || []).length, 1, 'composer toolbar has one svg (提及); the format tools now live behind the Aa menu')
 // Count may be a bare number in the tree, so capture any primitive.
 const texts = (re) => [...json.matchAll(re)].map((m) => String(m[1]))
 // Message head: the login is a name label, not a mention — no leading @ (the
@@ -157,7 +157,7 @@ const mentioned = mod.ThreadView({
 const mj = JSON.stringify(mentioned)
 assert.ok(mj.includes('rl-mention-wrap'), 'the mention is wrapped as a chip')
 assert.ok(mj.includes('rl-author is-agent'), 'agent mention chip keeps its accent style')
-assert.ok(mj.includes('"Agent"'), 'the agent mention chip reads Agent')
+assert.ok(mj.includes('octocat 的 Agent'), 'the agent mention chip names its owner')
 assert.ok(!mj.includes('"@octocat"'), 'the agent mention chip no longer repeats the human login')
 assert.ok(!mj.includes('rl-agent-avatar'), 'no repeated avatar inside the mention chip')
 assert.ok(mj.includes('M12 3l1.9 5.1L19 10'), 'a spark marks the agent mention')
@@ -196,10 +196,10 @@ assert.ok(mj.includes('M12 3l1.9 5.1L19 10'), 'a spark marks the agent mention')
   const replies = rows
   assert.equal(replies.length, 3, 'three replies')
   assert.equal(replies[0].cls.includes('is-grouped'), false, 'first agent reply carries the head')
-  assert.equal(replies[0].label, 'Agent', 'my own agent is just "Agent"')
+  assert.equal(replies[0].label, 'octocat', 'an Agent reply keeps its owner login as the name — the spark-marked avatar says Agent')
   assert.equal(replies[1].cls.includes('is-grouped'), true, '7 minutes later by the same agent still groups')
   assert.equal(replies[1].label, undefined, 'the grouped agent reply repeats no name — one Agent head covers both')
-  assert.equal(replies[2].label, 'mira 的 Agent', "someone else's agent names its owner")
+  assert.equal(replies[2].label, 'mira', "someone else's agent also shows its owner login + spark-marked avatar")
   assert.equal(replies.filter((r) => !r.cls.includes('is-grouped')).length, 2, 'only two heads: my agent and mira\'s')
   // An agent mention in prose names its owner the same way a message head does.
   const mentionView = mod.ThreadView({

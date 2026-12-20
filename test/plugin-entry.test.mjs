@@ -15,7 +15,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { apply, Config, inject, name, normalizeSpaces, pickMemoryPath, resolveSecret, reasonLabel, readGhToken } from '../index.js'
+import { apply, Config, inject, name, normalizeSpaces, pickMemoryPath, resolveSecret, reasonLabel, readGhToken, threadSessionTitle } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let passed = 0
@@ -348,11 +348,13 @@ await t('startup connects as the viewer and parks the mention in the inbox', asy
   assert.equal(e.number, 12)
   assert.equal(e.reason, 'mention')
   assert.equal(e.title, '后端通讯协议')
+  assert.equal(e.preview.author, 'xiaoli')
+  assert.match(e.preview.body, /hello from the mock/)
   assert.ok(mock.state.auth.every((a) => a === 'Bearer test-token'))
 })
 
 await t('registers chat, personal follow-up and memory tools', () => {
-  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_conventions', 'relay_followup', 'relay_list', 'relay_memory_draft', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply', 'relay_request', 'relay_summary', 'relay_task'])
+  assert.deepEqual(world.tools.map((x) => x.name).sort(), ['relay_conventions', 'relay_explore', 'relay_followup', 'relay_list', 'relay_memory_draft', 'relay_memory_read', 'relay_memory_search', 'relay_memory_write', 'relay_read', 'relay_reply', 'relay_request', 'relay_summary', 'relay_task'])
   for (const tool of world.tools) {
     assert.equal(typeof tool.execute, 'function', tool.name)
     assert.ok(tool.output?.schema, tool.name)
@@ -956,7 +958,7 @@ await t('POST /comment with a reply + self-mention also anchors the wake to the 
 
 await t('POST /inbox/accept admits a parked entry into a Session, consumes it, and reports the target', async () => {
   // Park one entry.
-  world.ctx.relay.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
+  await world.ctx.relay.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
   const before = await getJson('/inbox')
   const parked = before.body.entries.find((e) => e.reason === 'assigned')
   assert.ok(parked, 'entry is parked')
@@ -1076,7 +1078,7 @@ await t('commands: /relay-dismiss drops a parked notification; /relay-inbox repo
   // Own only what this test adds: whatever is parked before stays parked.
   const before = world.ctx.relay.inbox.size
   // 'assigned' bypasses the mention router (which drops plain human mentions).
-  world.ctx.relay.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
+  await world.ctx.relay.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
   assert.equal(world.ctx.relay.inbox.size, before + 1, 'parked')
   const seq = world.ctx.relay.inbox.list()[before].seq
   const listed = world.commands.get('relay-inbox').handler({})
@@ -1617,7 +1619,7 @@ await t('a thread wake opens one conversation per thread and reuses it', async (
 })
 
 await t('POST /inbox/accept delivers a parked mention into the thread conversation, not the panel Session', async () => {
-  gc.onEvent({ repo: 'acme/pair-mesh', number: 77, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
+  await gc.onEvent({ repo: 'acme/pair-mesh', number: 77, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
   const before = await getJson('/inbox')
   const parked = before.body.entries.find((e) => e.reason === 'assigned' && e.number === 77)
   assert.ok(parked, 'entry is parked')
@@ -1783,8 +1785,28 @@ await t('a plain human @mention is parked in the inbox (visible/counting, not wo
   assert.equal(parked.reason, 'mention')
   assert.equal(parked.repo, 'acme/pair-mesh')
   assert.equal(parked.number, 12)
+  assert.equal(parked.preview.author, 'xiaoli', 'the author of the comment that mentioned me is kept')
+  assert.match(parked.preview.body, /看一下这个/, 'a short comment snippet is kept for the inbox row')
   // onEvent returned via the parking branch: nothing was delivered to a Session
   // (the plain-mention branch ends before steer/deliverTo).
+})
+
+await t('inbox rows get actor + snippet for comment-reason notifications, and /inbox/dismiss drops one without waking', async () => {
+  mock.state.comments.push({ id: 9002, user: { login: 'xiaoli' }, body: '我也遇到了同样的问题，\n想确认一下', created_at: new Date(Date.now() + 5000).toISOString(), html_url: 'u' })
+  await gc.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'comment', type: 'Issue', url: '', updatedAt: '' })
+  const parked = gc.inbox.list().find((e) => e.reason === 'comment')
+  assert.ok(parked, 'comment notification is parked')
+  assert.equal(parked.preview.author, 'xiaoli')
+  assert.match(parked.preview.body, /我也遇到了同样的问题/)
+  assert.ok(!/\n/.test(parked.preview.body), 'snippet is a single line')
+  assert.ok(parked.preview.body.length <= 120, 'snippet stays short')
+
+  const r = await getJson('/inbox/dismiss', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seq: parked.seq }) })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(r.body.ok, true)
+  assert(!gc.inbox.list().some((e) => e.seq === parked.seq), 'dismissed entry is gone')
+  const again = await getJson('/inbox/dismiss', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seq: parked.seq }) })
+  assert.equal(again.status, 404, 'dismissing twice is a 404, not a crash')
 })
 
 
@@ -1806,6 +1828,16 @@ await t('reasonLabel: turns GitHub notification codes into words an Agent can re
   // Anything else (future GitHub reasons) degrades to a neutral phrase, never a bare code.
   assert.equal(reasonLabel('ci_activity'), '有新动态')
   assert.equal(reasonLabel(undefined), '有新动态')
+})
+
+await t('threadSessionTitle: the thread title comes first, the short repo name second', () => {
+  assert.equal(threadSessionTitle({ repo: 'dsh-relay/community', number: '1', title: '#社区' }), '#社区 · community')
+  assert.equal(threadSessionTitle({ repo: 'dsh-relay/community', number: 3, title: '大家好呀' }), '大家好呀 · community')
+  assert.equal(threadSessionTitle({ repo: 'gitee:Levinthal/labos', number: 'IL4', title: '任务' }), '任务 · labos')
+  assert.equal(threadSessionTitle({ repo: 'dsh-relay/dsh-chat', number: 9 }), 'dsh-chat#9')
+  const long = threadSessionTitle({ repo: 'dsh-relay/community', number: 1, title: '一'.repeat(100) })
+  assert.equal(long.length, 80)
+  assert.ok(long.startsWith('一'.repeat(60)), 'truncation keeps the informative title first')
 })
 
 await t('readGhToken: returns the gh token; with only a failing binary it names every candidate and the last error', async () => {

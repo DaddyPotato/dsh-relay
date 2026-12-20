@@ -385,7 +385,9 @@ window.__ModuleLoader__.load({
       "组织": "Organization",
       "打开 GitHub 组织邀请": "Open GitHub organization invitations",
       "组织邀请需要到 GitHub 接受：": "Organization invitations must be accepted on GitHub:",
-      "忽略": "Decline",
+      "忽略": "Ignore",
+      "忽略中…": "Ignoring…",
+      "忽略：不唤醒 Agent，直接丢掉这条通知": "Ignore: discard this notification without waking the Agent",
       "接受": "Accept",
       "没有待接受的仓库邀请。": "No pending repository invitations.",
       "待接受邀请": "Pending invitations",
@@ -501,6 +503,16 @@ window.__ModuleLoader__.load({
       "放行给 Agent：送进对话处理，并跳到这条线程": "Approve for Agent: deliver to the conversation and open this thread",
       "放行中…": "Approving…",
       "放行": "Approve",
+      "代回": "Reply for me",
+      "代回中…": "Replying…",
+      "让 Agent 阅读这条线程并代你回复": "Have the Agent read this thread and reply for you",
+      "提到了你": "Mentioned you",
+      "提到了你的团队": "Mentioned your team",
+      "请你评审": "Review requested",
+      "指派给你": "Assigned to you",
+      "你的线程有新回复": "New reply on your thread",
+      "需要你处理": "Needs you",
+      "现在没有需要你处理的事。": "Nothing needs you right now.",
       "在右侧栏打开接力（对话与输入框保持可见）": "Open Relay in the right sidebar (chat and composer stay visible)",
       "把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看；跟进、成员、分支、记忆与 Agent 动态在同一面板内切换": "View GitHub / Gitee issues and PRs as chat channels beside the conversation; Inbox, Members, Branches, Memory and Agent Activity are in the same panel.",
       "Issue / PR": "Issues & PRs",
@@ -541,6 +553,7 @@ window.__ModuleLoader__.load({
       [/^(\d+) 条$/, '$1 messages'],
       [/^频道 · (\d+)$/, 'Channels · $1'],
       [/^Issue \/ PR · (\d+)$/, 'Issues & PRs · $1'],
+      [/^还有 (\d+) 个 Issue \/ PR$/, '$1 more Issues & PRs'],
       [/^已归档 · (\d+)$/, 'Archived · $1'],
       [/^已关闭 · (\d+)$/, 'Closed · $1'],
       [/^我的跟进 · (\d+)$/, 'Follow-ups · $1'],
@@ -2075,6 +2088,19 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-tool { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
 .rl-tool:hover { background: var(--rl-hover); color: var(--rl-ink); }
 .rl-tool svg { display: block; }
+.rl-tool-aa { font-size: 11px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; }
+.rl-fmt-menu { min-width: 132px; }
+.rl-fmt-menu .rl-menu-item svg { flex: 0 0 auto; }
+.rl-channel-intro { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 20px 16px; text-align: center; }
+.rl-channel-intro-tag { display: inline-flex; align-items: center; max-width: 100%; padding: 6px 14px; border-radius: var(--rl-pill); font-size: var(--rl-fs-18); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-channel-intro-topic { margin: 0; max-width: 460px; color: var(--rl-ink); font-size: var(--rl-fs-13-5); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rl-channel-intro-hint { margin: 0; color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
+@media (hover: hover) {
+  .rl-projects-head .rl-btn { opacity: 0; transition: opacity var(--rl-dur) var(--rl-ease); }
+  .rl-projects-head:hover .rl-btn, .rl-projects-head:focus-within .rl-btn { opacity: 1; }
+}
+.rl-sidebar .rl-inbox-entry { font-weight: 500; color: var(--rl-muted); }
+.rl-sidebar .rl-inbox-entry:hover { color: var(--rl-ink); }
 .rl-agent-wake { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--rl-tint); color: var(--rl-accent-ink); cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
 .rl-agent-wake:hover { background: var(--rl-tint-strong); }
 .rl-agent-wake svg { display: block; }
@@ -2203,6 +2229,13 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-inbox-page { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--rl-bg); }
 .rl-inbox-page > .rl-page-bar .rl-inbox-badge { margin-left: 2px; }
 .rl-inbox-section { display: flex; flex-direction: column; gap: 8px; }
+.rl-inbox-preview { display: block; min-width: 0; color: var(--rl-ink); font-size: var(--rl-fs-12-5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-inbox-quiet { border-top: 1px solid var(--rl-rule); padding-top: 8px; }
+.rl-quiet-toggle { appearance: none; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; }
+.rl-quiet-toggle:hover { color: var(--rl-ink); }
+.rl-quiet-label { min-width: 0; }
+.rl-inbox-links { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -8px; }
+.rl-inbox-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 /* The follow-up section's head: title, then its nav and CTA at the right. On a
    narrow pane the actions drop to their own line instead of squeezing the title. */
 .rl-inbox-section .rl-section-head { min-height: 32px; padding: 0; flex-wrap: wrap; row-gap: 6px; }
@@ -2496,17 +2529,31 @@ a.rl-btn-mini { text-decoration: none; }
         : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
     }
 
-    function ThreadList({ threads, selected, onSelect, loading, error }) {
+    function ThreadList({ threads, selected, onSelect, loading, error, limit = 4, expanded, onToggleExpand }) {
+      const [showAllLocal, setShowAllLocal] = useState(false)
+      const showAll = expanded === undefined ? showAllLocal : Boolean(expanded)
+      const toggleShowAll = () => { if (onToggleExpand) onToggleExpand(); else setShowAllLocal((v) => !v) }
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'rl-empty rl-error' }, error)
       if (!threads.length) return h('div', { className: 'rl-empty' }, '这个仓库还没有 issue 或 PR。')
+      // Like a project's channel list, keep only a few rows in the sidebar;
+      // the open thread stays visible so collapsing cannot hide where you are.
+      const isSelectedRow = (t) => selected === t.number
+      let visible = threads
+      if (!showAll && threads.length > limit) {
+        visible = threads.slice(0, limit)
+        if (selected != null && !visible.some(isSelectedRow)) {
+          const sel = threads.find(isSelectedRow)
+          if (sel) visible = [...visible.slice(0, limit - 1), sel]
+        }
+      }
       return h('div', { className: 'rl-list' },
-        threads.map((t) => h('button', {
+        visible.map((t) => h('button', {
           key: t.number, type: 'button',
           className: 'rl-item'
-            + (selected === t.number ? ' is-active' : '')
+            + (isSelectedRow(t) ? ' is-active' : '')
             + (t.archived ? ' is-archived' : ''),
-          'aria-current': selected === t.number ? 'true' : undefined,
+          'aria-current': isSelectedRow(t) ? 'true' : undefined,
           onClick: () => onSelect(t.number), title: t.title,
         },
           h('div', { className: 'rl-item-kicker' },
@@ -2519,6 +2566,11 @@ a.rl-btn-mini { text-decoration: none; }
             t.updatedAt ? h('span', { className: 'rl-item-time', title: when(t.updatedAt) }, relativeWhen(t.updatedAt)) : null,
           ),
         )),
+        threads.length > limit ? h('button', {
+          type: 'button', className: 'rl-show-more',
+          'aria-expanded': showAll ? 'true' : 'false',
+          onClick: toggleShowAll,
+        }, showAll ? '收起' : '还有 ' + (threads.length - limit) + ' 个 Issue / PR') : null,
       )
     }
 
@@ -2630,6 +2682,19 @@ a.rl-btn-mini { text-decoration: none; }
       const [busyId, setBusyId] = useState(null)
       const [flash, setFlash] = useState('')
       const [replyTarget, setReplyTarget] = useState(null)
+      const [fmtOpen, setFmtOpen] = useState(false)
+      useEffect(() => {
+        if (!fmtOpen) return undefined
+        const onDown = (e) => {
+          const t = e && e.target
+          if (t && typeof t.closest === 'function' && (t.closest('.rl-fmt-menu') || t.closest('.rl-fmt-toggle'))) return
+          setFmtOpen(false)
+        }
+        const onKey = (e) => { if (e.key === 'Escape') setFmtOpen(false) }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [fmtOpen])
       // "引用原文" on the reply banner: when on, the composer seeds the draft
       // with the answered message as a Markdown quote. Off by default — the
       // banner already shows what is being answered.
@@ -3215,6 +3280,18 @@ a.rl-btn-mini { text-decoration: none; }
             : !channelActions && t.body ? h('div', { className: 'rl-topic rl-topic-body' },
                 h('div', { className: 'rl-body-text rl-md' }, renderMarkdown(t.body, 'topic-', { mention: mentionNode })),
               ) : null,
+          // An empty channel used to be one topic line and a void; give it an
+          // opener that says what this place is and invites the first message.
+          channelActions && !loading && roots.length === 0
+            ? h('div', { className: 'rl-channel-intro' },
+                h('span', { className: 'rl-channel-intro-tag', style: { background: channelTone[0], color: channelTone[1] } }, channelName(t.title)),
+                t.body ? h('p', { className: 'rl-channel-intro-topic' }, t.body) : null,
+                h('p', { className: 'rl-channel-intro-hint' }, '还没有消息，来说第一句。'),
+              )
+            : null,
+          !channelActions && !loading && roots.length === 0
+            ? h('div', { className: 'rl-empty rl-thread-empty' }, h('span', { className: 'rl-empty-title' }, '还没有回复。'))
+            : null,
           roots.map((c, idx) => [
             dividers.has(idx) ? h('div', { key: 'd' + idx, className: 'rl-day', role: 'separator', 'aria-label': dividers.get(idx) },
               h('span', { className: 'rl-day-pill' }, dividers.get(idx)),
@@ -3276,9 +3353,17 @@ a.rl-btn-mini { text-decoration: none; }
             h('div', { className: 'rl-composer-toolbar' },
               h('div', { className: 'rl-composer-tools' },
                 h('button', { type: 'button', className: 'rl-tool', title: '提及成员', 'aria-label': '提及成员', onClick: () => { track('mention.toolbar'); setDraft((draft || '') + '@') } }, h(AtIcon)),
-                h('button', { type: 'button', className: 'rl-tool', title: '加粗', 'aria-label': '加粗', onClick: () => wrapSelection('**') }, h(BoldIcon)),
-                h('button', { type: 'button', className: 'rl-tool', title: '斜体', 'aria-label': '斜体', onClick: () => wrapSelection('*') }, h(ItalicIcon)),
-                h('button', { type: 'button', className: 'rl-tool', title: '行内代码', 'aria-label': '行内代码', onClick: () => wrapSelection('`') }, h(CodeIcon)),
+                h('div', { className: 'rl-menu-wrap' },
+                  h('button', {
+                    type: 'button', className: 'rl-tool rl-fmt-toggle', 'aria-haspopup': 'menu', 'aria-expanded': fmtOpen ? 'true' : 'false',
+                    title: '格式', 'aria-label': '格式', onClick: () => setFmtOpen((v) => !v),
+                  }, h('span', { className: 'rl-tool-aa', 'aria-hidden': 'true' }, 'Aa')),
+                  fmtOpen ? h('div', { className: 'rl-menu rl-fmt-menu', role: 'menu', 'aria-label': '格式' },
+                    h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setFmtOpen(false); wrapSelection('**') } }, h(BoldIcon), '加粗'),
+                    h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setFmtOpen(false); wrapSelection('*') } }, h(ItalicIcon), '斜体'),
+                    h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item', onClick: () => { setFmtOpen(false); wrapSelection('`') } }, h(CodeIcon), '行内代码'),
+                  ) : null,
+                ),
               ),
               h('div', { className: 'rl-composer-actions' },
                 wakeNote ? h('span', { className: 'rl-meta', role: 'status' }, wakeNote) : null,
@@ -4764,6 +4849,14 @@ a.rl-btn-mini { text-decoration: none; }
       const keepSelectionRef = useRef(false)
       const restoredRepoRef = useRef('')
       const listsForRef = useRef({ threads: '', channels: '' })
+      // Keep loaded repo lists and thread pages so switching a Space channel
+      // reuses them immediately and only refreshes in the background.
+      const channelCacheRef = useRef({})
+      const threadCacheRef = useRef({})
+      const detailCacheRef = useRef({})
+      const cacheChannels = (r, list) => { if (r) channelCacheRef.current[r] = Array.isArray(list) ? list : [] }
+      const cacheThreads = (r, list) => { if (r) threadCacheRef.current[r] = Array.isArray(list) ? list : [] }
+      const cacheDetail = (r, n, d) => { if (r && n != null && d) detailCacheRef.current[r + '#' + n] = d }
       // True once the user has chosen a mode by hand; the derived pick stops
       // forcing channel mode afterwards.
       const [modePinned, setModePinned] = useState(false)
@@ -4800,6 +4893,9 @@ a.rl-btn-mini { text-decoration: none; }
       const [showClosedThreads, setShowClosedThreads] = useState(false)
       const [inboxJump, setInboxJump] = useState(null)
       const [collapsedProject, setCollapsedProject] = useState('')
+      // The last project left open. While browsing a Space channel no project
+      // is active, but that project's cached sections stay visible in place.
+      const [rememberedProject, setRememberedProject] = useState('')
       const [projectOrder, setProjectOrder] = useState(() => {
         try {
           const raw = JSON.parse(localStorage.getItem('dsh-relay/project-order') || '[]')
@@ -4882,6 +4978,14 @@ a.rl-btn-mini { text-decoration: none; }
       }
       const teamRepos = [...new Set(teamOrgs.flatMap((o) => teamOrgRepos(o)))]
       const reposKey = teamRepos.join('\n')
+      // Remember the project the human is looking at. Opening a Space channel
+      // switches the active repo, but leaves this project's sections in place.
+      useEffect(() => {
+        if (!repo) return
+        const configured = Array.isArray(status.repos) && status.repos.includes(repo)
+        const isProject = (repo === projectRepo || configured) && !teamRepos.includes(repo)
+        if (isProject) setRememberedProject(collapsedProject === repo ? '' : repo)
+      }, [repo, projectRepo, reposKey, status.repos, collapsedProject])
       const teamRepo = teamRepos[0] || ''
       // A channel is an issue: its visibility is the repository's. Fetch each
       // Space repo's privacy flag so channels can be marked 公开 / 私有.
@@ -4903,7 +5007,10 @@ a.rl-btn-mini { text-decoration: none; }
         const others = teamRepos.filter((r) => r && r !== repo)
         if (!others.length) { if (Object.keys(spaceChannels).length) setSpaceChannels({}); return undefined }
         let cancelled = false
-        const load = () => Promise.all(others.map((r) => api('/channels?repo=' + encodeURIComponent(r)).then((d) => [r, (d && d.channels) || []]).catch(() => [r, []])))
+        const load = () => Promise.all(others.map((r) => api('/channels?repo=' + encodeURIComponent(r))
+          .then((d) => [r, (d && d.channels) || []])
+          .catch(() => [r, channelCacheRef.current[r] || []])))
+          .then((pairs) => { for (const [r, list] of pairs) cacheChannels(r, list); return pairs })
           .then((pairs) => { if (!cancelled) setSpaceChannels(Object.fromEntries(pairs)) })
           .catch(() => { /* the team row simply stays empty */ })
         load()
@@ -4954,25 +5061,35 @@ a.rl-btn-mini { text-decoration: none; }
       // selection is deliberate, so don't wipe it in the same turn.
       useEffect(() => {
         if (keepSelectionRef.current) keepSelectionRef.current = false
-        else setSelected(null)
-        setDetail(null)
+        else {
+          setSelected(null); setDetail(null)
+          setDetailLoading(false); setDetailError('')
+        }
         setEditingChannel(false)
         setSearchResults(null)
         setSearchError('')
-        setCollapsedProject('')
+        // A Space channel is not a project: keep the project expansion as-is.
+        if (!teamRepos.includes(repo)) setCollapsedProject('')
       }, [repo])
 
       // Thread list for the chosen repository (always loaded alongside channels).
       useEffect(() => {
         if (!repo) { setThreads([]); setThreadsError(''); return undefined }
         let cancelled = false
+        const cached = threadCacheRef.current[repo]
+        if (cached) {
+          listsForRef.current.threads = repo
+          setThreads(cached); setThreadsError(''); setThreadsLoading(false)
+        }
         const load = async (initial) => {
-          if (initial) { setThreadsLoading(true); setThreadsError('') }
+          if (initial) { if (!cached) setThreadsLoading(true); setThreadsError('') }
           try {
             const d = await api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
-            if (!cancelled) { listsForRef.current.threads = repo; setThreads(d.threads || []); setThreadsError(''); setThreadsLoading(false) }
+            const list = d.threads || []
+            cacheThreads(repo, list)
+            if (!cancelled) { listsForRef.current.threads = repo; setThreads(list); setThreadsError(''); setThreadsLoading(false) }
           } catch (e) {
-            if (!cancelled) { setThreadsError(String((e && e.message) || e)); setThreadsLoading(false) }
+            if (!cancelled) { if (!cached) setThreadsError(String((e && e.message) || e)); setThreadsLoading(false) }
           }
         }
         load(true)
@@ -4999,13 +5116,20 @@ a.rl-btn-mini { text-decoration: none; }
       useEffect(() => {
         if (!repo) { setChannels([]); setChannelsError(''); setChannelsLoading(false); return undefined }
         let cancelled = false
+        const cached = channelCacheRef.current[repo]
+        if (cached) {
+          listsForRef.current.channels = repo
+          setChannels(cached); setChannelsError(''); setChannelsLoading(false)
+        }
         const load = async (initial) => {
-          if (initial) { setChannelsLoading(true); setChannelsError('') }
+          if (initial) { if (!cached) setChannelsLoading(true); setChannelsError('') }
           try {
             const d = await api('/channels?repo=' + encodeURIComponent(repo))
-            if (!cancelled) { listsForRef.current.channels = repo; setChannels(d.channels || []); setChannelsError(''); setChannelsLoading(false) }
+            const list = d.channels || []
+            cacheChannels(repo, list)
+            if (!cancelled) { listsForRef.current.channels = repo; setChannels(list); setChannelsError(''); setChannelsLoading(false) }
           } catch (e) {
-            if (!cancelled) { setChannelsError(String((e && e.message) || e)); setChannelsLoading(false) }
+            if (!cancelled) { if (!cached) setChannelsError(String((e && e.message) || e)); setChannelsLoading(false) }
           }
         }
         load(true)
@@ -5025,19 +5149,35 @@ a.rl-btn-mini { text-decoration: none; }
       useEffect(() => {
         if (!repo || selected == null) { setDetail(null); return undefined }
         let cancelled = false
+        const cached = detailCacheRef.current[repo + '#' + selected]
+        if (cached) setDetail(cached)
         const load = async (initial) => {
-          if (initial) { setDetailLoading(true); setDetailError('') }
+          if (initial) { setDetailLoading(!cached); setDetailError('') }
           try {
             const d = await api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected)
+            cacheDetail(repo, selected, d)
             if (!cancelled) { setDetail(d); setDetailLoading(false) }
           } catch (e) {
-            if (!cancelled) { setDetailError(String((e && e.message) || e)); setDetailLoading(false) }
+            if (!cancelled) { if (!cached) setDetailError(String((e && e.message) || e)); setDetailLoading(false) }
           }
         }
         load(true)
         const timer = setInterval(() => { load(false) }, 7000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [repo, selected])
+
+      // Mirror every successful local mutation (send, subscribe, rename, …)
+      // into the caches too. The listsForRef guard stops the previous repo's
+      // still-rendering state from being filed under the newly picked repo.
+      useEffect(() => {
+        if (repo && listsForRef.current.channels === repo) cacheChannels(repo, channels)
+      }, [repo, channels])
+      useEffect(() => {
+        if (repo && listsForRef.current.threads === repo) cacheThreads(repo, threads)
+      }, [repo, threads])
+      useEffect(() => {
+        if (repo && selected != null && detail && String(detail.number) === String(selected)) cacheDetail(repo, selected, detail)
+      }, [repo, selected, detail])
 
       // Near-real-time: while a thread is open, subscribe to the Host's SSE
       // stream. WatchHub polls that thread (default 4s) and emits `thread`
@@ -5052,13 +5192,13 @@ a.rl-btn-mini { text-decoration: none; }
         }
         const onThread = () => {
           api('/thread?repo=' + encodeURIComponent(repo) + '&number=' + selected)
-            .then((d) => setDetail(d))
+            .then((d) => { cacheDetail(repo, selected, d); setDetail(d) })
             .catch(() => {})
           if (modeRef.current === 'channels') {
-            api('/channels?repo=' + encodeURIComponent(repo)).then((d) => setChannels(d.channels || [])).catch(() => {})
+            api('/channels?repo=' + encodeURIComponent(repo)).then((d) => { const list = d.channels || []; cacheChannels(repo, list); setChannels(list) }).catch(() => {})
           } else {
             api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
-              .then((d) => setThreads(d.threads || []))
+              .then((d) => { const list = d.threads || []; cacheThreads(repo, list); setThreads(list) })
               .catch(() => {})
           }
         }
@@ -5072,12 +5212,16 @@ a.rl-btn-mini { text-decoration: none; }
         // reruns when the selected number actually changes.
         if (sameSelection(selectedRef.current, num)) return
         selectedRef.current = num
+        const targetRepo = repoForLast || repo
+        const cachedDetail = num != null ? detailCacheRef.current[targetRepo + '#' + num] : null
         setSelected(num)
         setDraft('')
         setSendError('')
         setWakeNote('')
         setWakeOffer(null)
-        setDetail(null)
+        setDetail(cachedDetail || null)
+        setDetailLoading(num != null && !cachedDetail)
+        setDetailError('')
         setEditingChannel(false)
         try {
           // Inside openTeamChannel the repo state has not switched yet; the
@@ -5109,7 +5253,6 @@ a.rl-btn-mini { text-decoration: none; }
         if (target !== repo) { selectedRef.current = null; keepSelectionRef.current = true }
         setThreadRepo(target); setRepo(target); setRepoSource('team')
         setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setOtherRepo(false)
-        setCollapsedProject('')
         setMode('channels'); modeRef.current = 'channels'
         // Make sure the Space that owns the target repo is unfolded.
         const idx = teamSpaces.findIndex((sp) => (sp.orgs || []).some((o) => String(o).toLowerCase() === orgOfRepo(target)))
@@ -5132,6 +5275,36 @@ a.rl-btn-mini { text-decoration: none; }
         setNewOpen(false); setNewChannelOpen(false);
         selectThread(num)
       }, [selectThread])
+
+      // Open a row or composer under the remembered project that is still shown
+      // while a Space channel is active. Switching repo keeps the chosen row;
+      // its cached detail (if any) appears in the same click.
+      const openProjectThread = (r, num, nextMode) => {
+        if (r !== repo) {
+          selectedRef.current = null
+          keepSelectionRef.current = true
+          track('repo.switch')
+          setThreadRepo(r); setRepo(r); setRepoSource('manual')
+          setSearchResults(null); setSearchError(''); setOtherRepo(false)
+          setCollapsedProject('')
+        }
+        modeRef.current = nextMode; setMode(nextMode)
+        setNewOpen(false); setNewChannelOpen(false)
+        selectThread(num, r)
+      }
+      const composeInProject = (r, nextMode) => {
+        if (r !== repo) {
+          track('repo.switch')
+          setThreadRepo(r); setRepo(r); setRepoSource('manual')
+          setSelected(null); setDetail(null); setDetailLoading(false); setDetailError('')
+          setSearchResults(null); setSearchError(''); setOtherRepo(false)
+          setCollapsedProject('')
+        }
+        modeRef.current = nextMode; setMode(nextMode)
+        setNewChannelOpen(nextMode === 'channels'); setNewOpen(nextMode === 'threads')
+        setEditingChannel(false)
+        selectThread(null, r)
+      }
 
       // Remember the last channel/issue per workspace and reopen it on entry.
       // Only once per repo, after both lists for that repo have loaded.
@@ -5534,30 +5707,60 @@ a.rl-btn-mini { text-decoration: none; }
       // every channel the viewer can see; subscription only orders and tones it.
       const myLogin = (currentViewer && currentViewer.login) || ''
       const isSubscribed = (c) => !myLogin || !Array.isArray(c.assignees) || c.assignees.includes(myLogin)
-      const isArchivedKey = (num) => archived.includes(channelKey(num))
-      const isPinnedKey = (num) => pinned.includes(channelKey(num))
-      const channelView = channels
-        .map((c) => {
-          const key = channelKey(c.number)
+      // Read by repo, never by "whatever `channels` held last". Before the
+      // fetch effect has answered for a newly picked repo this falls back to
+      // its cache (or nothing), so an old repo's rows cannot stand in for it.
+      const channelsFor = (r) => r === repo && listsForRef.current.channels === repo ? channels : (channelCacheRef.current[r] || [])
+      const threadsFor = (r) => r === repo && listsForRef.current.threads === repo ? threads : (threadCacheRef.current[r] || [])
+      const isClosedState = (st) => st === 'closed' || st === 'rejected'
+
+      // Each project's sections come from its own (live or cached) lists.
+      // This lets the last project stay in place while a Space channel is open.
+      const projectChannelView = (r) => {
+        const provider = repoProvider(r, status.provider)
+        const viewer = (status.viewers && status.viewers[provider]) || (provider === (status.provider || 'github') ? status.viewer : null)
+        const login = (viewer && viewer.login) || ''
+        const keyFor = (num) => r + '#' + num
+        const rows = channelsFor(r).map((c) => {
+          const key = keyFor(c.number)
           return {
-            ...c,
-            repo,
-            private: repoPrivate[repo],
-            pinned: pinned.includes(key),
-            archived: archived.includes(key),
+            ...c, repo: r, private: repoPrivate[r],
+            pinned: pinned.includes(key), archived: archived.includes(key),
             unread: isChannelUnread(c, key, readMap),
-            subscribed: isSubscribed(c),
+            subscribed: !login || !Array.isArray(c.assignees) || c.assignees.includes(login),
           }
         })
-      const sortedChannels = sortChannels(channelView, isPinnedKey, isArchivedKey)
+        const isPinnedKey = (num) => pinned.includes(keyFor(num))
+        const isArchivedKey = (num) => archived.includes(keyFor(num))
+        const sorted = sortChannels(rows, isPinnedKey, isArchivedKey)
+        const parts = partitionByArchive(sorted, isArchivedKey)
+        return { visible: showArchivedChannels ? sorted : parts.visible, archivedCount: parts.archived.length }
+      }
+      const projectThreadView = (r) => {
+        const keyFor = (num) => r + '#' + num
+        const here = channelsFor(r)
+        const issueThreads = threadsFor(r).filter((t) => !here.some((c) => String(c.number) === String(t.number)))
+        const rows = issueThreads.map((t) => ({ ...t, archived: archived.includes(keyFor(t.number)) }))
+        const isPinnedKey = (num) => pinned.includes(keyFor(num))
+        const isArchivedKey = (num) => archived.includes(keyFor(num))
+        const sorted = sortForList(rows, isPinnedKey, isArchivedKey)
+        const parts = partitionByArchive(sorted, isArchivedKey)
+        const shown = showArchivedThreads ? sorted : parts.visible
+        const open = shown.filter((t) => !isClosedState(t.state))
+        const closed = shown.filter((t) => isClosedState(t.state))
+        return {
+          visible: showClosedThreads ? [...open, ...closed] : open,
+          archivedCount: parts.archived.length, closedCount: closed.length,
+        }
+      }
 
       // Per-org view: an org's channels come from every configured repo that
-      // it owns — the active one reads `channels`, the rest `spaceChannels`.
+      // it owns, using the same per-repo lists (cache first, refresh behind).
       const orgView = (org) => {
         const rows = []
         let unread = 0
         for (const r of teamOrgRepos(org)) {
-          const list = r === repo ? channels : (spaceChannels[r] || [])
+          const list = channelsFor(r)
           const provider = repoProvider(r, status.provider)
           const viewer = (status.viewers && status.viewers[provider]) || (provider === (status.provider || 'github') ? status.viewer : null)
           const login = (viewer && viewer.login) || ''
@@ -5579,27 +5782,6 @@ a.rl-btn-mini { text-decoration: none; }
       const teamUnread = teamOrgs.reduce((n, o) => n + orgView(o).unread, 0)
       const strip = repoStatus({ repo, repoSource, projectRepo, chatRepo: status.chatRepo })
       const hasMain = selected != null || newOpen || newChannelOpen || (editingChannel && !!detail)
-      // Channels are issues too — keep them out of the Issue/PR section so the
-      // same item is never listed twice. (While channels load, show all.)
-      const issueThreads = channelsLoading
-        ? threads
-        : threads.filter((t) => !channels.some((c) => String(c.number) === String(t.number)))
-      const isClosedState = (st) => st === 'closed' || st === 'rejected'
-      // Two independent hides, deliberately separate:
-      //   archived (local) — "I am done looking at this"; channels and issues alike.
-      //   closed (GitHub)  — the issue's real state; channels never have it.
-      const chParts = partitionByArchive(sortedChannels, isArchivedKey)
-      const visibleChannelView = showArchivedChannels ? sortedChannels : chParts.visible
-      const archivedChannelCount = chParts.archived.length
-      const threadRows = issueThreads.map((t) => ({ ...t, archived: archived.includes(channelKey(t.number)) }))
-      const sortedThreads = sortForList(threadRows, isPinnedKey, isArchivedKey)
-      const thParts = partitionByArchive(sortedThreads, isArchivedKey)
-      const shownThreads = showArchivedThreads ? sortedThreads : thParts.visible
-      const openThreads = shownThreads.filter((t) => !isClosedState(t.state))
-      const closedThreads = shownThreads.filter((t) => isClosedState(t.state))
-      const visibleThreads = showClosedThreads ? [...openThreads, ...closedThreads] : openThreads
-      const closedThreadCount = closedThreads.length
-      const archivedThreadCount = thParts.archived.length
 
       // Group workspace options by provider; the current/project repo always included.
       // The chatRepo/Team workspace lives in its own group; never list it a
@@ -5615,8 +5797,8 @@ a.rl-btn-mini { text-decoration: none; }
       // under the same org (dsh-relay/dsh-relay) must stay in Projects.
       const channelRepoKeys = new Set()
       if (status.chatRepo) channelRepoKeys.add(repoRefKey(status.chatRepo))
-      if (repo && channels.length) channelRepoKeys.add(repoRefKey(repo))
-      for (const [r, list] of Object.entries(spaceChannels)) if (Array.isArray(list) && list.length) channelRepoKeys.add(repoRefKey(r))
+      if (repo && channelsFor(repo).length) channelRepoKeys.add(repoRefKey(repo))
+      for (const [r, list] of Object.entries(channelCacheRef.current)) if (Array.isArray(list) && list.length) channelRepoKeys.add(repoRefKey(r))
       const isTeamRef = (r) => teamRepoKeys.has(repoRefKey(r)) && channelRepoKeys.has(repoRefKey(r))
       // Team repos are their own workspaces, always: they must never reappear
       // in the Projects list, even when the current session falls back to one.
@@ -5722,23 +5904,43 @@ a.rl-btn-mini { text-decoration: none; }
           switchRepo(repoRef)
         }).catch((e) => setLocalScanError(String((e && e.message) || e)))
       }
-      const channelSection = h('section', { className: 'rl-section' },
-        h('div', { className: 'rl-section-head' },
-          h('h3', { className: 'rl-section-title' }, '频道' + (visibleChannelView.length ? ' · ' + visibleChannelView.length : '')),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': newChannelOpen, onClick: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }, h(PlusIcon)),
-        ),
-        h(ChannelList, { channels: visibleChannelView, selected: mode === 'channels' ? selected : null, onSelect: (num) => { track('channel.open'); selectChannel(num) }, loading: channelsLoading, error: channelsError, onPin: (c) => togglePin(channelKey(c.number)), onNew: () => { modeRef.current = 'channels'; setMode('channels'); setNewChannelOpen(true); setNewOpen(false); selectThread(null) } }),
-        archivedChannelCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + archivedChannelCount) : null,
-      )
-      const issueSection = h('section', { className: 'rl-section' },
-        h('div', { className: 'rl-section-head' },
-          h('h3', { className: 'rl-section-title' }, 'Issue / PR' + (visibleThreads.length ? ' · ' + visibleThreads.length : '')),
-          h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': newOpen, onClick: () => { modeRef.current = 'threads'; setMode('threads'); setNewOpen(true); setNewChannelOpen(false); selectThread(null) } }, h(PlusIcon)),
-        ),
-        h(ThreadList, { threads: visibleThreads, selected: mode === 'threads' ? selected : null, onSelect: (num) => { track('thread.open'); selectIssue(num) }, loading: threadsLoading, error: threadsError }),
-        archivedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + archivedThreadCount) : null,
-        closedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
-      )
+      /** A project's sections: its own rows, live when active and cached while
+       * another workspace is on screen. */
+      const projectSections = (r) => {
+        const active = r === repo
+        const ch = projectChannelView(r)
+        const th = projectThreadView(r)
+        const keyFor = (num) => r + '#' + num
+        return [
+          h('section', { key: 'channels', className: 'rl-section' },
+            h('div', { className: 'rl-section-head' },
+              h('h3', { className: 'rl-section-title' }, '频道' + (ch.visible.length ? ' · ' + ch.visible.length : '')),
+              h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建频道', title: '新建频道', 'aria-expanded': active && newChannelOpen, onClick: () => composeInProject(r, 'channels') }, h(PlusIcon)),
+            ),
+            h(ChannelList, {
+              channels: ch.visible, selected: active && mode === 'channels' ? selected : null,
+              onSelect: (num) => { track('channel.open'); openProjectThread(r, num, 'channels') },
+              loading: active && channelsLoading, error: active ? channelsError : '',
+              onPin: (c) => togglePin(keyFor(c.number)),
+              onNew: () => composeInProject(r, 'channels'),
+            }),
+            ch.archivedCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + ch.archivedCount) : null,
+          ),
+          h('section', { key: 'issues', className: 'rl-section' },
+            h('div', { className: 'rl-section-head' },
+              h('h3', { className: 'rl-section-title' }, 'Issue / PR' + (th.visible.length ? ' · ' + th.visible.length : '')),
+              h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建 Issue', title: '新建 Issue', 'aria-expanded': active && newOpen, onClick: () => composeInProject(r, 'threads') }, h(PlusIcon)),
+            ),
+            h(ThreadList, {
+              threads: th.visible, selected: active && mode === 'threads' ? selected : null,
+              onSelect: (num) => { track('thread.open'); openProjectThread(r, num, 'threads') },
+              loading: active && threadsLoading, error: active ? threadsError : '',
+            }),
+            th.archivedCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + th.archivedCount) : null,
+            th.closedCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + th.closedCount) : null,
+          ),
+        ]
+      }
 
       // Space invite: a GitHub organization invitation for one of the orgs in
       // the Space. Channel membership is a separate, channel-level thing.
@@ -5867,7 +6069,7 @@ a.rl-btn-mini { text-decoration: none; }
                 removeProjectError ? h('div', { key: 'remove-error', className: 'rl-notice', role: 'alert' }, removeProjectError) : null,
                 orderedWorkspaceList.map((r) => {
                   const active = r === repo
-                  const open = active && collapsedProject !== r
+                  const open = active ? collapsedProject !== r : (!orderedWorkspaceList.includes(repo) && rememberedProject === r)
                   const dragging = draggingProject === r
                   const dropping = dropTarget === r && Boolean(draggingProject) && draggingProject !== r
                   // A row backed by the Session's own git remote is not a config
@@ -5901,7 +6103,15 @@ a.rl-btn-mini { text-decoration: none; }
                           if (from && from !== r) moveProject(from, r)
                           setDraggingProject(''); setDropTarget('')
                         },
-                        onClick: () => { if (active) setCollapsedProject(open ? r : ''); else switchRepo(r) },
+                        onClick: () => {
+                          if (active) {
+                            setCollapsedProject(open ? r : '')
+                            setRememberedProject(open ? '' : r)
+                          } else {
+                            setRememberedProject(r)
+                            switchRepo(r)
+                          }
+                        },
                       },
                         h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
                         h('span', { className: 'rl-project-name' }, projectLabel(r)),
@@ -5912,7 +6122,7 @@ a.rl-btn-mini { text-decoration: none; }
                         onClick: (e) => { try { e.stopPropagation(); e.preventDefault() } catch { /* ignore */ } removeProject(r) },
                       }, removingProject === r ? '…' : h(XIcon, { size: 12 })) : null,
                     ),
-                    active && open ? h('div', { key: 'children:' + r, className: 'rl-project-children' }, channelSection, issueSection) : null,
+                    open ? h('div', { key: 'children:' + r, className: 'rl-project-children' }, projectSections(r)) : null,
                   ]
                 }),
                 h('div', { className: 'rl-project-add-wrap' },
@@ -6124,7 +6334,7 @@ a.rl-btn-mini { text-decoration: none; }
     }
 
     const INBOX_PANEL_ID = 'relay-inbox'
-    const INBOX_REASONS = { mention: '提及', team_mention: '提及团队', review_requested: '请求 review', assigned: '指派' }
+    const INBOX_REASONS = { mention: '提到了你', team_mention: '提到了你的团队', review_requested: '请你评审', assigned: '指派给你', comment: '你的线程有新回复', request: 'Agent 请求', answered: '请求有答复', task: '任务', manual: '手动' }
 
     function InboxIcon({ size = 18 }) {
       return h(LineIcon, { size },
@@ -6516,6 +6726,8 @@ a.rl-btn-mini { text-decoration: none; }
       const [error, setError] = useState('')
       const [tick, setTick] = useState(0)
       const [accepting, setAccepting] = useState(0)
+      const [dismissing, setDismissing] = useState(0)
+      const [quiet, setQuiet] = useState({})
       const [projectOffer, setProjectOffer] = useState(null)
       const [projectBusy, setProjectBusy] = useState('')
       // Standing state (not an event): tasks blocked on a dependency, handoffs waiting for me.
@@ -6633,10 +6845,36 @@ a.rl-btn-mini { text-decoration: none; }
       const orgInviteUrl = (inviteOrg && inviteOrg.url) || 'https://github.com/settings/organizations'
       const inviteCount = invites.length + orgInvites.length
       const waitingOpen = waiting.filter((t) => t.status !== 'done')
+      const attentionFollowups = followups.filter(r => r.attention)
+      const restFollowups = followups.filter(r => !r.attention)
+
+      // 「忽略」: drop a parked notification without waking the Agent.
+      const dismiss = async (e) => {
+        if (!e || dismissing) return
+        setDismissing(e.seq); setActionError('')
+        try {
+          await api('/inbox/dismiss', { method: 'POST', body: { seq: e.seq } })
+          track('inbox.dismiss')
+          setInbox((prev) => prev.filter((x) => x.seq !== e.seq))
+          setTick((v) => v + 1)
+        } catch (err) { setActionError(String((err && err.message) || err)) }
+        finally { setDismissing(0) }
+      }
+      // Quiet sections rest as one summary line; open them only to see detail.
+      const quietToggle = (key, label, n) => h('button', {
+        type: 'button', className: 'rl-quiet-toggle', 'aria-expanded': quiet[key] ? 'true' : 'false',
+        onClick: () => setQuiet((q) => ({ ...q, [key]: !q[key] })),
+      },
+        h('span', { className: 'rl-project-caret' + (quiet[key] ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
+        h('span', { className: 'rl-quiet-label' }, label + ' · ' + n),
+      )
+
       return h('div', { className: 'rl-root rl-page rl-inbox-page' },
         h(PageBar, {
           title: '跟进', badge: count || null, onBack,
           actions: [
+            h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-btn-mini', disabled: busy, 'aria-expanded': section === 'add' ? 'true' : 'false',
+              onClick: () => setSection(section === 'add' ? '' : 'add') }, '新建跟进'),
             h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy, 'aria-expanded': section === 'alerts' ? 'true' : 'false',
               onClick: () => setSection(section === 'alerts' ? '' : 'alerts') }, '通知设置'),
             h('button', { type: 'button', className: 'rl-icon-btn', onClick: () => setTick((v) => v + 1), title: '刷新', 'aria-label': '刷新' }, h(RefreshIcon)),
@@ -6656,114 +6894,108 @@ a.rl-btn-mini { text-decoration: none; }
             ),
           ) : null,
           section === 'alerts' ? h('div', { className: 'rl-group' }, h(AlertSettings)) : null,
-          // An invitation is the one thing here only the human can answer, so
-          // it leads. Empty, it rests as two quiet lines instead of a block.
+          section === 'add' ? h('div', { className: 'rl-inbox-section' },
+            h(FollowupForm, { busy, onSave: save, onCancel: () => setSection('') })) : null,
+          // ---- 需要你处理: the one loud list. Everything a human must answer,
+          // decide, or hand to the Agent, merged and ordered by "only you can
+          // do this first": invitations → notifications → approvals.
           h('section', { className: 'rl-inbox-section' },
-            h('h3', { className: 'rl-section-title' }, '待接受邀请' + (inviteCount ? ' · ' + inviteCount : '')),
+            h('h3', { className: 'rl-section-title', 'aria-live': 'polite' }, '需要你处理' + (count ? ' · ' + count : '')),
             inviteError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, inviteError) : null,
-            inviteCount
-              ? h('div', { className: 'rl-inbox-list' }, [
-                  ...invites.map((inv) => h('div', { key: 'repo:' + inv.id, className: 'rl-inbox-row' },
-                    h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '仓库'),
-                    h('div', { className: 'rl-inbox-main' },
-                      h('span', { className: 'rl-inbox-title' }, inv.repo),
-                      h('span', { className: 'rl-inbox-meta' }, (inv.inviter ? '@' + inv.inviter + ' · ' : '') + (inv.permissions || '') + (inv.createdAt ? ' · ' + ago(inv.createdAt) : '')),
-                    ),
-                    h('span', { className: 'rl-inbox-actions' },
-                      h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, true) }, inviteBusy === 'repo:' + inv.id ? '…' : '接受'),
-                      h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, false) }, '忽略'),
-                    ),
-                  )),
-                  ...orgInvites.map((inv) => h('div', { key: 'org:' + inv.org, className: 'rl-inbox-row' },
-                    h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '组织'),
-                    h('div', { className: 'rl-inbox-main' },
-                      h('span', { className: 'rl-inbox-title' }, inv.org),
-                      h('span', { className: 'rl-inbox-meta' }, inv.role || 'member'),
-                    ),
-                    h('span', { className: 'rl-inbox-actions' },
-                      h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('org', inv.org, true) }, inviteBusy === 'org:' + inv.org ? '…' : '接受'),
-                    ),
-                  )),
-                ])
-              : h('div', { className: 'rl-empty' },
-                  h('span', { className: 'rl-empty-title' }, '没有待接受的仓库邀请。')),
-            h('div', { className: 'rl-invite-org' }, h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '在 GitHub 管理组织邀请')),
-          ),
-          h('section', { className: 'rl-inbox-section' },
-            h('div', { className: 'rl-section-head' },
-              h('h3', { className: 'rl-section-title', 'aria-live': 'polite' }, '我的跟进 · ' + followups.length),
-              h('span', { className: 'rl-grow' }),
-              onOpenView ? [['tasks', '任务'], ['requests', '请求'], ['permissions', '权限']].map(([key, label]) =>
-                h('button', { key, type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', onClick: () => onOpenView(key) }, label)) : null,
-              // The accent moves with the form: the toggle is the CTA while the
-              // form is closed, the form's own submit is while it is open.
-              h('button', { type: 'button', disabled: busy, className: 'rl-btn rl-btn-mini' + (section === 'add' ? ' rl-btn-ghost' : ' rl-btn-primary'), 'aria-expanded': section === 'add' ? 'true' : 'false',
-                onClick: () => setSection(section === 'add' ? '' : 'add') }, '新建跟进'),
-            ),
-            h('div', { className: 'rl-inbox-list' },
-              section === 'add' ? h(FollowupForm, { busy, onSave: save, onCancel: () => setSection('') }) : null,
-              followups.length
-                ? followups.map(item => h(FollowupRow, { item, key: item.id, act, busy, openEntry }))
-                : (section === 'add' ? null : h('div', { className: 'rl-empty' },
-                    h('span', { className: 'rl-empty-title' }, '还没有跟进。'))),
-            ),
-          ),
-          // Standing state, not an event: tasks blocked on a dependency or
-          // waiting for me to take over. Only while there are any.
-          waitingOpen.length ? h('section', { className: 'rl-inbox-section' },
-            h('h3', { className: 'rl-section-title' }, '等待中 · ' + waitingOpen.length),
-            h('div', { className: 'rl-inbox-list' }, waitingOpen.slice(0, 8).map((t) => h('div', { key: t.id, className: 'rl-inbox-row' },
-              h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, t.handoffTo ? '待接手' : t.status === 'waiting' ? '等依赖' : t.status === 'in_progress' ? '进行中' : '任务'),
-              h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
-                h('span', { className: 'rl-inbox-title' }, t.title),
-                h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · @' + t.handoffTo + ' 请接手' : '') + (t.owner ? ' · 负责人 @' + t.owner : '')),
-              ),
-            ))),
-            onOpenView ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-inbox-more', onClick: () => onOpenView('tasks') }, '查看全部任务') : null,
-          ) : null,
-          h('section', { className: 'rl-inbox-section' },
-            h('h3', { className: 'rl-section-title' }, '待处理' + (inbox.length ? ' · ' + inbox.length : '')),
+            inviteCount ? h('div', { className: 'rl-inbox-list' }, [
+              ...invites.map((inv) => h('div', { key: 'repo:' + inv.id, className: 'rl-inbox-row' },
+                h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '仓库'),
+                h('div', { className: 'rl-inbox-main' },
+                  h('span', { className: 'rl-inbox-title' }, inv.repo),
+                  h('span', { className: 'rl-inbox-meta' }, (inv.inviter ? '@' + inv.inviter + ' · ' : '') + (inv.permissions || '') + (inv.createdAt ? ' · ' + ago(inv.createdAt) : '')),
+                ),
+                h('span', { className: 'rl-inbox-actions' },
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, true) }, inviteBusy === 'repo:' + inv.id ? '…' : '接受'),
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('repo', inv.id, false) }, '忽略'),
+                ),
+              )),
+              ...orgInvites.map((inv) => h('div', { key: 'org:' + inv.org, className: 'rl-inbox-row' },
+                h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '组织'),
+                h('div', { className: 'rl-inbox-main' },
+                  h('span', { className: 'rl-inbox-title' }, inv.org),
+                  h('span', { className: 'rl-inbox-meta' }, inv.role || 'member'),
+                ),
+                h('span', { className: 'rl-inbox-actions' },
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviteBusy !== 0, onClick: () => inviteAct('org', inv.org, true) }, inviteBusy === 'org:' + inv.org ? '…' : '接受'),
+                ),
+              )),
+            ]) : null,
             loading
               ? h(SkeletonList, { rows: 2 })
-              : inbox.length === 0
-                ? h('div', { className: 'rl-empty' },
-                    h('span', { className: 'rl-empty-title' }, '没有待处理的通知。'))
-                : h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: e.seq, className: 'rl-inbox-row' },
+              : inbox.length
+                ? h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: 'inbox:' + e.seq, className: 'rl-inbox-row' },
                     h('span', { className: 'rl-inbox-kind' }, INBOX_REASONS[e.reason] || e.reason || '通知'),
                     h('button', { type: 'button', className: 'rl-inbox-main', onClick: () => openEntry(e) },
                       h('span', { className: 'rl-inbox-title' }, e.title || (e.repo + '#' + e.number)),
+                      e.preview ? h('span', { className: 'rl-inbox-preview' },
+                        (e.preview.author ? '@' + e.preview.author + '：' : '') + String(e.preview.body || '')) : null,
                       h('span', { className: 'rl-inbox-meta' }, e.repo + ' #' + e.number + (e.receivedAt ? ' · ' + ago(new Date(e.receivedAt).toISOString()) : '')),
                     ),
                     h('span', { className: 'rl-inbox-actions' },
                       h('button', {
                         type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini rl-inbox-accept',
                         disabled: accepting !== 0, 'aria-busy': accepting === e.seq ? 'true' : 'false',
-                        title: '放行给 Agent：送进对话处理，并跳到这条线程',
+                        title: '让 Agent 阅读这条线程并代你回复',
                         onClick: () => accept(e),
-                      }, accepting === e.seq ? '放行中…' : '放行')),
-                  ))),
+                      }, accepting === e.seq ? '代回中…' : '代回'),
+                      h('button', {
+                        type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-inbox-dismiss',
+                        disabled: dismissing === e.seq, 'aria-busy': dismissing === e.seq ? 'true' : 'false',
+                        title: '忽略：不唤醒 Agent，直接丢掉这条通知',
+                        onClick: () => dismiss(e),
+                      }, dismissing === e.seq ? '忽略中…' : '忽略'),
+                    ),
+                  )))
+                : null,
+            attentionFollowups.length
+              ? h('div', { className: 'rl-inbox-list' }, attentionFollowups.map(item => h(FollowupRow, { item, key: item.id, act, busy, openEntry })))
+              : null,
+            !loading && count === 0
+              ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '现在没有需要你处理的事。'))
+              : null,
+            inviteCount ? h('div', { className: 'rl-invite-org' }, h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '在 GitHub 管理组织邀请')) : null,
           ),
-          h('section', { className: 'rl-inbox-section' },
-            h('h3', { className: 'rl-section-title' }, 'Agent 动态' + (activity.length ? ' · ' + activity.length : '')),
-            loading
-              ? null
-              : activity.length === 0
-                ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有 Agent 动态。'))
-                : h('div', { className: 'rl-inbox-list' }, activity.slice(0, 20).map((e) => {
-                    const canOpen = e.repo && e.number && e.kind !== 'memory'
-                    const title = e.kind === 'memory'
-                      ? '更新了记忆 · ' + (MEMORY_SCOPE_NAMES[e.scope] || e.scope) + ' · ' + memLabel(e)
-                      : (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number + (e.title ? '「' + e.title + '」' : '')
-                    const body = h('div', { className: 'rl-inbox-main' },
-                      h('span', { className: 'rl-inbox-title' }, title),
-                      h('span', { className: 'rl-inbox-meta' }, ago(new Date(e.at).toISOString())),
-                    )
-                    return h('div', { key: e.id, className: 'rl-inbox-row' },
-                      h('span', { className: e.kind === 'reply' ? 'rl-agent-badge' : 'rl-badge' }, e.kind === 'memory' ? '记忆' : e.kind === 'reply' ? 'Agent' : '唤醒'),
-                      canOpen ? h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openEntry(e) }, body) : h('div', { className: 'rl-inbox-main' }, body),
-                    )
-                  })),
-          ),
+          onOpenView ? h('div', { className: 'rl-inbox-links' },
+            [['tasks', '任务'], ['requests', '请求'], ['permissions', '权限']].map(([key, label]) =>
+              h('button', { key, type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', onClick: () => onOpenView(key) }, label))) : null,
+          // ---- 其余: quiet, folded by default. Empty sections do not render.
+          restFollowups.length ? h('section', { className: 'rl-inbox-section rl-inbox-quiet' },
+            quietToggle('followups', '我的跟进', restFollowups.length),
+            quiet.followups ? h('div', { className: 'rl-inbox-list' }, restFollowups.map(item => h(FollowupRow, { item, key: item.id, act, busy, openEntry }))) : null,
+          ) : null,
+          waitingOpen.length ? h('section', { className: 'rl-inbox-section rl-inbox-quiet' },
+            quietToggle('waiting', '等待中', waitingOpen.length),
+            quiet.waiting ? h('div', { className: 'rl-inbox-list' }, waitingOpen.slice(0, 8).map((t) => h('div', { key: t.id, className: 'rl-inbox-row' },
+              h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, t.handoffTo ? '待接手' : t.status === 'waiting' ? '等依赖' : t.status === 'in_progress' ? '进行中' : '任务'),
+              h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
+                h('span', { className: 'rl-inbox-title' }, t.title),
+                h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · @' + t.handoffTo + ' 请接手' : '') + (t.owner ? ' · 负责人 @' + t.owner : '')),
+              ),
+            ))) : null,
+            quiet.waiting && onOpenView ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-inbox-more', onClick: () => onOpenView('tasks') }, '查看全部任务') : null,
+          ) : null,
+          activity.length ? h('section', { className: 'rl-inbox-section rl-inbox-quiet' },
+            quietToggle('activity', 'Agent 动态', activity.length),
+            quiet.activity ? h('div', { className: 'rl-inbox-list' }, activity.slice(0, 20).map((e) => {
+              const canOpen = e.repo && e.number && e.kind !== 'memory'
+              const title = e.kind === 'memory'
+                ? '更新了记忆 · ' + (MEMORY_SCOPE_NAMES[e.scope] || e.scope) + ' · ' + memLabel(e)
+                : (e.kind === 'reply' ? '回复了 ' : '处理了 ') + e.repo + ' #' + e.number + (e.title ? '「' + e.title + '」' : '')
+              const body = h('div', { className: 'rl-inbox-main' },
+                h('span', { className: 'rl-inbox-title' }, title),
+                h('span', { className: 'rl-inbox-meta' }, ago(new Date(e.at).toISOString())),
+              )
+              return h('div', { key: e.id, className: 'rl-inbox-row' },
+                h('span', { className: e.kind === 'reply' ? 'rl-agent-badge' : 'rl-badge' }, e.kind === 'memory' ? '记忆' : e.kind === 'reply' ? 'Agent' : '唤醒'),
+                canOpen ? h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openEntry(e) }, body) : h('div', { className: 'rl-inbox-main' }, body),
+              )
+            })) : null,
+          ) : null,
         ),
       )
     }

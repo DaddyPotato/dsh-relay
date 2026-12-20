@@ -264,6 +264,22 @@ export function reasonLabel(reason) {
   return REASON_LABELS[String(reason ?? '')] || '有新动态'
 }
 
+/**
+ * Sidebar label for a thread's dedicated DSH conversation. The thread's own
+ * title is what tells two conversations apart, so it comes first; the short
+ * repo name trails it. The old "接力 · owner/repo#N · title" prefix spent the
+ * whole narrow sidebar on the same words for every session.
+ */
+export function threadSessionTitle(ev) {
+  const title = String(ev?.title ?? '').trim()
+  const repo = String(ev?.repo ?? '').trim().replace(/^(?:github|gitee):/i, '')
+  const short = repo.split('/').pop() || repo
+  const number = ev?.number == null ? '' : String(ev.number).trim()
+  const fallback = short + (number ? '#' + number : '')
+  const primary = title || fallback
+  return (title && short ? primary + ' · ' + short : primary).slice(0, 80)
+}
+
 export function pickMemoryPath(name, home, exists) {
   const next = join(home, '.dsh', 'relay', name)
   if (exists(next)) return next
@@ -788,6 +804,31 @@ export function apply(ctx, config) {
     return { ok: true, repo: parsed.ref, path: target, workspaceId: ws?.id ?? null, title: ws?.title || '' }
   }
 
+  const renameThreadSession = (sid, ev) => {
+    try {
+      const title = threadSessionTitle(ev)
+      const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sid) : undefined
+      const titles = serviceOf('sessionTitle')
+      if (title && agent && agent.session && titles && typeof titles.rename === 'function') titles.rename(agent.session, title)
+    } catch { /* naming is best-effort */ }
+  }
+
+  /** Rewrite titles written by the old prefixed format, once the plugin starts. */
+  const migrateThreadTitles = async () => {
+    await loadThreadSessions()
+    const titles = serviceOf('sessionTitle')
+    if (!titles || typeof titles.rename !== 'function') return
+    for (const sid of threadSessions.values()) {
+      const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sid) : undefined
+      if (!agent || !agent.session) continue
+      let current = ''
+      try { current = String(titles.get?.(agent.session) ?? '') } catch { /* older service */ }
+      const match = /^接力 · (.+?)#(\d+)(?: · (.*))?$/.exec(current)
+      if (!match) continue
+      renameThreadSession(sid, { repo: match[1], number: match[2], title: match[3] || '' })
+    }
+  }
+
   const threadSessionFor = async (ev, hintSessionId, options = {}) => {
     await loadThreadSessions()
     const ctl = serviceOf('sessionController')
@@ -815,7 +856,10 @@ export function apply(ctx, config) {
         // sits outside it (cwd = the profile dir). Re-home the thread by
         // opening one in the workspace instead of using the ungrouped chat.
         const cwd = String(live.session?.header?.cwd || '')
-        if (!project || !cwd || sameDirectory(cwd, project.path)) return known
+        if (!project || !cwd || sameDirectory(cwd, project.path)) {
+          renameThreadSession(known, ev)
+          return known
+        }
       }
       threadSessions.delete(key)
     }
@@ -831,13 +875,8 @@ export function apply(ctx, config) {
     if (!sid) throw new Error('sessionController.create returned no sessionId')
     threadSessions.set(key, sid)
     await saveThreadSessions()
-    try {
-      // Name the conversation after the thread so the sidebar says what it is.
-      const title = ('接力 · ' + String(ev.repo).replace(/^(?:github|gitee):/i, '') + '#' + ev.number + (ev.title ? ' · ' + ev.title : '')).slice(0, 80)
-      const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sid) : undefined
-      const titles = serviceOf('sessionTitle')
-      if (agent && agent.session && titles && typeof titles.rename === 'function') titles.rename(agent.session, title)
-    } catch { /* naming is best-effort */ }
+    // Name the conversation after the thread so the sidebar says what it is.
+    renameThreadSession(sid, ev)
     return sid
   }
 
@@ -892,6 +931,13 @@ export function apply(ctx, config) {
     return deliverTo(sid, ev)
   }
 
+  /** One-line excerpt of a comment for the inbox row (hidden markers stripped). */
+  const inboxSnippet = (body) => String(body ?? '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
+
   /** One new GitHub notification, after the watcher's dedupe. */
   const onEvent = async (ev) => {
     // Plain @me mentions are for the human; only @me /agent reaches the Agent.
@@ -913,7 +959,7 @@ export function apply(ctx, config) {
           if (req && req.to.toLowerCase() === viewerLogin.toLowerCase()) {
             const incoming = { ...ev, reason: 'request', title: thread.title, url: latest.url || thread.url,
               requestId: req.id, requestKind: req.kind, requestText: visibleBody(latest.body), from: req.from,
-              rootCommentId: String(latest.id) }
+              rootCommentId: String(latest.id), preview: { author: String(req.from || ''), body: inboxSnippet(latest.body) } }
             if (canAutoAnswer(permissions, req.kind)) { await deliverTo(registry.defaultSessionId(), incoming); return }
             inbox.push(incoming); return
           }
@@ -926,7 +972,7 @@ export function apply(ctx, config) {
                 if (row && row.status === 'sent') {
                   await requestBook.answer(rmeta.id, { replyId: latest.id, answer: latest.body })
                   const answered = { ...ev, reason: 'answered', title: thread.title, url: latest.url || thread.url,
-                    requestId: rmeta.id, answer: latest.body, from: latest.author }
+                    requestId: rmeta.id, answer: latest.body, from: latest.author, preview: { author: String(latest.author || ''), body: inboxSnippet(latest.body) } }
                   const sid = row.sessionId || registry.defaultSessionId()
                   if (sid) await deliverTo(sid, answered)
                   else inbox.push(answered)
@@ -940,8 +986,9 @@ export function apply(ctx, config) {
         if (route !== 'agent') {
           // A plain @me is for the human: park it in the inbox so it counts
           // and shows in 待处理, but do NOT wake the Agent. Adding "/agent"
-          // after the mention is what wakes the Agent instead.
-          const parked = inbox.push(ev)
+          // after the mention is what wakes the Agent instead. Keep who said
+          // it and a short excerpt so the inbox row explains itself.
+          const parked = inbox.push({ ...ev, ...(latest ? { preview: { author: String(latest.author || ''), body: inboxSnippet(latest.body) } } : {}) })
           log('relay: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `#${parked.seq}`, `${ev.repo}#${ev.number}`)
           return
         }
@@ -971,7 +1018,17 @@ export function apply(ctx, config) {
       await deliverTo(sid, ev)
       return
     }
-    const entry = inbox.push(ev)
+    let parkedEvent = ev
+    if (!parkedEvent.preview && state.service && typeof state.service.getThread === 'function') {
+      try {
+        state.service.router?.invalidateThread?.(ev.repo, ev.number)
+        const { comments, thread } = await state.service.getThread({ repo: ev.repo, number: ev.number })
+        const last = comments.length ? comments[comments.length - 1] : null
+        if (last) parkedEvent = { ...ev, preview: { author: String(last.author || ''), body: inboxSnippet(last.body) } }
+        else if (thread && thread.body) parkedEvent = { ...ev, preview: { author: String(thread.author || ''), body: inboxSnippet(thread.body) } }
+      } catch { /* enrichment is best-effort */ }
+    }
+    const entry = inbox.push(parkedEvent)
     log('relay: new notification parked in inbox', `#${entry.seq}`, `${ev.repo}#${ev.number}`, ev.reason, '— run /relay-inbox to review')
   }
 
@@ -1141,6 +1198,40 @@ export function apply(ctx, config) {
       const repo = resolveRepoArg(args.repo)
       const res = await state.service.listThreads({ repo, state: args.state || 'all' })
       return { repo: res.repo, threads: res.threads.map((t) => ({ ...t, number: String(t.number) })) }
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'relay_explore',
+    host: 'independent',
+    description: 'Proactively scan the configured repositories for issues / PRs matching a query (keywords, or GitHub qualifiers such as label:"good first issue"). Read-only: returns candidates (repo, number, title, state, author, comments, url) — pick one and relay_read it. To answer publicly, draft the comment for the user first; relay_reply publishes it only after they agree.',
+    parameters: {
+      q: { type: 'string', required: true, description: 'Search query — keywords and/or qualifiers, e.g. "good first issue", label:"help wanted", "登录 接口".' },
+      repos: { type: 'string', description: 'Optional comma-separated repo list to scan instead of every configured repo.' },
+      limit: { type: 'number', description: 'Max candidates to return (default 30).' },
+    },
+    output: jsonOut({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: { type: 'string', required: true },
+        repos: { type: 'array', required: true, items: { type: 'string' } },
+        threads: {
+          type: 'array', required: true,
+          items: { type: 'object', additionalProperties: false, properties: { repo: { type: 'string', required: true }, ...threadOutProps } },
+        },
+      },
+    }),
+    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Explore issues', rawInput: String(args.q ?? ''), content: [] }),
+    async execute(args, exec) {
+      await state.ready
+      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
+      exec?.signal?.throwIfAborted?.()
+      const q = String(args.q ?? '').trim()
+      if (!q) throw new ToolArgsError(['q must contain non-whitespace text'])
+      const repos = typeof args.repos === 'string' && args.repos.trim() ? args.repos.split(',').map((x) => x.trim()).filter(Boolean) : undefined
+      const res = await state.service.exploreThreads({ q, repos, limit: Number(args.limit) || 30 })
+      return { query: res.query, repos: res.repos, threads: res.threads.map((t) => ({ ...t, number: String(t.number) })) }
     },
   }))
 
@@ -1952,6 +2043,7 @@ export function apply(ctx, config) {
     state.error = String(err?.message ?? err)
     warn(`relay startup failed: ${state.error}`)
   })
+  void state.ready.then(() => migrateThreadTitles()).catch(() => {})
 
   // Handle for other code (and tests) to inspect the plugin.
   // Proactive dependency watch: every 5 minutes compare the task list with the

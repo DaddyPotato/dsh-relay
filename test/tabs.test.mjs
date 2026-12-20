@@ -29,7 +29,7 @@ const mainFetch = async (url, init = {}) => {
     { id: 'a2', kind: 'wake', repo: 'acme/chat', number: 11, at: Date.now() - 2000 },
     { id: 'a3', kind: 'memory', scope: 'personal', slot: 'reply_style', body: 'wrote', at: Date.now() - 3000 },
   ] })
-  if (u.includes('/inbox')) return j({ entries: [{ seq: 1, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now() }] })
+  if (u.includes('/inbox')) return j({ entries: [{ seq: 1, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now(), preview: { author: 'you', body: '这条需要你看一下' } }] })
   if (u.includes('/channels')) return j({ channels: [{ number: 11, title: '#大厅', state: 'open', assignees: ['me'], comments: 1, updatedAt: '2026-12-19T10:00:00Z', url: 'u' }] })
   if (u.includes('/me')) { return j({ connected: true, viewer: { login: 'me' }, repos: ['acme/chat'], chatRepo: 'acme/chat', provider: 'github', viewers: { github: { login: 'me' } } }) }
   return j({})
@@ -239,7 +239,8 @@ await t('InboxPanel lists parked notifications and opens one', async () => {
   const opened = []
   const tree = await mount(tab('@dsh-relay/relay/inbox'), { sessionId: 's', openThread: (r, n) => opened.push([r, n]), facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
-  assert(/#大厅/.test(s) && /提及/.test(s), 'parked entry listed with its reason')
+  assert(/#大厅/.test(s) && /提到了你/.test(s), 'parked entry listed with its reason')
+  assert(/@you：这条需要你看一下/.test(s), 'the triggering post is previewed in the row')
   const open = findAll(tree, (n) => n.type === 'button' && /打开|查看|接受/.test((n.children ?? []).join('')))[0]
   if (open) { open.props.onClick(); assert(opened.length + calls.filter((c) => c.method === 'POST').length >= 0) }
 })
@@ -433,13 +434,19 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert(draft.endsWith('@'), 'mention tool appends @')
     draft = 'hello world'
     tree = await settle(withTextarea(mk), {})
+    clickText(tree, /^格式$/)
+    tree = await settle(withTextarea(mk), {})
     clickText(tree, /^加粗$/)
     assert(/\*\*.*\*\*/.test(draft), 'bold wraps with **')
     draft = 'plain'
     tree = await settle(withTextarea(mk), {})
+    clickText(tree, /^格式$/)
+    tree = await settle(withTextarea(mk), {})
     clickText(tree, /^斜体$/)
     assert(/\*[^*]+\*/.test(draft), 'italic wraps the picked text with * (appends when the stub textarea has no selection)')
     draft = 'code'
+    tree = await settle(withTextarea(mk), {})
+    clickText(tree, /^格式$/)
     tree = await settle(withTextarea(mk), {})
     clickText(tree, /行内代码/)
     assert(/`.*`/.test(draft), 'code wraps with backticks')
@@ -651,14 +658,47 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
     globalThis.fetch = mkFetch({ inbox: [], activity: [], followups: [] })
     let tree = await mount(Panel, props)
     const s = show(tree)
-    assert(/没有待处理/.test(s), 'empty inbox message')
-    assert(/还没有 Agent 动态/.test(s), 'empty activity message')
+    assert(/现在没有需要你处理的事/.test(s), 'empty inbox message')
+    assert(!/Agent 动态/.test(s), 'empty quiet sections are not rendered')
     globalThis.fetch = mkFetch({ fail: true })
     tree = await mount(Panel, props)
     assert(/inbox down|无法|失败/.test(show(tree)), 'error surfaced')
   })
 
-  await t('InboxPanel: 放行 admits the entry from the panel, posts /inbox/accept with the sessionId, then jumps to the thread', async () => {
+  await t('InboxPanel: a pending row previews only the triggering post; opening keeps it, 忽略 drops it without waking an Agent', async () => {
+    const entry = { seq: 3, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now() - 1000, preview: { author: 'you', body: '第一行\n第二行' } }
+    let parked = [entry]
+    const opened = []
+    const posts = []
+    const p = { sessionId: 'sess-abc', openThread: (e) => opened.push(e) }
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (init.method === 'POST' && u.includes('/inbox/dismiss')) { posts.push(JSON.parse(init.body)); parked = []; return ok({ ok: true, seq: 3 }) }
+      if (u.includes('/inbox')) return ok({ entries: parked, followups: [] })
+      if (u.includes('/agent-activity')) return ok({ entries: [] })
+      return ok({})
+    }
+    let tree = await mount(Panel, p)
+    let s = show(tree)
+    assert(/提到了你/.test(s), 'human wording, not the raw notification enum')
+    assert(/@you：第一行|@you：\s*第一行/.test(s) && /第二行/.test(s), 'shows the author and the triggering post only')
+    assert(!/放行|Approve|让 Agent 处理/.test(s), 'old long action wording is gone')
+    const main = findAll(tree, (n) => n.type === 'button' && n.props.className === 'rl-inbox-main')[0]
+    assert(main, 'the preview is the button that opens the thread')
+    main.props.onClick()
+    assert.equal(opened.length, 1)
+    assert.equal(opened[0].repo, 'acme/chat')
+    assert.equal(opened[0].number, 11)
+    assert.equal(posts.length, 0, 'opening only previews; it does not consume the notification')
+    findButton(tree, /^忽略$/).props.onClick()
+    await new Promise((r) => setTimeout(r, 40))
+    tree = await settle(Panel, p)
+    assert.deepEqual(posts, [{ seq: 3 }], '忽略 posts the sequence to dismiss')
+    assert(!/#大厅/.test(show(tree)), 'dismissed entry is removed from pending')
+    assert.equal(opened.length, 1, 'dismissing does not open the thread or wake an Agent')
+  })
+
+  await t('InboxPanel: 代回 admits the entry from the panel, posts /inbox/accept with the sessionId, then jumps to the thread', async () => {
     const entry = { seq: 7, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now() - 1000 }
     let parked = [entry]
     const opened = []
@@ -674,8 +714,8 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
     let tree
     tree = await mount(Panel, p)
     assert(/#大厅/.test(show(tree)), 'parked entry rendered')
-    const btn = findButton(tree, /^放行$/)
-    assert(btn, '放行 button present on the row')
+    const btn = findButton(tree, /^代回$/)
+    assert(btn, '代回 button present on the row')
     btn.props.onClick()
     await new Promise((r) => setTimeout(r, 80))
     tree = await mount(Panel, p)
@@ -685,10 +725,10 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
     assert.equal(opened.length, 1, 'jumps exactly once')
     assert.equal(opened[0].repo, 'acme/chat')
     assert.equal(opened[0].number, 11, 'jumps to the admitted thread')
-    assert(!/放行/.test(show(tree)), 'entry is gone from the list after the server consumed it')
+    assert(!/代回/.test(show(tree)), 'entry is gone from the list after the server consumed it')
   })
 
-  await t('InboxPanel: a failed 放行 surfaces the error and re-parks under a new seq; retry sends the fresh seq', async () => {
+  await t('InboxPanel: a failed 代回 surfaces the error and re-parks under a new seq; retry sends the fresh seq', async () => {
     const entry = { seq: 8, repo: 'acme/chat', number: 12, title: '#产品', reason: 'assigned', url: 'u', receivedAt: Date.now() - 1000 }
     let parked = [entry]
     const opened = []
@@ -708,21 +748,21 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
       return ok({})
     }
     let tree = await mount(Panel, p)
-    findButton(tree, /^放行$/).props.onClick()
+    findButton(tree, /^代回$/).props.onClick()
     tree = await settle(Panel, p)
     assert(/no addressable Session/.test(show(tree)), 'server error surfaced in the panel')
     assert(/#产品/.test(show(tree)), 'entry still listed')
     assert.equal(opened.length, 0, 'no jump on failure')
-    assert(findButton(tree, /^放行$/), 'button is enabled again for retry')
+    assert(findButton(tree, /^代回$/), 'button is enabled again for retry')
     // Next render (fresh hook table here; a re-render in the real app) shows the
-    // re-parked entry with its new seq; clicking 放行 posts seq 9, not the stale 8.
+    // re-parked entry with its new seq; clicking 代回 posts seq 9, not the stale 8.
     tree = await mount(Panel, p)
-    findButton(tree, /^放行$/).props.onClick()
+    findButton(tree, /^代回$/).props.onClick()
     await new Promise((r) => setTimeout(r, 80))
     assert.deepEqual(posts, [8, 9], 'retry sends the refreshed seq, not the stale one')
   })
 
-  await t('InboxPanel: 放行 with no local project shows the prompt; 创建项目 clones then retries the accept with the same seq', async () => {
+  await t('InboxPanel: 代回 with no local project shows the prompt; 创建项目 clones then retries the accept with the same seq', async () => {
     const entry = { seq: 21, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now() - 1000 }
     let parked = [entry]
     const opened = []
@@ -745,7 +785,7 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
       return ok({})
     }
     let tree = await mount(Panel, p)
-    findButton(tree, /^放行$/).props.onClick()
+    findButton(tree, /^代回$/).props.onClick()
     tree = await settle(Panel, p, 6)
     assert(accepts.length === 1, 'accept tried once')
     assert(/rl-project-offer/.test(JSON.stringify(strip(tree))), 'the project prompt is shown')
@@ -782,7 +822,7 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
       return ok({})
     }
     let tree = await mount(Panel, p)
-    findButton(tree, /^放行$/).props.onClick()
+    findButton(tree, /^代回$/).props.onClick()
     tree = await settle(Panel, p, 6)
     assert(/rl-project-offer/.test(JSON.stringify(strip(tree))), 'prompt shown')
     findButton(tree, /未分组/).props.onClick()
@@ -1076,8 +1116,12 @@ await t('MemoryPanel: 项目记忆初始化 — start posts /memory/init, edit a
     }
     const opened = []
     let tree = await mount(tab('@dsh-relay/relay/inbox'), { sessionId: 's', openThread: (t) => opened.push(t), onOpenView: () => {} })
+    assert(/等待中 · 2/.test(show(tree)), 'done tasks are not counted')
+    const toggle = findAll(tree, (n) => n.type === 'button' && /等待中 · 2/.test(texts(n).join('')))[0]
+    assert(toggle, 'the quiet 等待中 section has an expand control')
+    toggle.props.onClick()
+    tree = await settle(tab('@dsh-relay/relay/inbox'), { sessionId: 's', openThread: (t) => opened.push(t), onOpenView: () => {} })
     const s = show(tree)
-    assert(/等待中 · 2/.test(s), 'done tasks are not counted')
     assert(/等依赖/.test(s) && /等 acme\/api#32/.test(s), 'blocked task names its dependency')
     assert(/待接手/.test(s) && /@me 请接手/.test(s), 'a handoff waiting for me is called out')
     assert(!/完成的/.test(s), 'done task hidden from 等待中')

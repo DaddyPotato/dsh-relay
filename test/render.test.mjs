@@ -123,7 +123,7 @@ const flat = JSON.stringify(tree, (k, v) => typeof v === 'function' ? '[fn]' : v
 let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
 const assert = (c, m) => { if (!c) { console.error('  FAIL', m); process.exitCode = 1 } else ok(m) }
-assert(/频道/.test(flat), 'channel section renders in the ready state')
+assert(/大厅/.test(flat) && /设计/.test(flat), 'the ready state renders the channel list')
 assert(!/rl-sub/.test(flat), 'no subscription ★ on channel rows (it lives on the thread page)')
 assert(!/条消息/.test(flat), 'no message-count / time meta line on channel rows')
 assert(!/全部/.test(flat), 'no show-all switch: every visible channel is listed, subscription only orders/tones it')

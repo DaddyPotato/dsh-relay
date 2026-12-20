@@ -865,11 +865,11 @@ await t('shouldGroup: roots need the same author within 5 minutes; replies in on
   assert.equal(mod.shouldGroup(a, { author: 'me', createdAt: '2026-12-20T10:01:00Z' }, { depth: 0 }), true)
   assert.equal(mod.shouldGroup(null, a, { depth: 1 }), false)
 })
-await t('agentLabel: my own Agent is just "Agent"; somebody else\'s names its owner', () => {
-  assert.equal(mod.agentLabel('whbpt', 'whbpt'), 'Agent')
-  assert.equal(mod.agentLabel('Whbpt', 'whbpt'), 'Agent', 'case-insensitive like GitHub logins')
+await t('agentLabel: every Agent is named after its owner — including my own', () => {
+  assert.equal(mod.agentLabel('whbpt', 'whbpt'), 'whbpt 的 Agent')
   assert.equal(mod.agentLabel('mira', 'whbpt'), 'mira 的 Agent')
-  assert.equal(mod.agentLabel('mira', ''), 'mira 的 Agent', 'unknown viewer → name the owner')
+  assert.equal(mod.agentLabel('mira', ''), 'mira 的 Agent')
+  assert.equal(mod.agentLabel('', 'whbpt'), 'Agent')
 })
 
 await t('chooseRepo: a team pick is a deliberate choice that outranks project and default, and sticks', () => {
