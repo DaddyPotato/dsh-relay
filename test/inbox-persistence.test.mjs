@@ -44,4 +44,14 @@ assert.deepEqual(watcher.seenSnapshot(), ['n-1:2026-12-20T10:00:00Z'])
 assert.equal(watcher.restoreSeen(['n-1:2026-12-20T10:00:00Z', 'n-2:2026-12-20T10:01:00Z']), 1, 'restoring is idempotent')
 assert.equal(watcher.seenCount, 2)
 
+// Request/answer events expire after a week on restore; mentions do not.
+const aged = new Inbox()
+aged.push({ repo: 'o/r', number: 1, reason: 'request', requestId: 'rabcdef1234' })
+aged.push({ repo: 'o/r', number: 2, reason: 'answered', requestId: 'rabcdef1234' })
+aged.push({ repo: 'o/r', number: 3, reason: 'mention', title: 'still here' })
+for (const e of aged.list()) e.receivedAt = 1
+const restoredAged = new Inbox()
+restoredAged.restore(JSON.parse(JSON.stringify(aged.snapshot())))
+assert.deepEqual(restoredAged.list().map((e) => e.reason), ['mention'], 'old request/answered dropped; old mention kept')
+
 console.log('inbox persistence: ok')
