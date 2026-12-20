@@ -1806,9 +1806,8 @@ a.rl-btn { cursor: pointer; }
 /* Badges (radius 8) and pills (999). Numbers are tabular. */
 .rl-badge { display: inline-flex; align-items: center; flex: 0 0 auto; height: 18px; padding: 0 6px; border-radius: var(--rl-r-action); background: var(--rl-surface-2); color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rl-badge-accent { background: var(--rl-tint); color: var(--rl-accent-ink); }
-.rl-item.is-unread .rl-channel-name { font-weight: 700; color: var(--rl-ink); }
+.rl-item.is-unread .rl-channel-name { font-weight: 700; color: var(--rl-accent-ink); }
 /* Unread = a quiet accent tick at the left edge + a bolder name — not a second dot. */
-.rl-item.is-unread { box-shadow: inset 2px 0 0 var(--rl-accent); }
 /* Avatars: a pastel disc decided by the name, plus the initial. */
 .rl-avatar { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; object-fit: cover; font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1; }
 /* Checkbox as a switch (radius 999 is on the scale; the native box is not styled). */
@@ -1967,7 +1966,6 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-num { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rl-privacy-lock { display: inline-flex; align-items: center; flex: 0 0 auto; margin-left: 3px; color: var(--rl-muted); opacity: .7; }
 .rl-privacy-lock-header { margin-left: 0; opacity: .75; }
-.rl-channel-dot { display: inline-block; flex: 0 0 auto; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; }
 .rl-channel-name { display: inline; }
 .rl-item-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rl-item-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2018,7 +2016,7 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-main-slot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--rl-bg); }
 .rl-main-slot > .rl-notice { flex: 0 0 auto; margin: 8px var(--rl-gutter) 0; }
 .rl-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.rl-back { display: none; appearance: none; align-self: flex-start; flex: 0 0 auto; align-items: center; gap: 2px; min-height: 28px; margin: 4px var(--rl-gutter) 0; padding: 0 8px 0 2px; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; }
+.rl-back { display: none; appearance: none; align-self: flex-start; flex: 0 0 auto; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 4px var(--rl-gutter) 0; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); cursor: pointer; }
 .rl-back:hover { background: var(--rl-hover); color: var(--rl-ink); }
 /* thread head + messages + composer share the reading measure */
 .rl-thread-head, .rl-scroll, .rl-composer { width: 100%; max-width: calc(var(--rl-measure) + var(--rl-gutter) * 2); margin-inline: auto; }
@@ -3036,7 +3034,9 @@ a.rl-btn-mini { text-decoration: none; }
         const targetAuthor = replyTarget ? replyTarget.author : undefined
         Promise.resolve(onSend(target, targetAuthor)).then(() => { setReplyTarget(null); setQuoteOriginal(false) }).catch(() => {})
       }
-      const backButton = onBack ? h('button', { type: 'button', className: 'rl-back', onClick: onBack }, h(ArrowLeftIcon, { size: 14 }), '返回') : null
+      // Icon-only, like the PageBar back: a text '← 返回' on the same line as
+      // the thread title read as part of the title.
+      const backButton = onBack ? h('button', { type: 'button', className: 'rl-back', title: '返回', 'aria-label': '返回', onClick: onBack }, h(ArrowLeftIcon, { size: 14 })) : null
       if (loading && !detail) return h('div', { className: 'rl-main' }, backButton, h(SkeletonList))
       // An error says what happened and offers the way out.
       if (error) return h('div', { className: 'rl-main' }, backButton,
@@ -3298,7 +3298,7 @@ a.rl-btn-mini { text-decoration: none; }
           ),
           t.body
             ? h('div', { className: 'rl-pr-intent rl-body-text rl-md' }, renderMarkdown(t.body, 'topic-', { mention: mentionNode }))
-            : h('div', { className: 'rl-pr-missing' }, '没有写描述 —— 意图不明，合并前先问一句。'),
+            : h('div', { className: 'rl-pr-missing' }, '没有写描述。'),
           h('div', { className: 'rl-pr-foot' },
             pr
               ? [
@@ -3529,9 +3529,9 @@ a.rl-btn-mini { text-decoration: none; }
           flash ? h('div', { className: 'rl-composer-flash' }, flash) : null,
           wakeOffer ? h('div', { className: 'rl-project-offer', role: 'group', 'aria-label': '需要本地项目' },
             h('span', { className: 'rl-project-offer-text' },
-              '这个仓库还没有本地项目。要 clone 到 ',
+              '还没有本地项目。clone 到 ',
               h('code', { className: 'rl-project-offer-path' }, wakeOffer.suggestedPath || ''),
-              ' 并创建项目吗？'),
+              ' 并创建？'),
             h('span', { className: 'rl-project-offer-actions' },
               h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: !!projectBusy, onClick: () => onProjectChoice && onProjectChoice('create') }, projectBusy === 'create' ? '创建中…' : '创建项目'),
               h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: !!projectBusy, onClick: () => onProjectChoice && onProjectChoice('ungrouped') }, '不用，放到未分组'),
@@ -3709,7 +3709,6 @@ a.rl-btn-mini { text-decoration: none; }
                 // A channel's identity is its colour and its name — no # glyph (that belongs
                 // to issue numbers like #48). The dot is the channel's own colour, the same
                 // pastel that fills its tag in the header.
-                h('span', { className: 'rl-channel-dot', 'aria-hidden': 'true', style: { background: avatarTone(channelName(c.title))[1] } }),
                 h('span', { className: 'rl-channel-name' }, channelName(c.title)),
               ),
             ),
@@ -3920,7 +3919,7 @@ a.rl-btn-mini { text-decoration: none; }
         const p = selected
         return h('div', { className: 'rl-root rl-page rl-inbox-page' },
           h('div', { className: 'rl-page-bar' },
-            h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-shell-back', onClick: () => setSelected(null) }, h(ArrowLeftIcon, { size: 15 }), '我的标签'),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn rl-shell-back', title: '我的标签', 'aria-label': '我的标签', onClick: () => setSelected(null) }, h(ArrowLeftIcon, { size: 15 })),
             h('h2', { className: 'rl-page-title' }, p.login),
           ),
           h('div', { className: 'rl-inbox-body' },
@@ -3945,13 +3944,11 @@ a.rl-btn-mini { text-decoration: none; }
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
           h('div', { className: 'rl-tag-analyze' },
             h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-btn-mini', onClick: analyze }, copied ? '已复制提示词 ✓' : '一键分析我的风格'),
-            h('span', { className: 'rl-tag-analyze-note' }, copied ? '去对话里粘贴给 Agent —— 它会给出你的标签和 relay-profile 块，贴进 #入门 的标签帖即可。' : '让 Agent 读你们的全部对话，生成你的标签（不给它看项目名）。'),
           ),
           profiles === null ? h(SkeletonList, { rows: 2 })
             : rows.length === 0
-              ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有人贴标签。去 #入门 回复一条「……的标签」，末尾附上 relay-profile 块（或让 Agent 帮你填）。'))
+              ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有人贴标签。'))
               : [
-                  h('p', { key: 'lede', className: 'rl-tags-lede' }, '谁在这里，会什么。点一个角色，看谁能做这件事。'),
                   h('div', { key: 'filter', className: 'rl-tag-filter', role: 'group', 'aria-label': '按角色筛选' }, [
                     h('button', { key: '__all', type: 'button', className: 'rl-tag-filter-chip' + (role === '' ? ' is-on' : ''), 'aria-pressed': role === '' ? 'true' : 'false', onClick: () => setRole('') }, '全部 · ' + rows.length),
                     ...roles.map((r) => h('button', {
@@ -7281,9 +7278,9 @@ a.rl-btn-mini { text-decoration: none; }
           actionError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, actionError) : null,
           projectOffer ? h('div', { className: 'rl-project-offer', role: 'group', 'aria-label': '需要本地项目' },
             h('span', { className: 'rl-project-offer-text' },
-              '这个仓库还没有本地项目。要 clone 到 ',
+              '还没有本地项目。clone 到 ',
               h('code', { className: 'rl-project-offer-path' }, projectOffer.suggestedPath || ''),
-              ' 并创建项目吗？'),
+              ' 并创建？'),
             h('span', { className: 'rl-project-offer-actions' },
               h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: !!projectBusy, onClick: () => answerInboxProject('create') }, projectBusy === 'create' ? '创建中…' : '创建项目'),
               h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: !!projectBusy, onClick: () => answerInboxProject('ungrouped') }, '不用，放到未分组'),

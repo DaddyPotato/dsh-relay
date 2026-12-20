@@ -770,7 +770,7 @@ export function apply(ctx, config) {
   // A mention wakes the Agent in the thread's own Session, never in whatever
   // conversation happens to be most recent. The mapping is local, next to the
   // memory file, so a restart continues the same conversation.
-  const threadSessions = new Map() // `${repo}#${number}` -> sessionId
+  const threadSessions = new Map() // `${repo}#${number}` -> { sessionId, ownerSessionId }
   const threadSessionsFile = join(dirname(memoryStore.file), 'thread-sessions.json')
   let threadSessionsLoaded = false
   const threadKeyOf = (ev) => String(ev?.repo ?? '').trim().toLowerCase() + '#' + String(ev?.number ?? '').trim()
@@ -780,7 +780,11 @@ export function apply(ctx, config) {
     try {
       const data = JSON.parse(await readFile(threadSessionsFile, 'utf8'))
       if (data && data.version === 1 && data.sessions && typeof data.sessions === 'object') {
-        for (const [k, v] of Object.entries(data.sessions)) if (typeof v === 'string' && v) threadSessions.set(k, v)
+        for (const [k, v] of Object.entries(data.sessions)) {
+          // v1 wrote bare session ids; v1.1 adds the conversation that opened it.
+          if (typeof v === 'string' && v) threadSessions.set(k, { sessionId: v, ownerSessionId: '' })
+          else if (v && typeof v === 'object' && typeof v.sessionId === 'string' && v.sessionId) threadSessions.set(k, { sessionId: v.sessionId, ownerSessionId: String(v.ownerSessionId || '') })
+        }
       }
     } catch { /* first run, or an unreadable file: start empty */ }
   }
@@ -833,7 +837,8 @@ export function apply(ctx, config) {
     if (!reg || typeof reg.list !== 'function') return null
     if (!ev || !ev.repo || ev.reason === 'request' || ev.reason === 'answered') return null
     await loadThreadSessions()
-    const known = threadSessions.get(threadKeyOf(ev))
+    const knownEntry = threadSessions.get(threadKeyOf(ev))
+    const known = knownEntry ? knownEntry.sessionId : ''
     if (known) {
       const ctl = serviceOf('sessionController')
       let live = typeof ctx.agents?.get === 'function' ? ctx.agents.get(known) : undefined
@@ -897,7 +902,8 @@ export function apply(ctx, config) {
     await loadThreadSessions()
     const titles = serviceOf('sessionTitle')
     if (!titles || typeof titles.rename !== 'function') return
-    for (const sid of threadSessions.values()) {
+    for (const entry of threadSessions.values()) {
+      const sid = entry.sessionId
       const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sid) : undefined
       if (!agent || !agent.session) continue
       let current = ''
@@ -923,7 +929,8 @@ export function apply(ctx, config) {
     // place instead of asking again.
     let project = null
     if (!options.ungrouped) { try { project = await workspaceForRepo(ev.repo) } catch { project = null } }
-    const known = threadSessions.get(key)
+    const knownEntry = threadSessions.get(key)
+    const known = knownEntry ? knownEntry.sessionId : ''
     if (known) {
       let live = typeof ctx.agents?.get === 'function' ? ctx.agents.get(known) : undefined
       if (!live && typeof ctl.resolveAgent === 'function') {
@@ -954,7 +961,7 @@ export function apply(ctx, config) {
     }
     const sid = created && created.sessionId
     if (!sid) throw new Error('sessionController.create returned no sessionId')
-    threadSessions.set(key, sid)
+    threadSessions.set(key, { sessionId: sid, ownerSessionId: String(hintSessionId || '') })
     await saveThreadSessions()
     // Name the conversation after the thread so the sidebar says what it is.
     renameThreadSession(sid, ev)
@@ -1975,6 +1982,27 @@ export function apply(ctx, config) {
   })
   ctx.on('agent/status', ({ agent, status }) => {
     if (agent && agent.id && status === 'idle') remoteTurns.delete(agent.id)
+  })
+
+  // A thread conversation's DSH lifetime follows the conversation that opened
+  // it. Deleting (archiving) the main conversation also archives every thread
+  // conversation it spawned, so they don't linger as orphans in the sidebar.
+  ctx.on('workspace/session-archived', ({ sessionId }) => {
+    void (async () => {
+      await loadThreadSessions()
+      const owned = [...threadSessions.entries()].filter(([, v]) => v && v.ownerSessionId === sessionId)
+      if (!owned.length) return
+      const reg = serviceOf('workspaceRegistry')
+      for (const [key, entry] of owned) {
+        threadSessions.delete(key)
+        try {
+          if (reg && typeof reg.archiveSession === 'function') await reg.archiveSession(entry.sessionId)
+        } catch (err) {
+          warn('relay: could not archive a thread conversation', String((err && err.message) || err))
+        }
+      }
+      await saveThreadSessions()
+    })().catch((err) => warn('relay: thread-session cleanup failed', String((err && err.message) || err)))
   })
 
   async function start() {

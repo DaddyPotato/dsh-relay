@@ -110,7 +110,7 @@ try {
   tree = render()
   // Auto-selection adds two hops (pick a channel → fetch its detail), so give
   // the first render a couple more rounds to settle on the open thread.
-  for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
+  for (let i = 0; i < 20; i++) { await new Promise((r) => setTimeout(r, 60)); tree = render() }
 } catch (e) { console.error('PANEL RENDER THREW:', e.message, '\n', e.stack?.split('\n').slice(0, 5).join('\n')); process.exit(1) }
 try { tree = expand(tree) } catch (e) { console.error('CHILD RENDER THREW:', e.message, '\n', e.cause?.stack?.split('\n').slice(0, 6).join('\n')); process.exit(1) }
 

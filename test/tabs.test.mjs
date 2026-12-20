@@ -394,7 +394,9 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
   })
 
   await t('ThreadView: empty, error and loading states render', async () => {
-    assert(/正在/.test(show(await mount(P, { loading: true, detail: null }))) || show(await mount(P, { loading: true, detail: null })) !== '', 'loading state renders')
+    // The loading state is a skeleton (no text), so match the class rather than words.
+    const loadingTree = await mount(P, { loading: true, detail: null })
+    assert(/正在|rl-skel/.test(flat(loadingTree)), 'loading state renders a skeleton')
     const err = await mount(P, { error: 'boom', detail: null })
     assert(/boom/.test(show(err)), 'error state renders the message')
   })
