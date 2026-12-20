@@ -685,6 +685,14 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
     assert(!/放行|Approve|让 Agent 处理/.test(s), 'old long action wording is gone')
     const main = findAll(tree, (n) => n.type === 'button' && n.props.className === 'rl-inbox-main')[0]
     assert(main, 'the preview is the button that opens the thread')
+    // The row is kind chip | body; the body's title + preview take the whole
+    // width and the actions live in the foot with the meta — never beside the
+    // preview, where they used to squeeze it into a stub.
+    assert(JSON.stringify(main).includes('rl-inbox-preview'), 'preview sits inside the open button')
+    const foot = findAll(tree, (n) => n.props && n.props.className === 'rl-inbox-notify-foot')[0]
+    assert(foot, 'meta + actions share a foot line')
+    assert(findAll(foot, (n) => n.type === 'button' && /忽略/.test(JSON.stringify(n))).length > 0, 'actions live in the foot, not beside the preview')
+    assert(!findAll(tree, (n) => n.type === 'span' && n.props.className === 'rl-inbox-actions')[0].children.some((c) => JSON.stringify(c).includes('rl-inbox-preview')), 'actions are not siblings of the preview')
     main.props.onClick()
     assert.equal(opened.length, 1)
     assert.equal(opened[0].repo, 'acme/chat')
