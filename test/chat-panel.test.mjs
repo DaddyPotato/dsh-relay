@@ -404,5 +404,136 @@ await t('wake with no matching project: 不用，放到未分组 retries the wak
   } finally { globalThis.fetch = realFetch }
 })
 
+await t('one-click style analysis wakes the Agent with the analysis prompt, not the composer draft', async () => {
+  const realFetch = globalThis.fetch
+  let wakeBody = null
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (u.includes('/thread?repo=acme%2Fteam&number=11')) {
+        return ok({ ...detail11, thread: { ...detail11.thread, title: '#入门', body: '介绍一下你自己' } })
+      }
+      if (init.method === 'POST' && u.includes('/wake')) {
+        wakeBody = JSON.parse(init.body)
+        return ok({ ok: true })
+      }
+      return realFetch(url, init)
+    }
+    let tree = await mount(base)
+    rowByText(tree, '大厅').props.onClick()
+    tree = await settle(base)
+    const textarea = findAll(tree, (n) => n.type === 'textarea' && n.props?.['aria-label'] === '写评论')[0]
+    assert(textarea, 'composer is present')
+    textarea.props.onChange({ target: { value: '还没打算发送的草稿' } })
+    tree = await settle(base)
+
+    clickText(tree, /分析我的风格/)
+    tree = await settle(base)
+
+    assert(wakeBody, 'clicking the button wakes the Agent directly')
+    assert(/relay-profile/.test(wakeBody.note || ''), 'the wake carries the style-analysis prompt')
+    assert(!/还没打算发送的草稿/.test(String(wakeBody.draft || '')), 'an unrelated composer draft is not sent with the analysis')
+    assert(/已交给这条线程的 Agent/.test(flat(tree)), 'the click reports that the Agent is handling it')
+  } finally { globalThis.fetch = realFetch }
+})
+
+await t('creating a channel inside a project keeps the project and its channel out of the Guild', async () => {
+  const realFetch = globalThis.fetch
+  let appChannels = []
+  let lagListOnce = false
+  try {
+    const teamChannel = { ...thread, number: 11, title: '#大厅' }
+    const me = {
+      connected: true, viewer: { login: 'me' }, provider: 'github',
+      viewers: { github: { login: 'me' } },
+      repos: ['acme/chat', 'acme/app', 'acme/community'],
+      chatRepo: 'acme/chat',
+      spaces: [{ name: '我的公会', orgs: ['acme'] }],
+    }
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (u.endsWith('/api/relay/me')) return ok(me)
+      if (u.includes('/project?sessionId=')) return ok({ sessionId: 'sess-1', cwd: '/x', repo: 'acme/app' })
+      if (u.includes('/channels?repo=acme%2Fapp')) {
+        if (lagListOnce) { lagListOnce = false; return ok({ channels: [] }) }
+        return ok({ channels: appChannels })
+      }
+      if (u.includes('/channels?repo=acme%2Fcommunity')) return ok({ channels: [] })
+      if (init.method === 'POST' && u.endsWith('/api/relay/channel')) {
+        const b = JSON.parse(init.body)
+        const issue = { number: 31, title: '#' + b.title, state: 'open', assignees: ['me'], comments: 0, updatedAt: '2026-12-20T10:00:00Z' }
+        appChannels = [issue]
+        lagListOnce = true
+        return ok({ issue })
+      }
+      if (u.includes('/thread?repo=acme%2Fapp&number=31')) {
+        return ok({ repo: 'acme/app', number: 31, thread: { ...appChannels[0], author: 'me', body: '测试频道的话题' }, comments: [] })
+      }
+      if (u.includes('/thread?repo=acme%2Fchat&number=11')) return ok({ repo: 'acme/chat', number: 11, thread: teamChannel, comments: [] })
+      if (u.includes('/threads?')) return ok({ threads: [] })
+      if (u.includes('/channels')) return ok({ channels: [teamChannel] })
+      return realFetch(url, init)
+    }
+
+    let tree = await mount(base)
+    const newChannel = findAll(tree, (n) => n.type === 'button' && n.props?.['aria-label'] === '新建频道')[0]
+    assert(newChannel, 'the project has a new-channel button')
+    newChannel.props.onClick()
+    tree = await settle(base, 4)
+    const nameInput = findAll(tree, (n) => n.type === 'input' && n.props?.['aria-label'] === '频道名')[0]
+    assert(nameInput, 'the new-channel form is shown inside the project')
+    nameInput.props.onChange({ target: { value: '测试频道' } })
+    tree = await settle(base, 2)
+    clickText(tree, /创建频道/)
+    tree = await settle(base, 5)
+
+    const f = flat(tree)
+    const projects = f.slice(f.indexOf('"rl-projects"'), f.indexOf('"rl-main-slot"'))
+    const guild = f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))
+    assert(projects.includes('"rl-project-row') && projects.includes('app'), 'the project stays in Projects after creating its channel')
+    assert(projects.includes('测试频道'), 'the new channel stays inside its project')
+    assert(!guild.includes('测试频道'), 'the project channel does not appear under the Guild')
+  } finally { globalThis.fetch = realFetch }
+})
+
+await t('a remembered project with existing channels stays in Projects and out of the Guild', async () => {
+  const realFetch = globalThis.fetch
+  try {
+    const teamChannel = { ...thread, number: 11, title: '#大厅' }
+    const projectChannel = { number: 31, title: '#测试频道', state: 'open', assignees: ['me'], comments: 0, updatedAt: '2026-12-20T10:00:00Z' }
+    localStorage._d['dsh-relay/project-repos'] = JSON.stringify(['acme/app'])
+    const me = {
+      connected: true, viewer: { login: 'me' }, provider: 'github',
+      viewers: { github: { login: 'me' } },
+      repos: ['acme/chat', 'acme/app', 'acme/community'],
+      chatRepo: 'acme/chat',
+      spaces: [{ name: '我的公会', orgs: ['acme'] }],
+    }
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (u.endsWith('/api/relay/me')) return ok(me)
+      if (u.includes('/project?sessionId=')) return ok({})
+      if (u.includes('/channels?repo=acme%2Fapp')) return ok({ channels: [projectChannel] })
+      if (u.includes('/channels?repo=acme%2Fcommunity')) return ok({ channels: [] })
+      if (u.includes('/thread?repo=acme%2Fapp&number=31')) return ok({ repo: 'acme/app', number: 31, thread: { ...projectChannel, author: 'me', body: '项目频道' }, comments: [] })
+      if (u.includes('/thread?repo=acme%2Fchat&number=11')) return ok({ repo: 'acme/chat', number: 11, thread: teamChannel, comments: [] })
+      if (u.includes('/threads?')) return ok({ threads: [] })
+      if (u.includes('/channels')) return ok({ channels: [teamChannel] })
+      return realFetch(url, init)
+    }
+
+    let tree = await mount(base)
+    const projectRow = findAll(tree, (n) => n.type === 'button' && /rl-project-row/.test(String(n.props?.className)) && /app/.test(flat(n)))[0]
+    assert(projectRow, 'the remembered project is still listed in Projects')
+    projectRow.props.onClick()
+    tree = await settle(base, 4)
+    const f = flat(tree)
+    const projects = f.slice(f.indexOf('"rl-projects"'), f.indexOf('"rl-main-slot"'))
+    const guild = f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))
+    assert(projects.includes('测试频道'), 'its channel opens inside the project')
+    assert(!guild.includes('测试频道'), 'its channel is not listed under the Guild')
+  } finally { globalThis.fetch = realFetch }
+})
+
 console.log(`chat panel: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)

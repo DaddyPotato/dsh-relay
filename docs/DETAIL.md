@@ -91,7 +91,7 @@ followupProjects:
 
 ## Space → 公会（organization）→ 频道
 
-侧栏顶部是 Space：`spaces: [{ name: '团队', orgs: ['dsh-relay', 'Levinthal'] }]`（旧的仓库字符串数组仍兼容，按 owner 折算成 org）。一个 Space 只有一个 公会 时，频道直接缩进排在 Space 标题下面；有多个 公会 时，每个 公会 是一行小字分组标签（点击折叠，只折叠、不切换当前仓库），它的频道缩进列在下面。一个 公会 的频道来自已配置 `repos` 里 owner 是它的仓库中带 `channel` 标签的 issue。`chatRepo` 仍是默认的频道仓库。
+侧栏顶部是 Space：`spaces: [{ name: '团队', orgs: ['dsh-relay', 'Levinthal'] }]`（旧的仓库字符串数组仍兼容，按 owner 折算成 org）。一个 Space 只有一个 公会 时，频道直接缩进排在 Space 标题下面；有多个 公会 时，每个 公会 是一行小字分组标签（点击折叠，只折叠、不切换当前仓库），它的频道缩进列在下面。一个 公会 的频道来自 `chatRepo` 和同组织里作为频道工作区的仓库；项目的频道留在项目下。一个仓库一旦作为项目使用（当前 Session 的 git remote，或从项目区打开/添加），新建频道不会把它改归公会。
 
 邀请分两条，互不影响：
 
@@ -354,6 +354,8 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 
 - 存储：本机 `~/.dsh/relay/memory.json`（可用配置 `memoryFile` 覆盖），权限 0600，原子写入；每槽位最多 4000 字符，保留最近 20 条修订。
 - 摘要预算：我的工作方式 800 / 项目上下文 2000 / 频道上下文 600 / 任务上下文 1000 字符；超预算截断并标记「…（已截断）」；空槽位不注入。
+- 过期：频道上下文保留 30 天，任务上下文保留 14 天；重写槽位会刷新过期时间。过期内容不再注入摘要或参与关键词检索，修订历史仍留在本机，面板标记「已过期」；我的工作方式与项目上下文不过期。
+- 并发保护：`relay_memory_write` 和 `POST /api/relay/memory/write` 可带 `baseUpdatedAt`（来自上一次读取的槽位 `updatedAt`）；槽位在此之后被别人改过时拒绝覆盖并返回明确错误，需重新读取后再写。
 - 不向 GitHub/Gitee 写任何记忆内容；仅本机 Agent 与面板可见。不同机器/用户之间不同步。
 - `@你` 是给人，`@你 /agent` 才是叫 Agent（`🤖` / `:robot:` 仍可识别，用于历史评论和别人手打的写法；面板自己发出的文本只用 `/agent`）。自己 @ 自己的 Agent 从面板发送会直接唤醒这条线程的对话。
 
@@ -362,6 +364,7 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 2026 年 personal / coding agent 的主流做法已转向 Agent 自己维护可读的 Markdown 记忆文件（Letta Context Repositories、Claude Code auto memory、OpenClaw 的 `MEMORY.md` + 每日笔记），不依赖 embedding。本插件采用同一路线：
 
 - **抽取由同一个 Agent 完成**：Agent 在回复后调用 `relay_memory_write` 更新「我的工作方式 / 项目上下文 / 任务上下文」（频道里更新「频道上下文」，不写任务上下文），不额外调用第二套 LLM。
+- **回复后的记忆检查点**：Agent 通过 `relay_reply` 回复 Issue / PR 线程后，宿主在当前回合结束前检查是否写过该线程的记忆；没写就自动补一条提醒要求更新 `status` / `open_questions` / `next_steps`，每个回复回合最多提醒一次。频道回复不强制写任务上下文；远端只读请求回合不触发。
 - **Markdown 镜像**：每次写入槽位时同步生成可读文件，默认在 `~/.dsh/relay/memory/` 下：
   - `personal/<provider>/<login>.md` → 我的工作方式
   - `workspaces/<provider>/<owner>/<repo>/MEMORY.md` → 项目上下文

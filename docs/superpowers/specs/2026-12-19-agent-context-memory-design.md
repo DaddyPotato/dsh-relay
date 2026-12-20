@@ -1,7 +1,7 @@
 # Agent 上下文与记忆槽设计
 
 - 日期：2026-12-19
-- 状态：已实现（第一版落地；槽位和预算在 `6b6711e` 改过一轮；Markdown 镜像与 `relay_memory_search` 在 `fafec02` 之后加入）
+- 状态：已实现并补强（第一版落地；槽位和预算在 `6b6711e` 改过一轮；Markdown 镜像与 `relay_memory_search` 在 `fafec02` 之后加入；2026-12-21 增加回复后的记忆检查点、频道/线程上下文过期与 `baseUpdatedAt` 并发保护）
 - 范围：relay 插件的本地 Agent 记忆子系统（第一版）
 - 相关文档：`PRODUCT.md`、`DESIGN.md`、`docs/DETAIL.md`
 

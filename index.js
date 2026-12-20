@@ -600,6 +600,11 @@ export function apply(ctx, config) {
   // spent. Enforced per call by a monotonic guard; Agents outside a window
   // are untouched.
   const requestWindows = new RequestWindows({ maxSteps: Number(config.readOnlyMaxSteps ?? 12) })
+  // Agents reply through relay_reply before writing memory. Keep one
+  // checkpoint per replied Issue/PR until the thread memory is written or the
+  // turn ends, so memory extraction does not depend on a single wake prompt.
+  const memoryCheckpoints = new Map()
+  const memoryCheckpointKey = (repo, number) => String(repo || '').replace(/^(?:github|gitee):/i, '').trim().toLowerCase() + '#' + String(number ?? '').trim().toLowerCase()
   // The guard is hardening: on a runtime without `tools.guard` the plugin must
   // still load (the wake text and the permission table remain in force).
   ctx.inject(['tools'], (scope) => {
@@ -774,7 +779,7 @@ export function apply(ctx, config) {
     const slot = String(args.slot ?? '')
     if (!Object.prototype.hasOwnProperty.call(SCOPE_SLOTS[target.scope], slot)) throw new Error('unknown memory slot: ' + slot)
     if (typeof args.content !== 'string') throw new Error('memory content must be a string')
-    const res = await memoryStore.write({ key: target.key, slot, content: args.content, by: 'human' })
+    const res = await memoryStore.write({ key: target.key, slot, content: args.content, by: 'human', baseUpdatedAt: args.baseUpdatedAt })
     return { ok: true, scope: target.scope, key: target.key, slot, label: SCOPE_SLOTS[target.scope][slot], updatedAt: res.updatedAt, updatedBy: res.updatedBy, chars: res.chars, slots: memoryStore.listScope(target.key) }
   }
 
@@ -1685,6 +1690,7 @@ export function apply(ctx, config) {
       scope: { type: 'string', required: true, description: 'personal | workspace | channel | thread' },
       slot: { type: 'string', required: true, description: 'Slot key for that scope.' },
       content: { type: 'string', required: true, description: 'Markdown content (max 4000 chars); empty string clears the slot.' },
+      baseUpdatedAt: { type: 'number', description: 'Optional updatedAt from a previous read; reject the write if the slot changed since then instead of overwriting newer memory.' },
     },
     output: jsonOut({
       type: 'object',
@@ -1708,7 +1714,15 @@ export function apply(ctx, config) {
       const target = memoryTarget(args)
       const label = SCOPE_SLOTS[target.scope][args.slot]
       if (!label) throw new ToolArgsError([`unknown slot "${args.slot}" for ${target.scope}; valid: ${Object.keys(SCOPE_SLOTS[target.scope]).join(', ')}`])
-      const res = await memoryStore.write({ key: target.key, slot: args.slot, content: String(args.content ?? ''), by: 'agent' })
+      const res = await memoryStore.write({ key: target.key, slot: args.slot, content: String(args.content ?? ''), by: 'agent', baseUpdatedAt: args.baseUpdatedAt })
+      const agentId = exec && exec.agent && exec.agent.id
+      if (agentId && target.scope === 'thread') {
+        const pending = memoryCheckpoints.get(agentId)
+        if (pending) {
+          pending.delete(memoryCheckpointKey(target.repo, target.number))
+          if (!pending.size) memoryCheckpoints.delete(agentId)
+        }
+      }
       activity.record({
         kind: 'memory', repo: target.repo, number: target.number, scope: target.scope, slot: args.slot,
         body: String(args.content ?? '').slice(0, 300), at: Date.now(),
@@ -1820,6 +1834,19 @@ export function apply(ctx, config) {
         replyTo: args.replyTo || null, author: res.comment?.author || '', body: replyBody,
         url: res.comment?.url || '', at: Date.now(),
       })
+      const agentId = exec && exec.agent && exec.agent.id
+      if (agentId && !remoteTurns.has(agentId)) {
+        try {
+          const postedRepo = res.repo || repo
+          const postedNumber = String(res.number ?? args.number)
+          const { thread } = await state.service.getThread({ repo: postedRepo, number: postedNumber })
+          const isChannel = Array.isArray(thread?.labels) && thread.labels.includes(String(config.channelLabel ?? 'channel'))
+          if (!isChannel) {
+            if (!memoryCheckpoints.has(agentId)) memoryCheckpoints.set(agentId, new Map())
+            memoryCheckpoints.get(agentId).set(memoryCheckpointKey(postedRepo, postedNumber), { repo: postedRepo, number: postedNumber })
+          }
+        } catch { /* checkpoint is best-effort and must never block the reply */ }
+      }
       return { ...res, number: String(res.number) }
     },
   }))
@@ -2228,11 +2255,27 @@ export function apply(ctx, config) {
   })
   ctx.on('agent/disposed', ({ agent }) => {
     remoteTurns.delete(agent.id)
+    memoryCheckpoints.delete(agent.id)
     registry.unregister(agent.id)
   })
   // The remote-request gate lasts only for that turn; normal user turns are untouched.
-  ctx.on('agent/turn-stopping', ({ agent }) => {
+  ctx.on('agent/turn-stopping', async ({ agent }) => {
     if (agent && agent.id) remoteTurns.delete(agent.id)
+    if (!agent || !agent.id) return
+    const pending = memoryCheckpoints.get(agent.id)
+    if (!pending || !pending.size) return
+    memoryCheckpoints.delete(agent.id)
+    if (typeof agent.steer !== 'function') return
+    const refs = [...pending.values()].map((item) => `${item.repo}#${item.number}`).join(', ')
+    try {
+      agent.steer(createUserMessage({
+        content: [{
+          type: 'text',
+          text: `Before ending this turn, save the useful outcome of ${refs} with relay_memory_write (scope "thread"). Update at least status, open_questions and next_steps; keep each slot concise. Do not post another public comment just to save memory.`,
+        }],
+        source: { kind: 'agent-message', form: 'relay', senderSessionId: '' },
+      }))
+    } catch { /* best-effort; never block turn shutdown */ }
   })
   ctx.on('agent/status', ({ agent, status }) => {
     if (agent && agent.id && status === 'idle') remoteTurns.delete(agent.id)

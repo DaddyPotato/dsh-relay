@@ -121,6 +121,12 @@ async function startMockGitHub() {
       { id: 702, user: { login: 'tester' }, body: 'yo', created_at: '2026-12-19T10:30:00Z', html_url: 'u2' },
       { id: 701, user: { login: 'xiaoli' }, body: 'hi', created_at: '2026-12-19T10:00:00Z', html_url: 'u1' },
     ])
+    if (req.method === 'POST' && p === '/repos/acme/chat/issues/11/comments') {
+      return readBodyLater((parsed) => send(201, {
+        id: 950, user: { login: 'tester' }, body: parsed.body,
+        created_at: '2026-12-19T11:00:00Z', html_url: 'https://github.com/acme/chat/issues/11#issuecomment-new',
+      }))
+    }
     if (req.method === 'GET' && p === '/search/issues') return send(200, { total_count: 1, items: [channelIssue] })
     if (req.method === 'GET' && p === '/repos/acme/chat/labels/channel') return send(200, { name: 'channel', color: '1d76db' })
     if (req.method === 'GET' && p === '/repos/acme/chat/collaborators') return send(200, [
@@ -438,6 +444,17 @@ await t('relay_memory_write/read handle all four scopes and relay_read includes 
   assert.deepEqual(none.hits, [])
   await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'nope', content: 'x' }, {}), /unknown slot/)
   await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', content: 'x'.repeat(4001) }, {}), /too long/)
+})
+
+await t('relay_memory_write rejects a stale baseUpdatedAt and accepts the latest one', async () => {
+  const w = tool('relay_memory_write')
+  const base = { repo: 'acme/pair-mesh', scope: 'workspace', slot: 'design_style' }
+  const first = await w.execute({ ...base, content: 'first decision' }, {})
+  await assert.rejects(() => w.execute({ ...base, content: 'stale overwrite', baseUpdatedAt: first.updatedAt - 1 }, {}), /changed since/)
+  assert.equal(gc.memoryStore.getSlot('workspace:github:acme/pair-mesh', 'design_style').content, 'first decision')
+  const second = await w.execute({ ...base, content: 'second decision', baseUpdatedAt: first.updatedAt }, {})
+  assert.equal(second.ok, true)
+  assert.equal(gc.memoryStore.getSlot('workspace:github:acme/pair-mesh', 'design_style').content, 'second decision')
 })
 
 

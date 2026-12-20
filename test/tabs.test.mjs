@@ -1178,6 +1178,28 @@ await t('MemoryPanel: 项目记忆初始化 — start posts /memory/init, edit a
   assert(calls.some((c) => c.method === 'POST' && c.u.includes('/memory/init/cancel')), 'POST /memory/init/cancel')
 })
 
+await t('MemoryPanel: same-named GitHub and Gitee repos do not share project-memory initialization', async () => {
+  const previousFacts = mod.repoStore.get()
+  mod.repoStore.set({ repo: 'acme/app', repoSource: 'project', projectRepo: '', chatRepo: '' })
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+      if (u.includes('/project?sessionId=')) return ok({ sessionId: 's', cwd: '/x', repo: 'gitee:acme/app' })
+      if (u.includes('/memory/init')) return ok({ status: 'idle', slots: {} })
+      if (u.includes('/memory')) return ok({ provider: 'github', contexts: [], digest: '', limits: { maxSlotChars: 4000 } })
+      if (u.includes('/me')) return ok({ connected: true, viewer: { login: 'me' }, repos: ['acme/app'], chatRepo: 'acme/app', provider: 'github', viewers: { github: { login: 'me' } } })
+      return ok({})
+    }
+    calls.length = 0
+    const P = (props) => mod.MemoryPanel({ sessionId: 's', ...props })
+    const tree = await mount(P, {})
+    assert(!calls.some((c) => c.u.includes('/memory/init')), 'must not initialize memory for a different-provider repo with the same name')
+    assert(!findButton(tree, /生成|初始化|起草/), 'must not offer memory initialization for the other provider repo')
+  } finally {
+    mod.repoStore.set(previousFacts)
+  }
+})
+
 
 // ---- 转为任务 / 待确认 / 等待中 / Welcome conventions -----------------------
 {

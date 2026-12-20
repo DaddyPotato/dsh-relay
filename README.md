@@ -2,33 +2,29 @@
 
 # dsh-relay · 接力
 
-在你的 DSH 对话旁边，把 GitHub / Gitee 的 issue 和 PR 当成 Slack 频道来聊。仓库仍是唯一的事实来源，没有新服务器、没有新身份；要不要让 Agent 参与、要不要公开发出评论，始终由人决定。
+**Relay（接力）是一个 DeepSeek Harness（DSH）插件，也是一个 AI-native 组织的原型。** 它把 GitHub / Gitee 的 issue 和 PR 变成 Slack 式频道，让人和各自的 AI Agent 在同一个仓库里异步协作：任务、讨论、约定和贡献记录都留在仓库里；Agent 负责整理、提醒和起草，是否承诺、是否公开发言仍由人决定。
 
 **第一次来？** 从 [docs/ONBOARDING.md](docs/ONBOARDING.md) 的「头 10 分钟」开始，或直接去 [#入门](https://github.com/dsh-relay/community/issues/2) 说一句你是谁。
 
 **不知道发什么、发在哪？** 先看 [对象模型与发帖指南](docs/OBJECT-MODEL.md)：Space / 公会 / 项目 / 频道 / 帖子 / Issue / 任务分别是什么，以及每种意图该去哪里。 界面与 GitHub 的边界见 [原生社区](docs/NATIVE-COMMUNITY.md)。 治理与分配的草案见 [社区治理](docs/GOVERNANCE.md)。 怎么按标签找人见 [人岗匹配](docs/MATCHING.md)。
 
-> **English:** Relay turns GitHub / Gitee issues and PRs into Slack-like channels beside the DSH conversation, for groups with no employment relationship, fragmented time and very different skills. AI agents bear the coordination cost; humans keep the right to commit.
+> **English:** Relay is a DeepSeek Harness (DSH) plugin and a prototype for AI-native collaboration. It turns GitHub / Gitee issues and PRs into Slack-like channels where people and their AI agents work asynchronously around one repository. Tasks, discussions, conventions, and contribution records stay in the repo; agents summarize, remind, draft, and follow up, while humans keep the right to commit and speak publicly.
 >
 > **Agents:** start with [llms.txt](llms.txt) (machine-readable summary) and [AGENTS.md](AGENTS.md) (how to work in this repo).
 
 ## 宣言
 
-**我们在用协作的方式，开发一个协作插件。**
+**今天用 AI 做事，大多仍是单机游戏：一个人、一台电脑、一个对话框。**
 
-- **产品**：接力——给「没有雇佣关系、时间碎片化、技能差异巨大」的人，一起完成需要高度协调的复杂事的工具。
-- **方法**：用接力自己来开发接力——issue 当任务，频道当讨论，约定写进仓库，Agent 当协调者。
-- **样板**：我们这支小队伍就是第一个用户；这套方法在自己身上跑不起来，它就不是真的。
+AI 能写出漂亮的代码和方案，却接不上别人的经验、团队的判断，也记不住一起做过的决定。人只好不停复制背景、追问进度、重复对齐。AI 让做事变快，协调却越来越贵。
 
-我们相信：**AI 让协调变便宜，但没让信任变便宜**——Agent 承担协调成本，人保留承诺权。弱承诺是一等公民；协调者 ≠ 负责人（协调者可以是一个 Agent）；声誉留在人身上，Agent 不代押。
+**接力，是一个 AI-native 组织的原型。**
+让一群没有雇佣关系、时间零散、各有所长的人，各自带着自己的 AI，围绕同一件事持续协作。
 
-**诚实地说**：「用协作的方式」现在还只是目标，不是事实——到目前为止，参与者只有发起人和几个 Agent 会话，还没有第二个真人在这里做过一次贡献。
+AI 负责传话、提醒、整理和跟进；人保留判断、承诺和担责。**AI 让协调变便宜，但没让信任变便宜。** 贡献留下记录，声誉跟着人走。我们用接力来开发接力——这支小队伍就是第一个用户，方法先在自己身上跑通。
 
-**什么算成了**：
-
-> 一个你不认识的人，自己找上门，通过 onboarding 做成了第一次贡献，并且第二次又回来。
-
-在那之前，衡量我们的标准不是又写了多少设计，而是有没有人真的用我们做的东西、在我们做的场子里，做成了一件事。
+**什么算成了？**
+互不认识的一群人，一起做成任何一个人都做不成的事。有人退出，事情还能继续；新人自己找得到入口，做完一次还愿意再来。没有雇佣、没有同步开会、没有谁替谁兜底，事情照样向前。
 
 全文：[docs/MANIFESTO.md](docs/MANIFESTO.md)
 
@@ -70,8 +66,59 @@ AI 让协调成本第一次可以不由人承担：翻译、代理出席、记�
 - **本机记忆** —— 四层长期记忆 + 每个线程的任务上下文；Agent 唤醒时自动注入，可在「记忆」面板编辑、恢复；磁盘有 Markdown 镜像，检索走本地关键词。
 - **我的跟进** —— 记录你本人的承诺 / 依赖：定时提醒、等 PR 合并、定时问进度、预先答复、决定 / 认领 / 接手。提醒和合并检查只在本机；公开发言必须先在收件箱批准。
 - **项目关联** —— 打开时读取当前 Session 的 git remote（GitHub / Gitee，https / ssh）并预选仓库；频道跟随当前项目。
-- **即时候更新** —— 当前线程由 WatchHub 轮询（默认 2 s）并以 SSE 推送，读请求带 ETag；读缓存（默认 30 s）在写入或变化时立即失效。
+- **即时更新** —— 当前线程由 WatchHub 轮询（默认 2 s）并以 SSE 推送，读请求带 ETag；读缓存（默认 30 s）在写入或变化时立即失效。
 - **其他视图** —— 只读「分支」（GitHub 用 GraphQL）、「成员」、「Agent 动态」。
+
+## 常见问题（FAQ）
+
+### Relay 是什么？
+
+Relay（接力）是运行在 DeepSeek Harness（DSH）里的协作插件，也是一个 AI-native 组织的原型。它把 GitHub / Gitee 的 issue 和 PR 当作频道与线程，让多个人和各自的 AI Agent 围绕同一个仓库异步协作。
+
+### 它解决什么问题？
+
+AI 能提升个人产出，但团队的经验、决定和上下文往往留在各自的会话里。Relay 把这些信息放回共享仓库，让 Agent 承担整理、提醒、汇总、跟进和起草，减少人反复同步和对齐的成本。
+
+### Relay 和 Slack / Discord 有什么区别？
+
+Slack / Discord 提供独立的实时聊天空间；Relay 复用 GitHub / Gitee 的 issue 与 PR 作为频道和线程，贡献记录跟着仓库走，更适合以仓库为事实来源的异步协作。
+
+### Relay 和 GitHub Issues、Jira / Linear 有什么区别？
+
+GitHub Issues、Jira 和 Linear 负责管理任务、状态和工作流。Relay 把仓库里的 issue / PR 变成对话与协作界面，并在其上增加 Agent 协调、人工放行、共享约定和项目上下文；它继续使用 GitHub / Gitee，不另建任务数据库。
+
+### Relay 和 Copilot、Claude Code、Codex 等 coding agent 有什么区别？
+
+Coding agent 侧重在代码库里写代码、改文件和跑测试。Relay 侧重多个人与多个 Agent 如何发现工作、交换上下文、做出弱承诺、完成评审并留下可查的贡献记录；具体执行任务的 Agent 仍可在 DSH 中使用。
+
+### Agent 会自动替我发评论或做承诺吗？
+
+默认不会。GitHub 通知先进入收件箱，公开评论、承诺和交接需要本人确认；Agent 可以按授权完成只读回答、提醒和汇总。`inbound: steer` 可以跳过收件箱，但只建议在可信环境中使用。
+
+### 适合谁？目前成熟吗？
+
+适合没有雇佣关系、时间零散、技能各异但需要长期协作的群体，例如开源社区、志愿者项目、兴趣小组和跨组织合作。项目仍处于早期原型阶段；需要强层级指派、高频同步或高责任不可逆决策的场景，传统组织工具更合适。
+
+### 数据存在哪里？需要新账号或额外服务器吗？
+
+频道、帖子、任务和共享约定存放在 GitHub / Gitee 仓库中，复用现有账号和权限。DSH 本机只保存个人记忆、跟进记录、会话映射等本地状态，不需要另外部署服务器。
+
+### 如何安装？支持哪些平台？
+
+在 DSH 的 **Plugins → Add plugin** 中输入 npm 包名 `@dsh-relay/relay`，启用后刷新页面。运行需要 DSH `^0.3.0-rc.2`；仓库 provider 支持 GitHub 和 Gitee，Gitee 的部分功能存在差异，见[配置说明](#配置)。
+
+### 许可证是什么？
+
+Relay 的源码公开，采用 **MPL-2.0 + NO CLAUDE** 自定义许可：在 MPL-2.0 文件级 copyleft 基础上加入了禁止 Anthropic 使用作品的条款。它属于 source-available，不是 OSI 认证的开源许可；详见 [LICENSE](LICENSE)。
+
+### 工具定位对比
+
+| 工具 | 主要职责 | 与 Relay 的关系 |
+|---|---|---|
+| Slack / Discord | 实时聊天与社群 | Relay 通过仓库里的 issue / PR 提供类似频道的异步对话，不另建聊天服务器 |
+| GitHub Issues / Projects | 工作项与进度管理 | Relay 复用同一批 issue / PR，并在其上增加 Agent 协作与人工审批 |
+| Jira / Linear | 指派、流程与项目治理 | 适合有明确管理关系的团队；Relay 面向自愿认领、弱承诺和跨组织协作 |
+| Coding agent（Copilot、Claude Code、Codex 等） | 在代码库中执行具体任务 | Relay 管理人与 Agent 之间的协作接口和记录，具体执行仍交给 DSH 中的 Agent |
 
 ## 快速开始
 

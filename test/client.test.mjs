@@ -578,6 +578,11 @@ await t('workspace project order: changing the active project never moves it to 
   assert.notDeepEqual(beta, ['github:acme/beta', ...base.filter((r) => r !== 'github:acme/beta')])
 })
 
+await t('workspaceProjectRefs: the same owner/name on GitHub and Gitee stays two projects', () => {
+  const refs = mod.workspaceProjectRefs(['acme/app', 'gitee:acme/app'], '', '')
+  assert.deepEqual(refs, ['acme/app', 'gitee:acme/app'])
+})
+
 await t('partitionByArchive: hidden archive count is reported so the list can offer "已归档 · N"', () => {
   const rows = [{ number: 1 }, { number: 2 }, { number: 3 }]
   const isArchived = (n) => n !== 1

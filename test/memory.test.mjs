@@ -60,6 +60,23 @@ await t('rejects unknown slots, overlong content and missing params', async () =
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+await t('writes reject a stale baseUpdatedAt instead of overwriting newer memory', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    const key = scopeKey({ scope: 'workspace', repo: 'acme/chat' })
+    const first = await s.write({ key, slot: 'conventions', content: 'v1' })
+    await assert.rejects(
+      () => s.write({ key, slot: 'conventions', content: 'stale overwrite', baseUpdatedAt: first.updatedAt - 1 }),
+      /changed since/,
+    )
+    assert.equal(s.getSlot(key, 'conventions').content, 'v1')
+    const second = await s.write({ key, slot: 'conventions', content: 'v2', baseUpdatedAt: first.updatedAt })
+    assert.equal(second.content, 'v2')
+    assert.equal(s.getSlot(key, 'conventions').content, 'v2')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 await t('empty content clears the slot; revisions are capped and restorable', async () => {
   const { dir, file } = await tmpFile()
   try {
@@ -176,6 +193,34 @@ await t('MemoryContext truncates over-budget slots and skips missing scopes', as
     assert.ok(d.includes(TRUNCATED_SUFFIX))
     assert.ok(d.length < DIGEST_BUDGETS.workspace + 200)
     assert.ok(!d.includes('我的工作方式'))
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+await t('temporary channel and thread context expires from the digest after its retention window', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    const now = Date.now()
+    await s.write({ key: scopeKey({ scope: 'personal', provider: 'github', login: 'me' }), slot: 'reply_style', content: '简洁' })
+    await s.write({ key: scopeKey({ scope: 'workspace', repo: 'acme/chat' }), slot: 'conventions', content: '中文' })
+    await s.write({ key: scopeKey({ scope: 'channel', repo: 'acme/chat', number: 2 }), slot: 'purpose', content: '频道背景' })
+    await s.write({ key: scopeKey({ scope: 'thread', repo: 'acme/chat', number: 3 }), slot: 'status', content: '线程进展' })
+    const query = { store: s, provider: 'github', login: 'me', repo: 'acme/chat', number: 2 }
+    assert.ok(buildDigest({ ...query, now }).includes('频道背景'))
+    const threadInput = { ...query, number: 3, now }
+    assert.ok(buildDigest(threadInput).includes('线程进展'))
+    assert.ok(s.listScope('channel:github:acme/chat#2').find((x) => x.slot === 'purpose').expiresAt > now)
+    assert.ok(s.listScope('thread:github:acme/chat#3').find((x) => x.slot === 'status').expiresAt > now)
+
+    const day = 24 * 60 * 60 * 1000
+    const afterThread = now + 15 * day
+    assert.ok(!buildDigest({ ...threadInput, now: afterThread }).includes('线程进展'))
+    assert.equal(searchMemory({ store: s, provider: 'github', login: 'me', repo: 'acme/chat', query: '线程进展', now: afterThread }).length, 0, 'expired thread context is not searchable')
+    assert.ok(buildDigest({ ...query, now: afterThread }).includes('频道背景'))
+    const afterChannel = now + 31 * day
+    const late = buildDigest({ ...query, now: afterChannel })
+    assert.ok(!late.includes('频道背景'))
+    assert.ok(late.includes('中文') && late.includes('简洁'), 'long-term memory never expires')
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

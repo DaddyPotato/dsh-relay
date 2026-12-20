@@ -954,10 +954,15 @@ window.__ModuleLoader__.load({
      * canonical; a session/project ref that is not configured is appended,
      * never promoted to the front merely because it is active.
      */
-    function workspaceProjectRefs(configured, current, project) {
+    function workspaceProjectRefs(configured, current, project, provider = 'github') {
       const rows = []
       const seen = new Set()
-      const key = (r) => String(r || '').replace(/^(?:github|gitee):/i, '').toLowerCase()
+      const defaultProvider = String(provider || 'github').toLowerCase()
+      const key = (r) => {
+        const raw = String(r || '').trim()
+        const m = /^(github|gitee):(.+)$/i.exec(raw)
+        return (m ? m[1].toLowerCase() : defaultProvider) + ':' + (m ? m[2] : raw).toLowerCase()
+      }
       const add = (r) => {
         const ref = String(r || '').trim()
         const k = key(ref)
@@ -4383,6 +4388,7 @@ a.rl-btn-mini { text-decoration: none; }
       const [busyKey, setBusyKey] = useState('')
       const [maxChars, setMaxChars] = useState(4000)
       const [sessionProject, setSessionProject] = useState('')
+      const [defaultProvider, setDefaultProvider] = useState('')
       const [refreshTick, setRefreshTick] = useState(0)
       const [init, setInit] = useState({ status: 'idle' })
       const [initDraft, setInitDraft] = useState(null)
@@ -4394,7 +4400,10 @@ a.rl-btn-mini { text-decoration: none; }
       useEffect(() => {
         let cancelled = false
         api('/me').then((d) => {
-          if (!cancelled) setMeRepo((d && (d.chatRepo || (d.repos && d.repos[0]))) || '')
+          if (!cancelled) {
+            setDefaultProvider(d && d.provider === 'gitee' ? 'gitee' : 'github')
+            setMeRepo((d && (d.chatRepo || (d.repos && d.repos[0]))) || '')
+          }
         }).catch(() => {})
         return () => { cancelled = true }
       }, [])
@@ -4458,8 +4467,12 @@ a.rl-btn-mini { text-decoration: none; }
         setEditingKey('')
         setError('')
       }
-      const repoKey = (r) => String(r || '').replace(/^(?:github|gitee):/i, '').toLowerCase()
-      const canInit = Boolean(sessionId && repo && sessionProject && repoKey(sessionProject) === repoKey(repo))
+      const repoKey = (r) => {
+        const raw = String(r || '').trim()
+        const m = /^(github|gitee):(.+)$/i.exec(raw)
+        return (m ? m[1].toLowerCase() : (defaultProvider || 'github')) + ':' + (m ? m[2] : raw).toLowerCase()
+      }
+      const canInit = Boolean(defaultProvider && sessionId && repo && sessionProject && repoKey(sessionProject) === repoKey(repo))
 
       useEffect(() => { setInitDraft(null); setInitError(''); setInitNote('') }, [repo, sessionId])
       useEffect(() => {
@@ -4576,7 +4589,10 @@ a.rl-btn-mini { text-decoration: none; }
                   h('div', { className: 'rl-memory-slot-head' },
                     h('span', { className: 'rl-memory-slot-label' }, slot.label),
                     h('span', { className: 'rl-memory-slot-meta' },
-                      slot.updatedBy ? byWord(slot.updatedBy) + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
+                      [
+                        slot.updatedBy ? byWord(slot.updatedBy) + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : '',
+                        slot.expiresAt && slot.expiresAt <= Date.now() ? '已过期' : '',
+                      ].filter(Boolean).join(' · ')),
                     !editing ? h('button', {
                       type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost rl-memory-edit-btn',
                       onClick: () => { setEditingKey(key); setDrafts((prev) => ({ ...prev, [key]: content })); setError('') },
@@ -4711,7 +4727,10 @@ a.rl-btn-mini { text-decoration: none; }
                   h('div', { className: 'rl-memory-slot-head' },
                     h('span', { className: 'rl-memory-slot-label' }, slot.label),
                     h('span', { className: 'rl-memory-slot-meta' },
-                      slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : ''),
+                      [
+                        slot.updatedBy ? (slot.updatedBy === 'agent' ? 'Agent' : '你') + (slot.updatedAt ? ' · ' + relativeWhen(new Date(slot.updatedAt).toISOString()) : '') : '',
+                        slot.expiresAt && slot.expiresAt <= Date.now() ? '已过期' : '',
+                      ].filter(Boolean).join(' · ')),
                   ),
                   h('textarea', {
                     className: 'rl-memory-textarea', value: draft, 'aria-label': slot.label,
@@ -5449,6 +5468,11 @@ a.rl-btn-mini { text-decoration: none; }
 
     function ChatPanel(props) {
       const [status, setStatus] = useState({ phase: 'loading' })
+      const repoRefKey = (r) => {
+        const raw = String(r || '').trim()
+        const m = /^(github|gitee):(.+)$/i.exec(raw)
+        return (m ? m[1].toLowerCase() : (status.provider || 'github')) + ':' + (m ? m[2] : raw).toLowerCase()
+      }
       // The user may step past the first-run wizard; the choice sticks so a
       // reload does not put the wall back. "连接账号" on the empty panel clears it.
       const [skipWizard, setSkipWizard] = useState(() => { try { return localStorage.getItem('dsh-relay/skip-wizard') === '1' } catch { return false } })
@@ -5485,6 +5509,25 @@ a.rl-btn-mini { text-decoration: none; }
       }, [accountPickerOpen])
       // This Session's git remote as resolved by the Host ('' until known or none).
       const [projectRepo, setProjectRepo] = useState('')
+      // Repositories explicitly treated as Projects. A project keeps its own
+      // channels when one is created; it must never be reclassified into the
+      // Guild just because it now carries channel issues.
+      const [projectRepos, setProjectRepos] = useState(() => {
+        try {
+          const raw = JSON.parse(localStorage.getItem('dsh-relay/project-repos') || '[]')
+          return Array.isArray(raw) ? raw.filter((r) => typeof r === 'string' && r) : []
+        } catch { return [] }
+      })
+      const markProjectRepo = useCallback((r) => {
+        if (!r) return
+        setProjectRepos((prev) => {
+          const key = repoRefKey(r)
+          if (prev.some((x) => repoRefKey(x) === key)) return prev
+          const next = [...prev, r]
+          try { localStorage.setItem('dsh-relay/project-repos', JSON.stringify(next)) } catch { /* private mode */ }
+          return next
+        })
+      }, [status.provider])
 
       const [threads, setThreads] = useState([])
       const [threadsLoading, setThreadsLoading] = useState(false)
@@ -5647,11 +5690,17 @@ a.rl-btn-mini { text-decoration: none; }
       // the shared repo lookups (unread, privacy, invite org picker).
       const teamOrgs = [...new Set(teamSpaces.flatMap((sp) => sp.orgs || []))]
       const orgOfRepo = (r) => String(r ?? '').replace(/^(?:github|gitee):/i, '').split('/')[0].toLowerCase()
+      const projectChannelKeys = new Set([projectRepo, ...projectRepos].filter(Boolean).map(repoRefKey))
+      const isProjectChannelRepo = (r) => Boolean(r)
+        && (!status.chatRepo || repoRefKey(r) !== repoRefKey(status.chatRepo))
+        && projectChannelKeys.has(repoRefKey(r))
       const teamOrgRepos = (org) => {
         const want = String(org ?? '').toLowerCase()
         const set = new Set()
-        for (const r of (Array.isArray(status.repos) ? status.repos : [])) if (orgOfRepo(r) === want) set.add(r)
-        if (status.chatRepo && orgOfRepo(status.chatRepo) === want) set.add(status.chatRepo)
+        for (const r of (Array.isArray(status.repos) ? status.repos : [])) {
+          if (orgOfRepo(r) === want && !isProjectChannelRepo(r)) set.add(r)
+        }
+        if (status.chatRepo && orgOfRepo(status.chatRepo) === want && !isProjectChannelRepo(status.chatRepo)) set.add(status.chatRepo)
         return [...set]
       }
       const teamRepos = [...new Set(teamOrgs.flatMap((o) => teamOrgRepos(o)))]
@@ -5707,10 +5756,14 @@ a.rl-btn-mini { text-decoration: none; }
         if (!sid) return undefined
         let cancelled = false
         api('/project?sessionId=' + encodeURIComponent(sid)).then((d) => {
-          if (!cancelled) setProjectRepo((d && d.repo) || '')
+          if (!cancelled) {
+            const r = (d && d.repo) || ''
+            setProjectRepo(r)
+            if (r) markProjectRepo(r)
+          }
         }).catch(() => { /* not a git checkout, or no GitHub remote: keep defaults */ })
         return () => { cancelled = true }
-      }, [props && props.sessionId])
+      }, [props && props.sessionId, markProjectRepo])
 
       // Derived pick: one place decides, from facts only, every time they change.
       // A manual pick is itself a fact, so it sticks across Session switches.
@@ -5960,6 +6013,7 @@ a.rl-btn-mini { text-decoration: none; }
       // while a Space channel is active. Switching repo keeps the chosen row;
       // its cached detail (if any) appears in the same click.
       const openProjectThread = (r, num, nextMode) => {
+        markProjectRepo(r)
         if (r !== repo) {
           selectedRef.current = null
           keepSelectionRef.current = true
@@ -5973,6 +6027,7 @@ a.rl-btn-mini { text-decoration: none; }
         selectThread(num, r)
       }
       const composeInProject = (r, nextMode) => {
+        markProjectRepo(r)
         if (r !== repo) {
           track('repo.switch')
           setThreadRepo(r); setRepo(r); setRepoSource('manual')
@@ -6466,11 +6521,6 @@ a.rl-btn-mini { text-decoration: none; }
       // Group workspace options by provider; the current/project repo always included.
       // The chatRepo/Team workspace lives in its own group; never list it a
       // second time as a project just because it also appears in config.repos.
-      const repoRefKey = (r) => {
-        const raw = String(r || '').trim()
-        const m = /^(github|gitee):(.+)$/i.exec(raw)
-        return (m ? m[1].toLowerCase() : (status.provider || 'github')) + ':' + (m ? m[2] : raw).toLowerCase()
-      }
       const teamRepoKeys = new Set(teamRepos.map((r) => repoRefKey(r)))
       // A repo belongs to the Space's channel area only when it is the chatRepo
       // or actually carries channels. A plain project repo that happens to live
@@ -6486,7 +6536,7 @@ a.rl-btn-mini { text-decoration: none; }
       // Keep the configured repository order as the canonical order. The
       // active/project refs are only appended when they are genuinely new;
       // switching the active project must never reshuffle the sidebar.
-      const workspaceList = workspaceProjectRefs(repos, repo, projectRepo).filter(notTeamRepo)
+      const workspaceList = workspaceProjectRefs(repos, repo, projectRepo, status.provider).filter(notTeamRepo)
       const workspaceGroups = { github: [], gitee: [] }
       for (const r of workspaceList) workspaceGroups[repoProvider(r, status.provider)].push(r)
       const repoBase = (r) => {
@@ -6550,6 +6600,7 @@ a.rl-btn-mini { text-decoration: none; }
         setOtherRepo(false)
         if (strip.anchor && nr === strip.anchor.repo) { backToProject(); setCollapsedProject(''); return }
         if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(nr)) { setStatus((s) => ({ ...s, error: '仓库格式应为 owner/name' })); return }
+        markProjectRepo(nr)
         setThreadRepo(nr); setRepo(nr); setRepoSource('manual'); setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setNewOpen(false); setNewChannelOpen(false); setCollapsedProject('')
       }
       const scanLocalProjects = () => {
