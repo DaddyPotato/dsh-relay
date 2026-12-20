@@ -516,6 +516,10 @@ window.__ModuleLoader__.load({
       "关注路径": "Watch paths",
       "跳过": "Skip",
       "已保存为待确认任务": "Saved as a task to confirm",
+      "还没有共享任务。": "No shared tasks yet.",
+      "还没有 Agent 请求。": "No Agent requests yet.",
+      "还没有频道": "No channels yet",
+      "Space 里的成员都在了。": "Everyone in this Space is already in the channel.",
 }
     const RULES = [
       [/^(\d+)\s*分钟前$/, '$1 min ago'],
@@ -536,6 +540,7 @@ window.__ModuleLoader__.load({
       [/^Agent 请求 · (\d+)$/, 'Agent Requests · $1'],
       [/^请求 @(\S+) 接手$/, 'asked @$1 to take over'],
       [/^Agent 动态 · (\d+)$/, 'Agent Activity · $1'],
+      [/^仓库成员 · (\d+)$/, 'Members · $1'],
       [/^跟进 · (\d+)$/, 'Follow-ups · $1'],
       [/^总点击 (\d+) 次$/, '$1 total clicks'],
       [/^回复 (.+)$/, 'Reply to $1'],
