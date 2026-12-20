@@ -1,7 +1,7 @@
 {
   "name": "@dsh-relay/relay",
   "version": "0.1.14",
-  "description": "Relay (接力): a DSH plugin that turns GitHub / Gitee issues and PRs into Slack-like channels where people and their AI agents coordinate — for groups with no employment relationship, fragmented time and very different skills.",
+  "description": "Relay (接力) is a DeepSeek Harness (DSH) plugin for AI-native, multi-agent collaboration. Turn GitHub / Gitee issues and PRs into Slack-like channels where people and their AI agents coordinate asynchronously, with human-approved actions, shared memory and tasks.",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -24,7 +24,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "skills",
+    "scripts"
   ],
   "scripts": {
     "test": "bash test/run.sh"
@@ -67,6 +69,16 @@
     "community",
     "coordination",
     "weak-commitment",
-    "dsl"
+    "dsl",
+    "ai-native",
+    "ai-native-organizations",
+    "agentic-ai",
+    "deepseek-harness",
+    "human-in-the-loop",
+    "team-collaboration",
+    "slack-alternative",
+    "workflow-automation",
+    "issue-tracking",
+    "async-collaboration"
   ]
 }

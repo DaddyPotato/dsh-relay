@@ -17,7 +17,8 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { homedir } from 'node:os'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
@@ -437,6 +438,34 @@ export function pickMemoryPath(name, home, exists) {
 export function apply(ctx, config) {
   const log = (...a) => ctx.logger?.info?.(...a)
   const warn = (...a) => ctx.logger?.warn?.(...a)
+
+  // Bundled skill + rule shipped in the plugin package: installing the plugin
+  // teaches every agent the Gitee API path (never browser/computer-use clicks).
+  ctx.inject(['skills'], (scope) => {
+    try {
+      const skillPath = fileURLToPath(new URL('./skills/gitee-issue/SKILL.md', import.meta.url))
+      const raw = readFileSync(skillPath, 'utf8')
+      const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(raw)
+      const fields = {}
+      if (m) for (const ln of m[1].split(/\r?\n/)) { const mm = /^([A-Za-z][A-Za-z-]*):\s*(.*)$/.exec(ln); if (mm) fields[mm[1]] = mm[2].trim().replace(/^["']|["']$/g, '') }
+      const body = m ? m[2].trim() : ''
+      if (fields.name && fields.description && body) {
+        scope.skills.register({
+          name: fields.name, description: fields.description, content: body,
+          source: 'bundled', path: skillPath, resourceBase: { kind: 'directory', path: dirname(skillPath) },
+        })
+      } else warn('relay: bundled gitee-issue skill has no valid frontmatter')
+    } catch (err) { warn('relay: could not load the bundled gitee-issue skill', String((err && err.message) || err)) }
+  })
+  ctx.inject(['systemPrompt'], (scope) => {
+    try {
+      scope.systemPrompt.section({
+        name: 'relay:gitee-issue',
+        order: 50,
+        text: 'Gitee issues: to create, reply to, or verify an issue on gitee.com use the Gitee OpenAPI v5 (curl or the gitee-issue skill / scripts/gitee-issue.mjs, token GITEE_TOKEN) — never computer use / browser clicking. Report the returned issue number and URL; on a permission error check the token scope instead of switching to the browser.',
+      })
+    } catch (err) { warn('relay: could not register the Gitee issue rule', String((err && err.message) || err)) }
+  })
   const registry = new SessionRegistry()
   const inbox = new Inbox()
   const activity = new AgentActivity()
