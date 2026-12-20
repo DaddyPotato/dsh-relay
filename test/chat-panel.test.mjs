@@ -237,6 +237,39 @@ await t('the add-project account picker closes on an outside click or Escape', a
   }
 })
 
+await t('add a public GitHub repo not in your account: the picker opens empty and accepts owner/name directly', async () => {
+  const prevFetch = globalThis.fetch
+  const posted = []
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url)
+    if (u.includes('/local-projects')) return ok({ repos: [] })
+    if (u.includes('/setup/repos')) return ok({ repos: [] })
+    if (init.method === 'POST' && u.includes('/setup/repo')) {
+      const repo = JSON.parse(init.body).repo
+      posted.push(repo)
+      return ok({ repos: ['proj/app', repo] })
+    }
+    return prevFetch(url, init)
+  }
+  try {
+    let tree = await mount(base)
+    findAll(tree, (n) => n.type === 'button' && n.props?.['aria-label'] === '添加项目')[0].props.onClick()
+    tree = await settle(base, 3)
+    assert(/rl-account-picker/.test(flat(tree)), 'the picker still opens without account/local suggestions')
+    const input = findAll(tree, (n) => n.type === 'input' && n.props?.['aria-label'] === '搜索或输入仓库')[0]
+    assert(input, 'there is an owner/name input')
+    input.props.onChange({ target: { value: 'facebook/react' } })
+    tree = await settle(base, 2)
+    const direct = findAll(tree, (n) => n.type === 'button' && flat(n).includes('直接添加 facebook/react'))[0]
+    assert(direct, 'an arbitrary public repo can be added directly')
+    direct.props.onClick()
+    await settle(base, 3)
+    assert(posted.length === 1 && posted[0] === 'facebook/react', 'it is saved to the configured projects without requiring membership')
+  } finally {
+    globalThis.fetch = prevFetch
+  }
+})
+
 await t('the project row collapses and re-expands its children without refetching', async () => {
   let tree = await mount(base)
   const before = calls.filter((c) => c.u.includes('/channels')).length

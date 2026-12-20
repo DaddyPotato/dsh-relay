@@ -6578,7 +6578,7 @@ a.rl-btn-mini { text-decoration: none; }
                   h('button', {
                     type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '添加项目', title: '添加项目',
                     disabled: localScanBusy || accountReposBusy,
-                    onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); setProjectsOpen(true); scanLocalProjects(); loadAccountRepos() },
+                    onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); setProjectsOpen(true); setAccountPickerOpen(true); scanLocalProjects(); loadAccountRepos() },
                   }, h(PlusIcon)),
                 ),
                 projectsOpen ? [
@@ -6644,13 +6644,13 @@ a.rl-btn-mini { text-decoration: none; }
                 h('div', { className: 'rl-project-add-wrap' },
                   h('button', {
                     type: 'button', className: 'rl-project-add-btn', disabled: localScanBusy || accountReposBusy,
-                    onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); scanLocalProjects(); loadAccountRepos() },
+                    onClick: () => { setLocalRepos(null); setLocalScanError(''); setRepoDraft(''); setAccountPickerOpen(true); scanLocalProjects(); loadAccountRepos() },
                   }, h(PlusIcon, { size: 14 }), (localScanBusy || accountReposBusy) ? '扫描中…' : '添加项目'),
-                  accountPickerOpen && pickerItems.length
+                  accountPickerOpen
                     ? h('div', { className: 'rl-account-picker' },
                         h('div', { className: 'rl-account-picker-head' },
                           h('input', {
-                            className: 'rl-input', placeholder: '搜索仓库…', 'aria-label': '搜索账号仓库', autoFocus: true,
+                            className: 'rl-input', placeholder: '搜索或输入 owner/name…', 'aria-label': '搜索或输入仓库', autoFocus: true,
                             value: accountQuery,
                             // Local filter over the list first; when it may miss an org repo,
                             // ask GitHub's repository search and merge the hits in.
@@ -6692,7 +6692,7 @@ a.rl-btn-mini { text-decoration: none; }
                                 r.private ? h('span', { className: 'rl-account-repo-private' }, 'Private') : null,
                               ))
                             : h('div', { className: 'rl-account-picker-empty' }, '没有匹配的仓库'),
-                          /^[\w.-]+\/[\w.-]+$/.test(accountQuery.trim()) && !accountVisible.some((r) => String(r.ref || r.name) === accountQuery.trim())
+                          /^(?:(?:github|gitee):)?[\w.-]+\/[\w.-]+$/.test(accountQuery.trim()) && !accountVisible.some((r) => String(r.ref || r.name) === accountQuery.trim())
                             ? h('button', { type: 'button', className: 'rl-account-repo', title: '直接添加这个 owner/name', onClick: () => addLocalRepo(accountQuery.trim()) },
                                 h('span', { className: 'rl-account-repo-name' }, '直接添加 ' + accountQuery.trim()))
                             : null,
