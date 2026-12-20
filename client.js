@@ -5408,8 +5408,11 @@ a.rl-btn-mini { text-decoration: none; }
         d.setAttribute('aria-label', '独立对话窗')
         const vw = window.innerWidth || 1280
         const vh = window.innerHeight || 800
-        const width = Math.min(460, vw - 48)
-        const height = Math.min(640, vh - 100)
+        // The comfortable two-column layout starts around 760–820px; the
+        // narrow DSH sidebar can still be resized by the host, while the
+        // floating window opens at the full workbench width by default.
+        const width = Math.min(820, vw - 48)
+        const height = Math.min(760, vh - 100)
         d.style.cssText = 'position:fixed;z-index:9999;display:flex;flex-direction:column;background:#fff;border:1px solid rgba(0,0,0,.12);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.18);overflow:hidden;width:' + width + 'px;height:' + height + 'px;left:' + Math.max(8, vw - width - 24) + 'px;top:' + Math.max(8, vh - height - 24) + 'px'
         const bar = document.createElement('div')
         bar.style.cssText = 'flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid rgba(0,0,0,.1)'
