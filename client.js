@@ -2258,6 +2258,14 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 /* The preview is a nowrap flex child of a column with align-items: flex-start:
    without a width ceiling it sizes to max-content and runs under the row's
    actions. max-width: 100% lets overflow:hidden + ellipsis actually apply. */
+.rl-tag-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.rl-tag-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--rl-rule); border-radius: var(--rl-r-lg); background: var(--rl-surface); min-width: 0; }
+.rl-tag-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-tag-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-tag-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.rl-tag-chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-size: var(--rl-fs-11-5); font-weight: 500; }
+.rl-tag-chip.is-primary { background: var(--rl-accent); color: var(--rl-on-accent); font-weight: 600; }
+.rl-tag-intro { margin: 0; color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
 .rl-inbox-preview { display: block; min-width: 0; max-width: 100%; color: var(--rl-ink); font-size: var(--rl-fs-12-5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-inbox-quiet { border-top: 1px solid var(--rl-rule); padding-top: 8px; }
 .rl-quiet-toggle { appearance: none; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; }
@@ -3808,6 +3816,44 @@ a.rl-btn-mini { text-decoration: none; }
     }
 
     /** Members tab: repo collaborators + per-channel participants (who spoke). */
+    /**
+     * 「我的标签」: the people page. Public 标签帖 (title ends with 的标签, body
+     * carries a hidden relay-profile block) are pulled back into structure:
+     * avatar initial, login, role chips (primary first), intro excerpt.
+     */
+    function TagsPanel({ onBack }) {
+      const [profiles, setProfiles] = useState(null)
+      const [error, setError] = useState('')
+      useEffect(() => {
+        let gone = false
+        api('/me').then((me) => {
+          const repos = [...new Set([...(me.repos || []), me.chatRepo].filter(Boolean))]
+          return Promise.all(repos.map((r) => api('/profiles?repo=' + encodeURIComponent(r)).then((d) => (d && d.profiles) || []).catch(() => [])))
+        }).then((lists) => { if (!gone) setProfiles([].concat(...lists)) })
+          .catch((e) => { if (!gone) setError(String((e && e.message) || e)) })
+        return () => { gone = true }
+      }, [])
+      const rows = profiles || []
+      return h('div', { className: 'rl-root rl-page rl-inbox-page' },
+        h(PageBar, { title: '我的标签', onBack }),
+        h('div', { className: 'rl-inbox-body' },
+          error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          profiles === null ? h(SkeletonList, { rows: 2 })
+            : rows.length === 0
+              ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有人贴标签。发一条「……的标签」的帖，正文末尾附上 relay-profile 块即可出现在这里。'))
+              : h('div', { className: 'rl-tag-list' }, rows.map((p) => h('div', { key: p.login + ':' + p.number, className: 'rl-tag-card' },
+                  h('div', { className: 'rl-tag-head' },
+                    h(InitialAvatar, { name: p.login }),
+                    h('span', { className: 'rl-tag-name' }, p.login),
+                  ),
+                  h('div', { className: 'rl-tag-chips' },
+                    (p.roles || []).map((role) => h('span', { key: role, className: 'rl-tag-chip' + (role === p.primary ? ' is-primary' : '') }, role))),
+                  p.intro ? h('p', { className: 'rl-tag-intro' }, p.intro.replace(/\s+/g, ' ').slice(0, 180)) : null,
+                ))),
+        ),
+      )
+    }
+
     function MembersPanel(props) {
       const [me, setMe] = useState(null)
       const [phase, setPhase] = useState('loading')
@@ -4629,6 +4675,7 @@ a.rl-btn-mini { text-decoration: none; }
       requests: { label: '请求', group: 2 },
       permissions: { label: '权限', group: 3 },
       memory: { label: '记忆', group: 3 },
+      tags: { label: '我的标签', group: 3 },
       activity: { label: '动态', group: 3 },
       settings: { label: '设置', group: 4 },
     }
@@ -4824,7 +4871,7 @@ a.rl-btn-mini { text-decoration: none; }
           h('section', { className: 'rl-settings-section' },
             h('h3', { className: 'rl-section-title' }, '工具'),
             h('div', { className: 'rl-group' },
-              [['branches', '分支'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(navRow),
+              [['branches', '分支'], ['memory', '记忆'], ['tags', '我的标签'], ['activity', 'Agent 动态']].map(navRow),
             ),
           ),
         ),
@@ -4867,6 +4914,7 @@ a.rl-btn-mini { text-decoration: none; }
                 : v === 'requests' ? h(RequestsView, { onBack: back, openThread })
                   : v === 'permissions' ? h(PermissionsView, { onBack: back })
                     : v === 'memory' ? h(MemoryPanel, { sessionId: props && props.sessionId, onBack: back })
+                      : v === 'tags' ? h(TagsPanel, { onBack: back })
                       : v === 'settings' ? h(SettingsPanel, { onBack: back, onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
                         : h(AgentActivityPanel, { onBack: back })
       return h('div', { className: 'rl-root rl-shell' },
