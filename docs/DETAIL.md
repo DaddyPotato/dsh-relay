@@ -60,7 +60,7 @@ followupProjects:
 
    唤醒会为这条线程开一个**专属对话**：一个 thread / issue 一个对话，之后同一个线程的再次唤醒复用同一个（侧栏标题 `接力 · owner/repo#42 · 标题`），不会占用你当前正在聊的对话。需要原上下文的 Agent 请求 / 答复仍留在发起方的会话里。
 
-   这个专属对话会开在这条线程的仓库所属的 **DSH workspace（项目）** 里：按仓库的 git remote 去匹配已注册的 workspace 目录（该目录本身或它下一层的 git 检出）——例如 `gitee:Levinthal/dsh-relay` 匹配到 `结对编程` 这个 workspace，就用 `sessionController.create({ workspaceId })` 在它下面建会话，会话会出现在 DSH 侧栏那个项目里。匹配不到 workspace 时退回默认工作目录。之前建在 profile 目录下（不属于任何项目）的旧线程会话，下次唤醒会自动改到匹配的 workspace 里重开。
+   这个专属对话会开在这条线程的仓库所属的 **DSH workspace（项目）** 里：按仓库的 git remote 去匹配已注册的 workspace 目录（该目录本身或它下一层的 git 检出）——例如 `gitee:Levinthal/dsh-relay` 匹配到 `结对编程` 这个 workspace，就用 `sessionController.create({ workspaceId })` 在它下面建会话，会话会出现在 DSH 侧栏那个项目里。匹配不到时，退而用你发起「让 Agent 处理」时所在的那个 DSH workspace（`/wake`、`/inbox/accept` 带的 sessionId 所在的项目）；从定时轮询/后台唤醒（没有当前会话）再退回默认工作目录。之前建在 profile 目录下（不属于任何项目）的旧线程会话，下次唤醒会自动改到匹配的 workspace 里重开。
 
    把 `inbound` 设为 `steer` 可跳过「跟进」直接投递——只建议在完全信任的环境用。
 

@@ -660,7 +660,25 @@ export function apply(ctx, config) {
     })
   }
 
-  const threadSessionFor = async (ev) => {
+  /**
+   * The DSH workspace a human Session is in (its cwd equals the workspace
+   * directory). Used as the project hint when the thread's repo has no
+   * checkout inside any registered workspace.
+   */
+  const workspaceForSession = (sessionId) => {
+    if (!sessionId) return null
+    const reg = serviceOf('workspaceRegistry')
+    if (!reg || typeof reg.list !== 'function') return null
+    const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sessionId) : undefined
+    const cwd = String(agent?.session?.header?.cwd || '')
+    if (!cwd) return null
+    let workspaces = []
+    try { workspaces = reg.list() || [] } catch { return null }
+    const hit = workspaces.find((w) => w && w.path && sameDirectory(w.path, cwd))
+    return hit ? { id: hit.id ?? null, path: hit.path, title: hit.title ?? '', checkout: '' } : null
+  }
+
+  const threadSessionFor = async (ev, hintSessionId) => {
     await loadThreadSessions()
     const ctl = serviceOf('sessionController')
     if (!ctl || typeof ctl.create !== 'function') return null
@@ -669,6 +687,9 @@ export function apply(ctx, config) {
     // repository lives in — not to an ungrouped chat at the profile dir.
     let project = null
     try { project = await workspaceForRepo(ev.repo) } catch { project = null }
+    // No local checkout of this repo inside a workspace: use the workspace
+    // the human is in when they hand the thread to the Agent.
+    if (!project) project = workspaceForSession(hintSessionId)
     const known = threadSessions.get(key)
     if (known) {
       let live = typeof ctx.agents?.get === 'function' ? ctx.agents.get(known) : undefined
@@ -741,7 +762,7 @@ export function apply(ctx, config) {
     // stay where they started: their context and request book live there.
     if (ev && ev.reason !== 'request' && ev.reason !== 'answered') {
       try {
-        const threadSid = await threadSessionFor(ev)
+        const threadSid = await threadSessionFor(ev, typeof sessionId === 'string' ? sessionId : '')
         if (threadSid) return deliverTo(threadSid, ev)
       } catch (err) { warn('relay: could not open the thread conversation; using the Session', String(err?.message ?? err)) }
     }
@@ -834,7 +855,7 @@ export function apply(ctx, config) {
   const acceptInto = async (agent, entry) => {
     const headline = `GitHub ${String(entry.reason).replace(/_/g, ' ')} in ${entry.repo}#${entry.number}: `
     let threadSid = null
-    try { threadSid = await threadSessionFor(entry) } catch (err) { warn('relay: could not open the thread conversation', String(err?.message ?? err)) }
+    try { threadSid = await threadSessionFor(entry, agent?.id || '') } catch (err) { warn('relay: could not open the thread conversation', String(err?.message ?? err)) }
     if (threadSid) {
       const sent = registry.deliver(threadSid, { headline, text: eventText(entry) })
       if (!('error' in sent)) return { id: sent.messageId, sessionId: threadSid }

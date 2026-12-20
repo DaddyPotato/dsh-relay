@@ -67,7 +67,7 @@ Gitee 已知差异：
 - `/relay-dismiss <编号>` —— 丢弃
 - 线程 `⋯` → 「让 Agent 直接处理（不经审核）」—— 交给这条线程自己的对话（一个线程一个对话）
 - `inbound: steer` —— 跳过收件箱直接投递（仅建议在可信环境）
-- 专属对话会开在仓库所属的 DSH workspace（项目）里（按 git remote 匹配 workspace 目录或它下面的检出）；匹配不到就用默认工作目录
+- 专属对话会开在仓库所属的 DSH workspace（项目）里（按 git remote 匹配 workspace 目录或它下面的检出）；匹配不到就用你发起处理时所在的 workspace，再没有才用默认工作目录
 
 ## Agent 工具
 

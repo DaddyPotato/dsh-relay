@@ -1581,8 +1581,16 @@ await t('a thread conversation opens inside the DSH workspace (project) that own
 
     const other = await gc.deliverEvent({ repo: 'acme/unknown-repo', number: 32, title: 'x', reason: 'manual' })
     assert.equal(created.length, 3)
-    assert.deepEqual(created[2].request, {}, 'a repo in no workspace keeps the old path')
+    assert.deepEqual(created[2].request, {}, 'a repo in no workspace, no hint: the old default path')
     assert.equal(other.error, undefined)
+
+    // A repo with no local checkout still lands in the workspace the human is in.
+    world.agentMap.set('sess-human', { id: 'sess-human', session: { header: { cwd: wsDir } }, steer: () => {} })
+    const hinted = await gc.deliverEvent({ repo: 'acme/unknown-repo', number: 33, title: 'from a workspace', reason: 'manual' }, 'sess-human')
+    assert.equal(created.length, 4)
+    assert.deepEqual(created[3].request, { workspaceId: 'ws-relay' }, 'fell back to the requesting session workspace')
+    assert.equal(hinted.sessionId, created[3].id)
+    world.agentMap.delete('sess-human')
   } finally { world.ctx.get = oldGet; fs.rmSync(wsDir, { recursive: true, force: true }) }
 })
 
