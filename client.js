@@ -3573,6 +3573,10 @@ a.rl-btn-mini { text-decoration: none; }
       const [data, setData] = useState(null)
       const [channels, setChannels] = useState([])
       const [channelNumber, setChannelNumber] = useState('')
+      // The Space's organization members — who is actually 'in' (not the repo's collaborators).
+      const [orgMembers, setOrgMembers] = useState(null)
+      const [inviting, setInviting] = useState('')
+      const [inviteNote, setInviteNote] = useState('')
 
       useEffect(() => repoStore.subscribe(setFacts), [])
 
@@ -3612,6 +3616,35 @@ a.rl-btn-mini { text-decoration: none; }
         return () => { cancelled = true }
       }, [repo, channelNumber])
 
+      // The org that owns this repo (or the Space's first org). Space membership lives there.
+      const ownerOrg = (() => {
+        const own = String(repo || '').split('/')[0]
+        let orgs = []
+        try { orgs = spacesOf(me).reduce((all, sp) => all.concat(sp.orgs || []), []) } catch { /* no orgs */ }
+        if (own && (!orgs.length || orgs.includes(own))) return own
+        return orgs[0] || ''
+      })()
+      useEffect(() => {
+        if (!ownerOrg) { setOrgMembers([]); return undefined }
+        let cancelled = false
+        api('/org-members?org=' + encodeURIComponent(ownerOrg))
+          .then((d) => { if (!cancelled) setOrgMembers(Array.isArray(d && d.members) ? d.members : []) })
+          .catch(() => { if (!cancelled) setOrgMembers([]) })
+        return () => { cancelled = true }
+      }, [ownerOrg])
+      const inOrg = (login) => Array.isArray(orgMembers) && orgMembers.some((m) => m && m.login === login)
+      const inviteToSpace = (login) => {
+        if (!ownerOrg || inviting) return
+        setInviting(login); setInviteNote('')
+        api('/space/invite', { method: 'POST', body: { org: ownerOrg, login } })
+          .then((d) => {
+            setOrgMembers((prev) => (Array.isArray(prev) && !prev.some((m) => m && m.login === login) ? prev.concat([{ login, avatarUrl: '', url: '' }]) : prev))
+            setInviteNote(d && d.pending ? '已邀请 @' + login + ' 加入 ' + ownerOrg : '已邀请 @' + login + ' 加入 ' + ownerOrg)
+          })
+          .catch((e) => setInviteNote('邀请失败：' + String((e && e.message) || e)))
+          .finally(() => setInviting(''))
+      }
+
       const strip = repoStatus(facts)
       const bar = h(PageBar, { title: '成员', onBack: props && props.onBack, meta: repo ? h(RepoLine, { strip, repo }) : null })
 
@@ -3623,21 +3656,40 @@ a.rl-btn-mini { text-decoration: none; }
         bar,
         error ? h('div', { className: 'rl-members' }, h('div', { className: 'rl-notice rl-error', role: 'alert' }, error)) : null,
         h('div', { className: 'rl-members' },
-          h('section', { className: 'rl-col' },
-            h('h3', { className: 'rl-section-title' }, '仓库成员' + (data ? ' · ' + data.members.length : '')),
+          (() => {
+            // Defensive: an API hiccup should not render the same login twice.
+            const seen = new Set()
+            const members = (data && Array.isArray(data.members) ? data.members : []).filter((m) => m && m.login && !seen.has(m.login) && seen.add(m.login))
+            return h('section', { className: 'rl-col' },
+              h('h3', { className: 'rl-section-title' }, '仓库成员' + (data ? ' · ' + members.length : '')),
+              h('div', { className: 'rl-member-list' },
+                !data
+                  ? h(SkeletonList)
+                  : members.length === 0
+                    ? h('div', { className: 'rl-empty' }, '这个仓库还没有协作者。')
+                    : members.map((m) => h('div', { key: m.login, className: 'rl-member' },
+                        m.avatarUrl ? h('img', { className: 'rl-avatar', src: m.avatarUrl, alt: '' }) : h(InitialAvatar, { name: m.login }),
+                        h('span', { className: 'rl-member-name' }, '@' + m.login + (m.name && m.name !== m.login ? ' · ' + m.name : '')),
+                        h('span', { className: 'rl-grow' }),
+                        h('span', { className: 'rl-badge' }, m.role),
+                      )),
+              ),
+            )
+          })(),
+          ownerOrg ? h('section', { className: 'rl-col' },
+            h('h3', { className: 'rl-section-title' }, 'Space 成员 · ' + ownerOrg + (orgMembers ? ' · ' + orgMembers.length : '')),
             h('div', { className: 'rl-member-list' },
-              !data
+              orgMembers == null
                 ? h(SkeletonList)
-                : data.members.length === 0
-                  ? h('div', { className: 'rl-empty' }, '这个仓库还没有协作者。')
-                  : data.members.map((m) => h('div', { key: m.login, className: 'rl-member' },
+                : orgMembers.length === 0
+                  ? h('div', { className: 'rl-empty' }, '这个 organization 还没有成员。')
+                  : orgMembers.map((m) => h('div', { key: m.login, className: 'rl-member' },
                       m.avatarUrl ? h('img', { className: 'rl-avatar', src: m.avatarUrl, alt: '' }) : h(InitialAvatar, { name: m.login }),
-                      h('span', { className: 'rl-member-name' }, '@' + m.login + (m.name && m.name !== m.login ? ' · ' + m.name : '')),
-                      h('span', { className: 'rl-grow' }),
-                      h('span', { className: 'rl-badge' }, m.role),
+                      h('span', { className: 'rl-member-name' }, '@' + m.login),
                     )),
             ),
-          ),
+            inviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, inviteNote) : null,
+          ) : null,
           channels.length ? h('section', { className: 'rl-col' },
             h('h3', { className: 'rl-section-title' }, '频道参与者'),
             h('select', { className: 'rl-select', value: channelNumber, 'aria-label': '频道', onChange: (e) => setChannelNumber(e.target.value) },
@@ -3646,11 +3698,26 @@ a.rl-btn-mini { text-decoration: none; }
             ),
             channelNumber && data && data.participants
               ? h('div', { className: 'rl-member-list' },
-                  data.participants.map((p) => h('div', { key: p.login, className: 'rl-member' },
+                  (() => {
+                    // Merge duplicate logins (author + commenter) into one row; most active first.
+                    const byLogin = new Map()
+                    for (const p of data.participants) {
+                      if (!p || !p.login) continue
+                      const cur = byLogin.get(p.login)
+                      if (cur) cur.messages += Number(p.messages) || 0
+                      else byLogin.set(p.login, { login: p.login, messages: Number(p.messages) || 0 })
+                    }
+                    return [...byLogin.values()].sort((a, b) => b.messages - a.messages)
+                  })().map((p) => h('div', { key: p.login, className: 'rl-member' },
                     h(InitialAvatar, { name: p.login }),
                     h('span', { className: 'rl-member-name' }, '@' + p.login),
                     h('span', { className: 'rl-grow' }),
                     h('span', { className: 'rl-meta' }, p.messages + ' 条'),
+                    orgMembers !== null && ownerOrg
+                      ? (inOrg(p.login)
+                          ? h('span', { className: 'rl-badge' }, 'Space 成员')
+                          : h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: inviting === p.login, onClick: () => inviteToSpace(p.login) }, inviting === p.login ? '邀请中…' : '邀请进 Space'))
+                      : null,
                   )),
                 )
               : null,
@@ -5257,6 +5324,21 @@ a.rl-btn-mini { text-decoration: none; }
         document.addEventListener('keydown', onKey)
         return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
       }, [spaceMenuOpen])
+      // A click outside the invite form (or Escape) collapses it, like the
+      // Space menu. Clicks inside the form or on the Space's + menu keep it.
+      useEffect(() => {
+        if (!spaceInviteOpen) return undefined
+        const close = () => { setSpaceInviteOpen(false); setSpaceInviteNote('') }
+        const onDown = (e) => {
+          const t = e && e.target
+          if (t && typeof t.closest === 'function' && (t.closest('.rl-space-invite') || t.closest('.rl-menu-wrap'))) return
+          close()
+        }
+        const onKey = (e) => { if (e.key === 'Escape') close() }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [spaceInviteOpen])
       const openSpaceInvite = () => {
         if (spaceInviteOpen) { setSpaceInviteOpen(false); setSpaceInviteNote(''); return }
         setSpaceInviteOpen(true); setSpaceInviteDraft(''); setSpaceInviteNote('')

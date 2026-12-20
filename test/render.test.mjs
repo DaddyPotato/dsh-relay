@@ -179,6 +179,11 @@ assert(!/rl-identity/.test(flat), 'the sidebar no longer carries the signed-in i
   }
   const fetch0 = globalThis.fetch
   const inviteCalls = []
+  const docHandlers = {}
+  const realAdd = globalThis.document.addEventListener
+  const realRemove = globalThis.document.removeEventListener
+  globalThis.document.addEventListener = (type, fn) => { (docHandlers[type] ||= []).push(fn) }
+  globalThis.document.removeEventListener = (type, fn) => { if (docHandlers[type]) docHandlers[type] = docHandlers[type].filter((f) => f !== fn) }
   globalThis.fetch = async (url, init) => {
     const u = String(url)
     if (u.includes('/space/invite')) {
@@ -218,7 +223,30 @@ assert(!/rl-identity/.test(flat), 'the sidebar no longer carries the signed-in i
   for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
   f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
   assert(!/rl-space-invite/.test(f), 'clicking 收起 collapses the Space invite form')
+
+  // Re-open from the Space + menu, then click outside the form: it collapses.
+  btn = findNode(expand(tree), (n) => n.type === 'button' && n.props?.['aria-label'] === 'Space 操作')
+  btn.props.onClick()
+  for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
+  const inviteAgain = findNode(expand(tree), (n) => n.type === 'button' && n.props?.role === 'menuitem' && JSON.stringify(n.children ?? []).includes('邀请进 Space'))
+  inviteAgain.props.onClick()
+  for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
+  f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+  assert(/rl-space-invite/.test(f), 'the form re-opens from the + menu')
+  assert((docHandlers.mousedown || []).length >= 2, 'a document mousedown listener is registered while the form is open')
+  // a click inside the form does not close it
+  for (const h of (docHandlers.mousedown || [])) h({ target: { closest: (sel) => (/rl-space-invite/.test(sel) ? {} : null) } })
+  tree = render()
+  f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+  assert(/rl-space-invite/.test(f), 'clicking inside the form keeps it open')
+  // a click elsewhere closes it
+  for (const h of (docHandlers.mousedown || [])) h({ target: { closest: () => null } })
+  tree = render()
+  f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+  assert(!/rl-space-invite/.test(f), 'clicking outside collapses the Space invite form')
   globalThis.fetch = fetch0
+  globalThis.document.addEventListener = realAdd
+  globalThis.document.removeEventListener = realRemove
 }
 
 // ---- Scenario 2: a project Session opens a team channel ----------------------

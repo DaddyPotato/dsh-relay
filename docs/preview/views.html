@@ -157,7 +157,7 @@ const bodies = {
   // Organization members: the candidates for a channel invite (per org).
   '/org-members': (url) => {
     const org = decodeURIComponent((/[?&]org=([^&]+)/.exec(url) || [])[1] || '')
-    const byOrg = { 'acme-team': ['octocat', 'mira', 'chen'], 'acme-design': ['mira', 'lina', 'octocat'] }
+    const byOrg = { 'acme-team': ['octocat', 'mira', 'chen'], 'acme-design': ['mira', 'lina', 'octocat'], 'acme': ['octocat'] }
     return { org, members: (byOrg[org] || []).map((login) => ({ login, avatarUrl: '', url: '' })) }
   },
   '/reactions': { supported: true, reactions: { 4: [{ content: '+1', count: 3, me: true }, { content: 'heart', count: 1 }] } },
