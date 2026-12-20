@@ -29,7 +29,7 @@ for f in \
   test/read-cache.test.mjs \
   test/inbox-sessions.test.mjs \
   test/plugin-entry.test.mjs \
-  test/client.test.mjs test/thread-list-fold.test.mjs test/space-switch-cache.test.mjs test/tabs.test.mjs test/chat-panel.test.mjs test/components.test.mjs test/lib-edges.test.mjs \
+  test/client.test.mjs test/thread-list-fold.test.mjs test/space-switch-cache.test.mjs test/thread-window.test.mjs test/view-persistence.test.mjs test/tabs.test.mjs test/chat-panel.test.mjs test/components.test.mjs test/lib-edges.test.mjs \
   test/wizard.test.mjs test/collaboration.test.mjs test/conventions.test.mjs test/readonly-guard.test.mjs test/task-proposals.test.mjs test/two-hosts.test.mjs \
   test/render.test.mjs \
   test/pr-card.test.mjs \

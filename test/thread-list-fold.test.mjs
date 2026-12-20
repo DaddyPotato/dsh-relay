@@ -1,5 +1,4 @@
-// A project's Issue / PR section stays compact like its channel list: four
-// rows, then an explicit fold. The open thread must stay visible.
+// The Issue / PR list shows everything that is open — no four-row fold, no 收起.
 import assert from 'node:assert/strict'
 import { loadClientModule } from './load-client.mjs'
 
@@ -55,34 +54,14 @@ const many = Array.from({ length: 10 }, (_, i) => ({
 }))
 
 let tree = render({ threads: many, selected: null })
-assert.deepEqual(rows(tree).map((r) => r.props.title), ['Thread 1', 'Thread 2', 'Thread 3', 'Thread 4'],
-  'ten threads show only the first four')
-assert.equal(fold(tree).children[0], '还有 6 个 Issue / PR')
-assert.equal(fold(tree).props['aria-expanded'], 'false')
-
-fold(tree).props.onClick()
-tree = render({ threads: many, selected: null })
-assert.equal(rows(tree).length, 10, 'expanding shows every thread')
-assert.equal(fold(tree).children[0], '收起')
-assert.equal(fold(tree).props['aria-expanded'], 'true')
-
-fold(tree).props.onClick()
-tree = render({ threads: many, selected: null })
-assert.equal(rows(tree).length, 4, 'collapsing goes back to four rows')
+assert.equal(rows(tree).length, 10, 'every thread is listed — no fold')
+assert.equal(fold(tree), null, 'no 还有 N 个 Issue / PR fold control')
 
 tree = render({ threads: many, selected: 9 })
-assert.deepEqual(rows(tree).map((r) => r.props.title), ['Thread 1', 'Thread 2', 'Thread 3', 'Thread 9'],
-  'the open thread takes the last visible slot instead of disappearing behind the fold')
-assert.equal(rows(tree)[3].props.className.includes('is-active'), true)
-assert.equal(fold(tree).children[0], '还有 6 个 Issue / PR')
+assert.equal(rows(tree).length, 10)
+assert.equal(rows(tree)[8].props.className.includes('is-active'), true, 'the selected thread is highlighted in place')
 
-tree = render({ threads: many.slice(0, 4), selected: 2 })
-assert.equal(rows(tree).length, 4)
-assert.equal(fold(tree), null, 'four threads need no fold control')
+tree = render({ threads: [], selected: null })
+assert.ok(JSON.stringify(tree).includes('这个仓库还没有 issue 或 PR'))
 
-mod.setLangPref('en')
-tree = render({ threads: many, selected: null })
-assert.equal(fold(tree).children[0], '6 more Issues & PRs', 'the fold label follows the interface language')
-mod.setLangPref('zh')
-
-console.log('thread list fold ok')
+console.log('thread list: shows all (no fold)')

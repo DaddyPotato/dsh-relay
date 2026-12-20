@@ -999,6 +999,7 @@ export function apply(ctx, config) {
           // and shows in 待处理, but do NOT wake the Agent. Adding "/agent"
           // after the mention is what wakes the Agent instead. Keep who said
           // it and a short excerpt so the inbox row explains itself.
+          if (latest && viewerLogin && String(latest.author || '').toLowerCase() === String(viewerLogin).toLowerCase()) return
           const parked = inbox.push({ ...ev, ...(latest ? { preview: { author: String(latest.author || ''), body: inboxSnippet(latest.body) } } : {}) })
           log('relay: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `#${parked.seq}`, `${ev.repo}#${ev.number}`)
           return
@@ -1030,15 +1031,24 @@ export function apply(ctx, config) {
       return
     }
     let parkedEvent = ev
+    let ownActivity = false
+    const selfLogin = (/^gitee:/i.test(String(ev.repo || ''))
+      ? (state.viewers?.gitee?.login || state.viewer?.login)
+      : (state.viewers?.github?.login || state.viewer?.login)) || ''
     if (!parkedEvent.preview && state.service && typeof state.service.getThread === 'function') {
       try {
         state.service.router?.invalidateThread?.(ev.repo, ev.number)
         const { comments, thread } = await state.service.getThread({ repo: ev.repo, number: ev.number })
         const last = comments.length ? comments[comments.length - 1] : null
-        if (last) parkedEvent = { ...ev, preview: { author: String(last.author || ''), body: inboxSnippet(last.body) } }
+        if (last) {
+          parkedEvent = { ...ev, preview: { author: String(last.author || ''), body: inboxSnippet(last.body) } }
+          // My own comment is not news for me — never park it in my inbox.
+          if (selfLogin && String(last.author || '').toLowerCase() === String(selfLogin).toLowerCase()) ownActivity = true
+        }
         else if (thread && thread.body) parkedEvent = { ...ev, preview: { author: String(thread.author || ''), body: inboxSnippet(thread.body) } }
       } catch { /* enrichment is best-effort */ }
     }
+    if (ownActivity) { log('relay: own activity, not a notification', `${ev.repo}#${ev.number}`); return }
     const entry = inbox.push(parkedEvent)
     log('relay: new notification parked in inbox', `#${entry.seq}`, `${ev.repo}#${ev.number}`, ev.reason, '— run /relay-inbox to review')
   }

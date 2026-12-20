@@ -230,6 +230,32 @@ await t('MembersPanel: loading, error, empty collaborators, populated with avata
   assert(/频道参与者/.test(show(tree)) && /3 条/.test(show(tree)) && /1 条/.test(show(tree)), 'participants listed per channel')
 })
 
+await t('MembersPanel: switching channels shows loading, never the previous channel members', async () => {
+  mod.repoStore.set({ repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: 'acme/chat' })
+  let release = null
+  routes = {
+    '/me': { connected: true, viewer: { login: 'me' }, repos: ['acme/chat'], chatRepo: 'acme/chat' },
+    '/channels': { channels: [{ number: 11, title: '#大厅', state: 'open' }, { number: 22, title: '#产品', state: 'open' }] },
+    '/members': (u) => {
+      if (u.includes('number=22')) {
+        return new Promise((resolve) => {
+          release = () => resolve(ok({ repo: 'acme/chat', members: [{ login: 'channel-two', role: 'read', url: '' }], participants: [] }))
+        })
+      }
+      return ok({ repo: 'acme/chat', members: [{ login: 'channel-one', role: 'admin', url: '' }], participants: [] })
+    },
+  }
+  let tree = await mount(mod.MembersPanel, {})
+  assert(/@channel-one/.test(show(tree)), 'the first channel members loaded')
+  findAll(tree, (n) => n.type === 'select')[0].props.onChange({ target: { value: '22' } })
+  tree = await settle(mod.MembersPanel, {})
+  assert(!/channel-one/.test(show(tree)), 'the previous channel members are not shown while the next channel loads')
+  assert(findAll(tree, byClass(/rl-skel/)).length > 0, 'the new channel shows its loading state')
+  release()
+  tree = await settle(mod.MembersPanel, {})
+  assert(/@channel-two/.test(show(tree)), 'the second channel members loaded')
+})
+
 await t('AgentActivityPanel: empty, error, populated kinds, delete a reply, forget without commentId, and a delete failure', async () => {
   routes = { '/agent-activity': { entries: [] } }
   let tree = await mount(mod.AgentActivityPanel, {})

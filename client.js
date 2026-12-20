@@ -556,6 +556,9 @@ window.__ModuleLoader__.load({
       [/^频道 · (\d+)$/, 'Channels · $1'],
       [/^Issue \/ PR · (\d+)$/, 'Issues & PRs · $1'],
       [/^还有 (\d+) 个 Issue \/ PR$/, '$1 more Issues & PRs'],
+      [/^还有 (\d+) 个文件$/, '$1 more files'],
+      [/^显示更早的 (\d+) 条消息$/, 'Show $1 earlier messages'],
+      [/^显示更早的 (\d+) 条回复$/, 'Show $1 earlier replies'],
       [/^已归档 · (\d+)$/, 'Archived · $1'],
       [/^已关闭 · (\d+)$/, 'Closed · $1'],
       [/^我的跟进 · (\d+)$/, 'Follow-ups · $1'],
@@ -1790,6 +1793,9 @@ a.rl-btn { cursor: pointer; }
 .rl-shell { position: relative; }
 .rl-shell-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .rl-shell-body > .rl-root { flex: 1; min-height: 0; }
+.rl-view-pane { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.rl-view-pane[hidden] { display: none; }
+.rl-view-pane > .rl-root { flex: 1; min-height: 0; min-width: 0; }
 .rl-shell-foot { display: flex; align-items: center; flex: 0 0 auto; height: 40px; padding: 0 10px; }
 .rl-shell-foot .rl-settings-gear.is-active { background: var(--rl-tint); color: var(--rl-accent-ink); }
 .rl-page-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 48px; padding: 4px var(--rl-gutter); }
@@ -1922,6 +1928,7 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-item-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-item-time { flex: 0 0 auto; color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rl-item.is-unsubscribed .rl-item-title-text, .rl-item.is-archived .rl-item-title-text { color: var(--rl-muted); font-weight: 500; }
+.rl-item.is-closed .rl-item-title-text { color: var(--rl-muted); font-weight: 500; }
 .rl-item.is-archived .rl-item-kicker { opacity: 0.7; }
 /* Team channels sit one step quieter: secondary ink, ink on hover, tint + ink when open. */
 .rl-team .rl-item { color: var(--rl-muted); }
@@ -2547,48 +2554,31 @@ a.rl-btn-mini { text-decoration: none; }
         : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
     }
 
-    function ThreadList({ threads, selected, onSelect, loading, error, limit = 4, expanded, onToggleExpand }) {
-      const [showAllLocal, setShowAllLocal] = useState(false)
-      const showAll = expanded === undefined ? showAllLocal : Boolean(expanded)
-      const toggleShowAll = () => { if (onToggleExpand) onToggleExpand(); else setShowAllLocal((v) => !v) }
+    function ThreadList({ threads, selected, onSelect, loading, error }) {
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'rl-empty rl-error' }, error)
       if (!threads.length) return h('div', { className: 'rl-empty' }, '这个仓库还没有 issue 或 PR。')
-      // Like a project's channel list, keep only a few rows in the sidebar;
-      // the open thread stays visible so collapsing cannot hide where you are.
       const isSelectedRow = (t) => selected === t.number
-      let visible = threads
-      if (!showAll && threads.length > limit) {
-        visible = threads.slice(0, limit)
-        if (selected != null && !visible.some(isSelectedRow)) {
-          const sel = threads.find(isSelectedRow)
-          if (sel) visible = [...visible.slice(0, limit - 1), sel]
-        }
-      }
       return h('div', { className: 'rl-list' },
-        visible.map((t) => h('button', {
+        threads.map((t) => h('button', {
           key: t.number, type: 'button',
           className: 'rl-item'
             + (isSelectedRow(t) ? ' is-active' : '')
-            + (t.archived ? ' is-archived' : ''),
+            + (t.archived ? ' is-archived' : '')
+            + (t.state && t.state !== 'open' ? ' is-closed' : ''),
           'aria-current': isSelectedRow(t) ? 'true' : undefined,
           onClick: () => onSelect(t.number), title: t.title,
         },
-          h('div', { className: 'rl-item-kicker' },
-            h('span', { className: 'rl-num' }, '#' + t.number),
-            h('span', { className: 'rl-badge' }, t.isPull ? 'PR' : 'Issue'),
-            t.state && t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
-          ),
+          // One line per thread: the title is the thing to scan. #number and
+          // the word "Issue" on every row said nothing (all but a few are
+          // issues); a PR tag and a closed tag are the exceptions worth a mark.
           h('div', { className: 'rl-item-title' },
             h('span', { className: 'rl-grow rl-item-title-text' }, t.title),
+            t.isPull ? h('span', { className: 'rl-badge' }, 'PR') : null,
+            t.state && t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
             t.updatedAt ? h('span', { className: 'rl-item-time', title: when(t.updatedAt) }, relativeWhen(t.updatedAt)) : null,
           ),
         )),
-        threads.length > limit ? h('button', {
-          type: 'button', className: 'rl-show-more',
-          'aria-expanded': showAll ? 'true' : 'false',
-          onClick: toggleShowAll,
-        }, showAll ? '收起' : '还有 ' + (threads.length - limit) + ' 个 Issue / PR') : null,
       )
     }
 
@@ -2690,6 +2680,10 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
+    const MESSAGE_PAGE = 30
+    const REPLY_PAGE = 10
+    const PR_FILE_PAGE = 12
+
     function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, wakeOffer, onProjectChoice, projectBusy, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, repoInfo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase, onProposeTask }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
@@ -2729,9 +2723,20 @@ a.rl-btn-mini { text-decoration: none; }
       const [prOpen, setPrOpen] = useState(false)
       const [prMerging, setPrMerging] = useState(false)
       const [prNote, setPrNote] = useState('')
+      // Long histories open on the newest page. `start` is a root index;
+      // reply starts are keyed by their root comment id. A new thread key
+      // naturally ignores the old thread's expansion state.
+      const [rootWindow, setRootWindow] = useState({ key: '', start: null })
+      const [replyStarts, setReplyStarts] = useState({})
+      const [prFilesShown, setPrFilesShown] = useState({ key: '', count: PR_FILE_PAGE })
+      const scrollAnchorRef = useRef(null)
       const prNumber = detail && detail.thread && detail.thread.isPull && detail.number != null ? detail.number : null
+      const threadKey = detail ? repo + '#' + detail.number : ''
+      const prFilesKey = prNumber != null ? repo + '#' + prNumber : ''
       useEffect(() => {
         if (prNumber == null) { setPrInfo(null); setPrOpen(false); setPrNote(''); return undefined }
+        // Another PR is not this PR: never show its intent card while loading.
+        setPrInfo(null); setPrOpen(false); setPrNote('')
         let cancelled = false
         let timer = null
         const stop = () => { if (timer) { clearInterval(timer); timer = null } }
@@ -2826,6 +2831,20 @@ a.rl-btn-mini { text-decoration: none; }
         if (typeof el.scrollTo === 'function') el.scrollTo(0, el.scrollHeight)
         else el.scrollTop = el.scrollHeight
       }, [messageCount, detail ? detail.number : null, repo])
+      // Revealing older history inserts content above the viewport. Put the
+      // scroll position back on the message the reader was looking at.
+      useEffect(() => {
+        const saved = scrollAnchorRef.current
+        const el = scrollRef.current
+        if (!saved || !el || saved.el !== el) return
+        scrollAnchorRef.current = null
+        const delta = (el.scrollHeight || 0) - saved.height
+        if (delta > 0) el.scrollTop = saved.top + delta
+      }, [rootWindow, replyStarts, threadKey])
+      const rememberScroll = () => {
+        const el = scrollRef.current
+        if (el) scrollAnchorRef.current = { el, top: el.scrollTop || 0, height: el.scrollHeight || 0 }
+      }
       // Grow the composer textarea like Slack's.
       useEffect(() => {
         const el = draftRef.current
@@ -2998,10 +3017,19 @@ a.rl-btn-mini { text-decoration: none; }
          if (!childrenOf.has(cur.id)) childrenOf.set(cur.id, [])
          childrenOf.get(cur.id).push(c)
        }
-     }
+      }
       const dividers = dayDividers(roots)
+      const savedRootStart = rootWindow.key === threadKey ? rootWindow.start : null
+      const firstRoot = roots.length === 0 ? 0
+        : savedRootStart == null ? Math.max(0, roots.length - MESSAGE_PAGE)
+          : Math.max(0, Math.min(savedRootStart, roots.length - 1))
+      const revealEarlierRoots = () => {
+        if (firstRoot <= 0) return
+        rememberScroll()
+        setRootWindow({ key: threadKey, start: Math.max(0, firstRoot - MESSAGE_PAGE) })
+      }
 
-      const renderMessage = (c, idx, depth = 0) => {
+      const renderMessage = (c, idx, depth = 0, firstVisible = 0) => {
         // Group against the previous ROOT, looked up by roots index. Reading
         // detail.comments[idx-1] here silently misattributed `prev` whenever a
         // reply sat in the flat list, since roots and comments then diverge.
@@ -3009,7 +3037,7 @@ a.rl-btn-mini { text-decoration: none; }
         // (reading detail.comments[idx-1] misattributed `prev` whenever a reply
         // sat in the flat list); replies look at the previous reply in the thread.
         const siblings = depth === 0 ? roots : (childrenOf.get(rootIdOf.get(c.id)) || [])
-        const prev = idx > 0 ? siblings[idx - 1] : null
+        const prev = idx > firstVisible ? siblings[idx - 1] : null
         const grouped = shouldGroup(prev, c, { depth })
         const tone = avatarTone(c.author)
         const isMine = Boolean(viewerLogin && c.author === viewerLogin)
@@ -3129,8 +3157,18 @@ a.rl-btn-mini { text-decoration: none; }
               }
               // Expanded: show replies directly (no duplicated last-replier preview row);
               // a quiet footer collapses the thread again.
+              const savedReplyStart = replyStarts[c.id]
+              const replyStart = savedReplyStart == null ? Math.max(0, replies.length - REPLY_PAGE)
+                : Math.max(0, Math.min(savedReplyStart, replies.length - 1))
+              const revealEarlierReplies = () => {
+                rememberScroll()
+                setReplyStarts((prev) => ({ ...prev, [c.id]: Math.max(0, replyStart - REPLY_PAGE) }))
+              }
               return h('div', { className: 'rl-thread-replies' },
-                replies.map((r, ri) => renderMessage(r, ri, 1)),
+                replyStart > 0 ? h('button', {
+                  type: 'button', className: 'rl-show-more rl-history-more', onClick: revealEarlierReplies,
+                }, '显示更早的 ' + Math.min(REPLY_PAGE, replyStart) + ' 条回复') : null,
+                replies.slice(replyStart).map((r, ri) => renderMessage(r, replyStart + ri, 1, replyStart)),
                 h('button', { type: 'button', className: 'rl-thread-toggle rl-thread-toggle-collapse', 'aria-expanded': 'true', onClick: toggle },
                   h('span', null, '收起 ' + replies.length + ' 条回复'),
                   h('span', { className: 'rl-thread-caret is-open', 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
@@ -3188,10 +3226,18 @@ a.rl-btn-mini { text-decoration: none; }
                 ]
               : h('span', { className: 'rl-meta' }, '正在读取 PR…'),
           ),
-          prOpen && files.length ? h('div', { className: 'rl-pr-files' }, files.map((f) => h('div', { key: f.filename, className: 'rl-pr-file' },
-            h('span', { className: 'rl-pr-file-name' }, f.filename),
-            h('span', { className: 'rl-pr-file-stat' }, '+' + f.additions + ' −' + f.deletions),
-          ))) : null,
+          prOpen && files.length ? (() => {
+            const pageSize = prFilesShown.key === prFilesKey ? prFilesShown.count : PR_FILE_PAGE
+            const shown = files.slice(0, pageSize)
+            const nextPage = () => setPrFilesShown({ key: prFilesKey, count: pageSize + PR_FILE_PAGE })
+            return h('div', { className: 'rl-pr-files' },
+              shown.map((f) => h('div', { key: f.filename, className: 'rl-pr-file' },
+                h('span', { className: 'rl-pr-file-name' }, f.filename),
+                h('span', { className: 'rl-pr-file-stat' }, '+' + f.additions + ' −' + f.deletions),
+              )),
+              files.length > pageSize ? h('button', { type: 'button', className: 'rl-show-more', onClick: nextPage }, '还有 ' + (files.length - pageSize) + ' 个文件') : null,
+            )
+          })() : null,
           prNote ? h('div', { className: 'rl-pr-note', role: 'status' }, prNote) : null,
         )
       })()
@@ -3341,12 +3387,18 @@ a.rl-btn-mini { text-decoration: none; }
           !channelActions && !loading && roots.length === 0
             ? h('div', { className: 'rl-empty rl-thread-empty' }, h('span', { className: 'rl-empty-title' }, '还没有回复。'))
             : null,
-          roots.map((c, idx) => [
-            dividers.has(idx) ? h('div', { key: 'd' + idx, className: 'rl-day', role: 'separator', 'aria-label': dividers.get(idx) },
-              h('span', { className: 'rl-day-pill' }, dividers.get(idx)),
-            ) : null,
-            renderMessage(c, idx, 0),
-          ]),
+          firstRoot > 0 ? h('button', {
+            key: 'earlier-roots', type: 'button', className: 'rl-show-more rl-history-more', onClick: revealEarlierRoots,
+          }, '显示更早的 ' + Math.min(MESSAGE_PAGE, firstRoot) + ' 条消息') : null,
+          roots.slice(firstRoot).map((c, i) => {
+            const idx = firstRoot + i
+            return [
+              dividers.has(idx) ? h('div', { key: 'd' + idx, className: 'rl-day', role: 'separator', 'aria-label': dividers.get(idx) },
+                h('span', { className: 'rl-day-pill' }, dividers.get(idx)),
+              ) : null,
+              renderMessage(c, idx, 0, firstRoot),
+            ]
+          }),
         ),
         h('div', { className: 'rl-composer' },
           replyTarget ? h('div', { className: 'rl-reply-banner', title: replyTarget.body },
@@ -3527,14 +3579,7 @@ a.rl-btn-mini { text-decoration: none; }
     }
 
     /** Slack-style channel list: each row is a channel issue in the chat repo. */
-    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onPin, onNew, limit = 4, selectedRepo = '', expanded, onToggleExpand }) {
-      // A sidebar list stays short: four channels, then one quiet "还有 N 个"
-      // line. Expanding is per-list; a long list never pushes Projects away.
-      // Controlled from above when the parent needs the fold to survive a repo switch
-      // (switching channel briefly unmounts the list; the fold must not collapse).
-      const [showAllLocal, setShowAllLocal] = useState(false)
-      const showAll = expanded === undefined ? showAllLocal : Boolean(expanded)
-      const toggleShowAll = () => { if (onToggleExpand) onToggleExpand(); else setShowAllLocal((v) => !v) }
+    function ChannelList({ channels, selected, onSelect, loading, error, onNew, selectedRepo = '' }) {
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'rl-empty rl-error' }, error)
       if (!channels.length) return h('div', { className: 'rl-empty rl-empty-action' },
@@ -3543,66 +3588,30 @@ a.rl-btn-mini { text-decoration: none; }
       // A row is a repo + issue number: two repos of one Space both have a
       // #1/#2, so number alone is neither a safe key nor a safe selection.
       const isSelectedRow = (c) => selected === c.number && (!selectedRepo || !c.repo || c.repo === selectedRepo)
-      // The open channel must never be hidden behind the fold: if it would be
-      // cut, it takes the last visible slot instead of a top-four channel.
-      const capped = !showAll && channels.length > limit
-      let visible = channels
-      if (capped) {
-        visible = channels.slice(0, limit)
-        if (selected != null && !visible.some(isSelectedRow)) {
-          const sel = channels.find(isSelectedRow)
-          if (sel) visible = [...visible.slice(0, limit - 1), sel]
-        }
-      }
       return h('div', { className: 'rl-list' },
-        visible.map((c) => {
+        channels.map((c) => {
           const isActive = isSelectedRow(c)
           return h('button', {
-          key: (c.repo || '') + '#' + c.number, type: 'button',
-          className: 'rl-item'
-            + (isActive ? ' is-active' : '')
-            + (c.subscribed === false ? ' is-unsubscribed' : '')
-            + (c.archived ? ' is-archived' : ''),
-          'aria-current': isActive ? 'true' : undefined,
-          onClick: () => onSelect(c.number, c), title: c.title,
-        },
-          h('div', { className: 'rl-item-title' },
-            h('span', { className: 'rl-grow' },
-              // A channel's identity is its colour and its name — no # glyph (that belongs
-              // to issue numbers like #48). The dot is the channel's own colour, the same
-              // pastel that fills its tag in the header.
-              h('span', { className: 'rl-channel-dot', 'aria-hidden': 'true', style: { background: avatarTone(channelName(c.title))[1] } }),
-              h('span', { className: 'rl-channel-name' }, channelName(c.title)),
-              c.unread ? h('span', { className: 'rl-dot', title: '有未读' }) : null,
+            key: (c.repo || '') + '#' + c.number, type: 'button',
+            className: 'rl-item'
+              + (isActive ? ' is-active' : '')
+              + (c.subscribed === false ? ' is-unsubscribed' : '')
+              + (c.archived ? ' is-archived' : ''),
+            'aria-current': isActive ? 'true' : undefined,
+            onClick: () => onSelect(c.number, c), title: c.title,
+          },
+            h('div', { className: 'rl-item-title' },
+              h('span', { className: 'rl-grow' },
+                // A channel's identity is its colour and its name — no # glyph (that belongs
+                // to issue numbers like #48). The dot is the channel's own colour, the same
+                // pastel that fills its tag in the header.
+                h('span', { className: 'rl-channel-dot', 'aria-hidden': 'true', style: { background: avatarTone(channelName(c.title))[1] } }),
+                h('span', { className: 'rl-channel-name' }, channelName(c.title)),
+                c.unread ? h('span', { className: 'rl-dot', title: '有未读' }) : null,
+              ),
             ),
-            // Subscription shortcut on the row; the same action also lives in
-            // the channel's ⋯ menu.
-            onToggleSub && c.subscribed !== undefined ? h('span', {
-              role: 'button', tabIndex: 0,
-              className: 'rl-sub ' + (c.subscribed ? 'is-on' : ''),
-              title: c.subscribed ? '取消订阅这个频道' : '订阅这个频道',
-              'aria-label': (c.subscribed ? '取消订阅 ' : '订阅 ') + c.title,
-              'aria-pressed': c.subscribed ? 'true' : 'false',
-              onClick: (e) => { e.stopPropagation(); onToggleSub(c) },
-              onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onToggleSub(c) } },
-            }, c.subscribed ? '★' : '☆') : null,
-            onPin ? h('span', {
-              role: 'button', tabIndex: 0,
-              className: 'rl-row-act' + (c.pinned ? ' is-on' : ''),
-              title: c.pinned ? '取消置顶' : '置顶',
-              'aria-label': (c.pinned ? '取消置顶 ' : '置顶 ') + c.title,
-              'aria-pressed': c.pinned ? 'true' : 'false',
-              onClick: (e) => { e.stopPropagation(); onPin(c) },
-              onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onPin(c) } },
-            }, h(PinIcon)) : null,
-          ),
-        )}),
-        // Only an actual overflow gets a toggle: 1-4 channels have no line at all.
-        channels.length > limit ? h('button', {
-          type: 'button', className: 'rl-show-more',
-          'aria-expanded': showAll ? 'true' : 'false',
-          onClick: toggleShowAll,
-        }, showAll ? '收起' : '还有 ' + (channels.length - limit) + ' 个频道') : null,
+          )
+        }),
       )
     }
 
@@ -3773,6 +3782,8 @@ a.rl-btn-mini { text-decoration: none; }
       const [error, setError] = useState('')
       const [facts, setFacts] = useState(repoStore.get())
       const [data, setData] = useState(null)
+      const [dataKey, setDataKey] = useState('')
+      const membersCacheRef = useRef({})
       const [channels, setChannels] = useState([])
       const [channelNumber, setChannelNumber] = useState('')
       // The Space's organization members — who is actually 'in' (not the repo's collaborators).
@@ -3809,11 +3820,20 @@ a.rl-btn-mini { text-decoration: none; }
         return () => { cancelled = true }
       }, [me, repo])
 
+      const membersKey = repo + '\n' + channelNumber
       useEffect(() => {
         if (!repo) return undefined
         let cancelled = false
+        const key = repo + '\n' + channelNumber
+        const cached = membersCacheRef.current[key]
+        setError('')
+        if (cached) { setData(cached); setDataKey(key) }
         api('/members?repo=' + encodeURIComponent(repo) + (channelNumber ? '&number=' + encodeURIComponent(channelNumber) : ''))
-          .then((d) => { if (!cancelled) { setData(d); setError('') } })
+          .then((d) => {
+            if (cancelled) return
+            membersCacheRef.current[key] = d
+            setData(d); setDataKey(key); setError('')
+          })
           .catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) })
         return () => { cancelled = true }
       }, [repo, channelNumber])
@@ -3847,6 +3867,9 @@ a.rl-btn-mini { text-decoration: none; }
           .finally(() => setInviting(''))
       }
 
+      // Never let one channel's member list stand in for another's while its
+      // request runs. A previously loaded channel can come straight from cache.
+      const shownData = dataKey === membersKey ? data : (membersCacheRef.current[membersKey] || null)
       const strip = repoStatus(facts)
       const bar = h(PageBar, { title: '成员', onBack: props && props.onBack, meta: repo ? h(RepoLine, { strip, repo }) : null })
 
@@ -3861,11 +3884,11 @@ a.rl-btn-mini { text-decoration: none; }
           (() => {
             // Defensive: an API hiccup should not render the same login twice.
             const seen = new Set()
-            const members = (data && Array.isArray(data.members) ? data.members : []).filter((m) => m && m.login && !seen.has(m.login) && seen.add(m.login))
+            const members = (shownData && Array.isArray(shownData.members) ? shownData.members : []).filter((m) => m && m.login && !seen.has(m.login) && seen.add(m.login))
             return h('section', { className: 'rl-col' },
-              h('h3', { className: 'rl-section-title' }, '仓库成员' + (data ? ' · ' + members.length : '')),
+              h('h3', { className: 'rl-section-title' }, '仓库成员' + (shownData ? ' · ' + members.length : '')),
               h('div', { className: 'rl-member-list' },
-                !data
+                !shownData
                   ? h(SkeletonList)
                   : members.length === 0
                     ? h('div', { className: 'rl-empty' }, '这个仓库还没有协作者。')
@@ -3898,12 +3921,12 @@ a.rl-btn-mini { text-decoration: none; }
               h('option', { value: '' }, '选择频道'),
               channels.map((c) => h('option', { key: c.number, value: String(c.number) }, channelName(c.title))),
             ),
-            channelNumber && data && data.participants
+            channelNumber && shownData && shownData.participants
               ? h('div', { className: 'rl-member-list' },
                   (() => {
                     // Merge duplicate logins (author + commenter) into one row; most active first.
                     const byLogin = new Map()
-                    for (const p of data.participants) {
+                    for (const p of shownData.participants) {
                       if (!p || !p.login) continue
                       const cur = byLogin.get(p.login)
                       if (cur) cur.messages += Number(p.messages) || 0
@@ -4780,27 +4803,50 @@ a.rl-btn-mini { text-decoration: none; }
       const [view, setView] = useState(() => {
         try { const v = localStorage.getItem(RELAY_VIEW_STORAGE); return RELAY_VIEWS[v] ? v : 'chat' } catch { return 'chat' }
       })
+      // A visited view stays mounted and is hidden instead of unmounted.
+      // Its loaded rows, filters, scroll position and in-flight state survive.
+      const [visited, setVisited] = useState(() => new Set([view]))
       useEffect(() => { try { localStorage.setItem(RELAY_VIEW_STORAGE, view) } catch { /* private mode */ } }, [view])
       // Other parts of the plugin (alerts, inbox jumps) ask for a view through the store.
-      useEffect(() => viewRequestStore.subscribe((v) => { if (RELAY_VIEWS[v]) setView(v) }), [])
+      useEffect(() => viewRequestStore.subscribe((v) => {
+        if (!RELAY_VIEWS[v]) return
+        setVisited((prev) => prev.has(v) ? prev : new Set(prev).add(v))
+        setView(v)
+      }), [])
       const [lang, setLang] = useState(activeLang())
       useEffect(() => subscribeLang(() => setLang(activeLang())), [])
-      const go = (v) => { if (v !== view) track('view.' + v); setView(v) }
+      const go = (v) => {
+        if (!RELAY_VIEWS[v]) return
+        if (v !== view) track('view.' + v)
+        setVisited((prev) => prev.has(v) ? prev : new Set(prev).add(v))
+        setView(v)
+      }
       const back = () => go('chat')
+      const openThread = (t) => {
+        if (t && t.repo) inboxJumpStore.set({ repo: t.repo, number: t.number })
+        go('chat')
+      }
+      const viewPane = (v) => v === 'chat'
+        ? h(ChatPanel, { sessionId: props && props.sessionId, openSettings: () => go('settings'), openInbox: () => go('inbox') })
+        : v === 'branches' ? h(BranchesPanel, { onBack: back })
+          : v === 'members' ? h(MembersPanel, { onBack: back })
+            : v === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, onOpenView: go, onBack: back, openThread })
+              : v === 'tasks' ? h(TasksView, { onBack: back, openThread })
+                : v === 'requests' ? h(RequestsView, { onBack: back, openThread })
+                  : v === 'permissions' ? h(PermissionsView, { onBack: back })
+                    : v === 'memory' ? h(MemoryPanel, { sessionId: props && props.sessionId, onBack: back })
+                      : v === 'settings' ? h(SettingsPanel, { onBack: back, onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
+                        : h(AgentActivityPanel, { onBack: back })
       return h('div', { className: 'rl-root rl-shell' },
         // No shell bar of its own: each view opens with the thin PageBar, so
         // there is one way back and it sits where the title is.
         h('div', { className: 'rl-shell-body', role: 'tabpanel' },
-          view === 'chat' ? h(ChatPanel, { sessionId: props && props.sessionId, openSettings: () => go('settings'), openInbox: () => { track('view.inbox'); setView('inbox') } })
-            : view === 'branches' ? h(BranchesPanel, { onBack: back })
-              : view === 'members' ? h(MembersPanel, { onBack: back })
-                : view === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, onOpenView: go, onBack: back, openThread: (t) => { if (t && t.repo) { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } } })
-                  : view === 'tasks' ? h(TasksView, { onBack: back, openThread: (t) => { inboxJumpStore.set({ repo: t.repo, number: t.number }); setView('chat') } })
-                    : view === 'requests' ? h(RequestsView, { onBack: back, openThread: (r) => { inboxJumpStore.set({ repo: r.repo, number: r.number }); setView('chat') } })
-                      : view === 'permissions' ? h(PermissionsView, { onBack: back })
-                        : view === 'memory' ? h(MemoryPanel, { sessionId: props && props.sessionId, onBack: back })
-                          : view === 'settings' ? h(SettingsPanel, { onBack: back, onOpenView: go, langPref: readLangPref(), lang, onLangChange: (pref) => { setLangPref(pref); setLang(activeLang()) } })
-                            : h(AgentActivityPanel, { onBack: back }),
+          Object.keys(RELAY_VIEWS).filter((v) => visited.has(v)).map((v) =>
+            h('div', {
+              key: 'view:' + v, className: 'rl-view-pane', hidden: v !== view,
+              style: v === view ? undefined : { display: 'none' },
+            }, viewPane(v)),
+          ),
         ),
         // In the chat view the gear lives at the foot of the sidebar instead
         // (or of the wizard / disconnected panel when the chat is not ready).
@@ -4848,8 +4894,6 @@ a.rl-btn-mini { text-decoration: none; }
       const [accountReposBusy, setAccountReposBusy] = useState(false)
       const [accountPickerOpen, setAccountPickerOpen] = useState(false)
       const [accountQuery, setAccountQuery] = useState('')
-      // Which org channel lists were expanded past the fold (survives a repo switch).
-      const [expandedLists, setExpandedLists] = useState({})
       const [accountProvider, setAccountProvider] = useState('all')
       // The add-project account picker is a dropdown: a click outside it (or
       // Escape) closes it. Clicks inside — including the 添加项目 button's
@@ -4900,11 +4944,24 @@ a.rl-btn-mini { text-decoration: none; }
       const listsForRef = useRef({ threads: '', channels: '' })
       // Keep loaded repo lists and thread pages so switching a Space channel
       // reuses them immediately and only refreshes in the background.
-      const channelCacheRef = useRef({})
-      const threadCacheRef = useRef({})
+      // Those lists are also persisted (localStorage) so a page reload / DSH
+      // restart still opens a project with its channels and issues at once;
+      // the live fetch then revalidates them in the background (SWR).
+      const LIST_CACHE_KEY = 'dsh-relay/list-cache'
+      const channelCacheRef = useRef(null)
+      const threadCacheRef = useRef(null)
       const detailCacheRef = useRef({})
-      const cacheChannels = (r, list) => { if (r) channelCacheRef.current[r] = Array.isArray(list) ? list : [] }
-      const cacheThreads = (r, list) => { if (r) threadCacheRef.current[r] = Array.isArray(list) ? list : [] }
+      if (channelCacheRef.current === null || threadCacheRef.current === null) {
+        let saved = null
+        try { saved = JSON.parse(localStorage.getItem(LIST_CACHE_KEY) || 'null') } catch { saved = null }
+        channelCacheRef.current = (saved && saved.channels && typeof saved.channels === 'object') ? saved.channels : {}
+        threadCacheRef.current = (saved && saved.threads && typeof saved.threads === 'object') ? saved.threads : {}
+      }
+      const persistListCache = () => {
+        try { localStorage.setItem(LIST_CACHE_KEY, JSON.stringify({ channels: channelCacheRef.current, threads: threadCacheRef.current })) } catch { /* storage full or private mode: the memory cache still works */ }
+      }
+      const cacheChannels = (r, list) => { if (r) { channelCacheRef.current[r] = Array.isArray(list) ? list : []; persistListCache() } }
+      const cacheThreads = (r, list) => { if (r) { threadCacheRef.current[r] = Array.isArray(list) ? list : []; persistListCache() } }
       const cacheDetail = (r, n, d) => { if (r && n != null && d) detailCacheRef.current[r + '#' + n] = d }
       // True once the user has chosen a mode by hand; the derived pick stops
       // forcing channel mode afterwards.
@@ -4937,9 +4994,6 @@ a.rl-btn-mini { text-decoration: none; }
       const [pinned, setPinned] = useState(() => pinnedStore().read())
       // Archive: "I am done looking at this" — local, per browser, like pin.
       const [archived, setArchived] = useState(() => archivedStore().read())
-      const [showArchivedChannels, setShowArchivedChannels] = useState(false)
-      const [showArchivedThreads, setShowArchivedThreads] = useState(false)
-      const [showClosedThreads, setShowClosedThreads] = useState(false)
       const [inboxJump, setInboxJump] = useState(null)
       const [collapsedProject, setCollapsedProject] = useState('')
       // The last project left open. While browsing a Space channel no project
@@ -5783,7 +5837,8 @@ a.rl-btn-mini { text-decoration: none; }
         const isArchivedKey = (num) => archived.includes(keyFor(num))
         const sorted = sortChannels(rows, isPinnedKey, isArchivedKey)
         const parts = partitionByArchive(sorted, isArchivedKey)
-        return { visible: showArchivedChannels ? sorted : parts.visible, archivedCount: parts.archived.length }
+        // Archived is hidden from the sidebar, just like closed.
+        return { visible: parts.visible }
       }
       const projectThreadView = (r) => {
         const keyFor = (num) => r + '#' + num
@@ -5794,13 +5849,9 @@ a.rl-btn-mini { text-decoration: none; }
         const isArchivedKey = (num) => archived.includes(keyFor(num))
         const sorted = sortForList(rows, isPinnedKey, isArchivedKey)
         const parts = partitionByArchive(sorted, isArchivedKey)
-        const shown = showArchivedThreads ? sorted : parts.visible
-        const open = shown.filter((t) => !isClosedState(t.state))
-        const closed = shown.filter((t) => isClosedState(t.state))
-        return {
-          visible: showClosedThreads ? [...open, ...closed] : open,
-          archivedCount: parts.archived.length, closedCount: closed.length,
-        }
+        // The list shows what is open and not archived. Closed / archived live on GitHub.
+        const open = parts.visible.filter((t) => !isClosedState(t.state))
+        return { visible: open }
       }
 
       // Per-org view: an org's channels come from every configured repo that
@@ -5973,7 +6024,6 @@ a.rl-btn-mini { text-decoration: none; }
               onPin: (c) => togglePin(keyFor(c.number)),
               onNew: () => composeInProject(r, 'channels'),
             }),
-            ch.archivedCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedChannels((v) => !v) }, showArchivedChannels ? '隐藏已归档' : '已归档 · ' + ch.archivedCount) : null,
           ),
           h('section', { key: 'issues', className: 'rl-section' },
             h('div', { className: 'rl-section-head' },
@@ -5985,8 +6035,6 @@ a.rl-btn-mini { text-decoration: none; }
               onSelect: (num) => { track('thread.open'); openProjectThread(r, num, 'threads') },
               loading: active && threadsLoading, error: active ? threadsError : '',
             }),
-            th.archivedCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowArchivedThreads((v) => !v) }, showArchivedThreads ? '隐藏已归档' : '已归档 · ' + th.archivedCount) : null,
-            th.closedCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + th.closedCount) : null,
           ),
         ]
       }
@@ -6074,8 +6122,6 @@ a.rl-btn-mini { text-decoration: none; }
                               onSelect: (num, row) => openTeamChannel(num, row && row.repo ? row.repo : orgRepos[0]),
                               loading: false, error: '',
                               onPin: active ? (c) => togglePin((c.repo || repo) + '#' + c.number) : null,
-                            expanded: Boolean(expandedLists[org]),
-                            onToggleExpand: () => setExpandedLists((prev) => ({ ...prev, [org]: !prev[org] })),
                             })
                           : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null, orgRepos[0]) }, '还没有频道')
                         // A single org is not a heading — it would be a level of

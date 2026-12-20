@@ -131,9 +131,9 @@ const strip = (n) => {
   const props = Object.fromEntries(Object.entries(n.props ?? {}).filter(([, v]) => typeof v !== 'function' && v !== undefined))
   return { type: n.type, props, children: (n.children ?? []).map(strip) }
 }
-const texts = (t, out = []) => { if (t == null) return out; if (typeof t === 'string') { out.push(t); return out }; if (Array.isArray(t)) { t.forEach((c) => texts(c, out)); return out }; if (t.type !== 'svg') texts(t.children, out); return out }
+const texts = (t, out = []) => { if (t == null) return out; if (typeof t === 'string') { out.push(t); return out }; if (Array.isArray(t)) { t.forEach((c) => texts(c, out)); return out }; if (t.props?.hidden === true) return out; if (t.type !== 'svg') texts(t.children, out); return out }
 const show = (t) => texts(strip(t)).join(' | ')
-const findAll = (t, pred, out = []) => { if (t == null || typeof t !== 'object') return out; if (Array.isArray(t)) { t.forEach((c) => findAll(c, pred, out)); return out }; if (pred(t)) out.push(t); findAll(t.children, pred, out); return out }
+const findAll = (t, pred, out = []) => { if (t == null || typeof t !== 'object') return out; if (Array.isArray(t)) { t.forEach((c) => findAll(c, pred, out)); return out }; if (t.props?.hidden === true) return out; if (pred(t)) out.push(t); findAll(t.children, pred, out); return out }
 const byClass = (re) => (n) => re.test(String(n.props?.className ?? ''))
 const clickText = (tree, re) => {
   const b = findAll(tree, (n) => n.type === 'button' && (re.test(texts(n).join('')) || re.test(n.props['aria-label'] ?? '') || re.test(n.props.title ?? '')))[0]
