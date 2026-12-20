@@ -5,6 +5,7 @@
 import { loadClientModule } from './load-client.mjs'
 
 globalThis.window = { __ModuleLoader__: { load() {} } }
+if (!globalThis.document) globalThis.document = { addEventListener() {}, removeEventListener() {}, createElement: () => ({ setAttribute() {}, remove() {}, style: {} }), head: { appendChild() {} } }
 const captured = loadClientModule()
 
 // ---- fetch double ------------------------------------------------------------
@@ -122,12 +123,18 @@ async function mount(props, rounds = 6) {
 async function settle(props, rounds = 4) {
   pending = []
   let tree = renderRoot(props)
-  for (const h of pending) {
-    if (h.done && h.cleanup) { try { h.cleanup() } catch (e) { /* ignore */ } h.cleanup = undefined }
-    h.done = true; h.deps = h.nextDeps
-    try { h.cleanup = h.fn?.() } catch (e) { /* surfaced by the next render */ }
+  // Run the pending effects after EVERY render — a state change that lands
+  // after an async fetch (the account picker opening, a select, …) registers
+  // its effect on a later render, and it must run before the assertions.
+  for (let i = 0; i <= rounds; i++) {
+    for (const h of pending) {
+      if (h.done && h.cleanup) { try { h.cleanup() } catch (e) { /* ignore */ } h.cleanup = undefined }
+      h.done = true; h.deps = h.nextDeps
+      try { h.cleanup = h.fn?.() } catch (e) { /* surfaced by the next render */ }
+    }
+    await new Promise((r) => setTimeout(r, 60))
+    pending = []; tree = renderRoot(props)
   }
-  for (let i = 0; i < rounds; i++) { await new Promise((r) => setTimeout(r, 60)); pending = []; tree = renderRoot(props) }
   return tree
 }
 // Read-only view of a raw tree for assertions; onClick closures in it come
@@ -192,6 +199,42 @@ await t('channel rows are just names: no per-repo privacy locked in the list any
     row = rowByText(tree, '大厅')
     assert(!flat(row).includes('rl-privacy-lock'), 'a public channel has no mark in the list either')
   } finally { teamPrivate = true }
+})
+
+await t('the add-project account picker closes on an outside click or Escape', async () => {
+  const handlers = {}
+  const add0 = globalThis.document.addEventListener
+  const rem0 = globalThis.document.removeEventListener
+  globalThis.document.addEventListener = (type, fn) => { (handlers[type] ||= []).push(fn) }
+  globalThis.document.removeEventListener = (type, fn) => { handlers[type] = (handlers[type] || []).filter((f) => f !== fn) }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url)
+    if (u.includes('/local-projects')) return ok({ repos: [{ repo: 'new/repo', path: '/x/new', name: 'new', online: true }] })
+    if (u.includes('/setup/repos')) return ok({ repos: [{ ref: 'new/repo', name: 'new', provider: 'github', configured: false }] })
+    return prevFetch(url, init)
+  }
+  try {
+    let tree = await mount(base)
+    const addBtn = findAll(tree, (n) => n.type === 'button' && n.props?.['aria-label'] === '添加项目')[0]
+    assert(addBtn, 'the 添加项目 button is present')
+    addBtn.props.onClick()
+    tree = await settle(base, 4)
+    assert(/rl-account-picker/.test(flat(tree)), 'clicking 添加项目 opens the account picker')
+    assert((handlers.mousedown || []).length >= 1, 'a document mousedown listener is registered while the picker is open')
+    // A click inside the picker (or on the 添加项目 button wrapper) keeps it open.
+    for (const h of handlers.mousedown || []) h({ target: { closest: (sel) => (/rl-project-add-wrap/.test(sel) ? {} : null) } })
+    tree = await settle(base, 2)
+    assert(/rl-account-picker/.test(flat(tree)), 'a click inside the add-project wrapper keeps the picker open')
+    // A click elsewhere closes it.
+    for (const h of handlers.mousedown || []) h({ target: { closest: () => null } })
+    tree = await settle(base, 2)
+    assert(!/rl-account-picker/.test(flat(tree)), 'a click outside closes the account picker')
+  } finally {
+    globalThis.fetch = prevFetch
+    globalThis.document.addEventListener = add0
+    globalThis.document.removeEventListener = rem0
+  }
 })
 
 await t('the project row collapses and re-expands its children without refetching', async () => {

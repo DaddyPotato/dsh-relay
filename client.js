@@ -2652,6 +2652,20 @@ a.rl-btn-mini { text-decoration: none; }
       const [channelMenuOpen, setChannelMenuOpen] = useState(false)
       const [inviteOpen, setInviteOpen] = useState(false)
       const [inviteDraft, setInviteDraft] = useState('')
+      // The channel invite panel is an inline popover: a click outside it (or
+      // Escape) closes it; clicks inside or on the channel's ⋯ menu keep it.
+      useEffect(() => {
+        if (!inviteOpen) return undefined
+        const onDown = (e) => {
+          const t = e && e.target
+          if (t && typeof t.closest === 'function' && (t.closest('.rl-invite') || t.closest('.rl-menu-wrap'))) return
+          setInviteOpen(false)
+        }
+        const onKey = (e) => { if (e.key === 'Escape') setInviteOpen(false) }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [inviteOpen])
       // Close the channel menu on outside click or Escape, like a native menu.
       useEffect(() => {
         if (!channelMenuOpen) return undefined
@@ -4637,6 +4651,21 @@ a.rl-btn-mini { text-decoration: none; }
       const [accountPickerOpen, setAccountPickerOpen] = useState(false)
       const [accountQuery, setAccountQuery] = useState('')
       const [accountProvider, setAccountProvider] = useState('all')
+      // The add-project account picker is a dropdown: a click outside it (or
+      // Escape) closes it. Clicks inside — including the 添加项目 button's
+      // wrapper — keep it open.
+      useEffect(() => {
+        if (!accountPickerOpen) return undefined
+        const onDown = (e) => {
+          const t = e && e.target
+          if (t && typeof t.closest === 'function' && t.closest('.rl-project-add-wrap')) return
+          setAccountPickerOpen(false)
+        }
+        const onKey = (e) => { if (e.key === 'Escape') setAccountPickerOpen(false) }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [accountPickerOpen])
       // This Session's git remote as resolved by the Host ('' until known or none).
       const [projectRepo, setProjectRepo] = useState('')
 
@@ -4713,10 +4742,14 @@ a.rl-btn-mini { text-decoration: none; }
       const [dropTarget, setDropTarget] = useState('')
       const [removingProject, setRemovingProject] = useState('')
       const [removeProjectError, setRemoveProjectError] = useState('')
-      const [teamOpen, setTeamOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/team-open') !== '0' } catch { return true } })
-      // Which Spaces are unfolded. With a single Space this is irrelevant:
-      // the 团队 group itself folds (teamOpen) and the one Space is always
-      // shown expanded — the exact layout from before spaces existed.
+      // Each Space folds on its own (index-keyed: names need not be unique).
+      const [closedSpaceIdx, setClosedSpaceIdx] = useState(() => new Set())
+      const toggleSpaceOpen = useCallback((i) => setClosedSpaceIdx((prev) => {
+        const next = new Set(prev)
+        if (next.has(i)) next.delete(i); else next.add(i)
+        return next
+      }), [])
+      // Which organizations inside a Space are folded.
       const [openSpaces, setOpenSpaces] = useState(() => new Set())
       const toggleSpace = useCallback((r) => setOpenSpaces((prev) => {
         const next = new Set(prev)
@@ -4724,11 +4757,6 @@ a.rl-btn-mini { text-decoration: none; }
         return next
       }), [])
       const [projectsOpen, setProjectsOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/projects-open') !== '0' } catch { return true } })
-      const toggleTeamOpen = useCallback(() => setTeamOpen((v) => {
-        const next = !v
-        try { localStorage.setItem('dsh-relay/team-open', next ? '1' : '0') } catch { /* private mode */ }
-        return next
-      }), [])
       const toggleProjectsOpen = () => setProjectsOpen((v) => {
         const next = !v
         try { localStorage.setItem('dsh-relay/projects-open', next ? '1' : '0') } catch { /* private mode */ }
@@ -4773,8 +4801,9 @@ a.rl-btn-mini { text-decoration: none; }
       const teamSpaces = spacesOf(status)
       // Stable primitive for the effect deps (spacesOf builds a new array).
       const spacesKey = JSON.stringify(teamSpaces)
-      const teamSpace = teamSpaces[0] || { name: '', orgs: [] }
-      const teamOrgs = teamSpace.orgs
+      // Every configured Space contributes its organizations; the union feeds
+      // the shared repo lookups (unread, privacy, invite org picker).
+      const teamOrgs = [...new Set(teamSpaces.flatMap((sp) => sp.orgs || []))]
       const orgOfRepo = (r) => String(r ?? '').replace(/^(?:github|gitee):/i, '').split('/')[0].toLowerCase()
       const teamOrgRepos = (org) => {
         const want = String(org ?? '').toLowerCase()
@@ -4969,7 +4998,7 @@ a.rl-btn-mini { text-decoration: none; }
         return () => { try { es.close() } catch { /* ignore */ } }
       }, [repo, selected])
 
-      const selectThread = useCallback((num) => {
+      const selectThread = useCallback((num, repoForLast) => {
         // Clicking the already-selected issue again is a no-op: clearing detail
         // here would blank the open thread because the fetch effect only
         // reruns when the selected number actually changes.
@@ -4982,8 +5011,12 @@ a.rl-btn-mini { text-decoration: none; }
         setDetail(null)
         setEditingChannel(false)
         try {
-          if (num != null && repo && typeof localStorage !== 'undefined') {
-            localStorage.setItem('dsh-relay:last:' + repo, JSON.stringify({ mode: modeRef.current, number: num }))
+          // Inside openTeamChannel the repo state has not switched yet; the
+          // caller passes the repo the channel belongs to so the "last channel"
+          // lands on the right key (and doesn't overwrite another repo's last).
+          const lastRepo = repoForLast || repo
+          if (num != null && lastRepo && typeof localStorage !== 'undefined') {
+            localStorage.setItem('dsh-relay:last:' + lastRepo, JSON.stringify({ mode: modeRef.current, number: num }))
           }
         } catch { /* storage unavailable */ }
       }, [repo])
@@ -5000,20 +5033,22 @@ a.rl-btn-mini { text-decoration: none; }
         // selecting anything (clicking #入门 after #后端 seemed to do nothing).
         // keepSelectionRef: the [repo] reset effect must not clear the channel
         // we are opening in that new repo.
+        // Re-clicking the channel that is already open is a no-op. Without
+        // this, setSelected(null) below plus selectThread's same-selection
+        // guard would leave nothing selected.
+        if (target === repo && num != null && selected === num) return
         if (target !== repo) { selectedRef.current = null; keepSelectionRef.current = true }
         setThreadRepo(target); setRepo(target); setRepoSource('team')
         setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setOtherRepo(false)
         setCollapsedProject('')
         setMode('channels'); modeRef.current = 'channels'
-        if (!teamOpen) toggleTeamOpen()
+        // Make sure the Space that owns the target repo is unfolded.
+        const idx = teamSpaces.findIndex((sp) => (sp.orgs || []).some((o) => String(o).toLowerCase() === orgOfRepo(target)))
+        if (idx >= 0) setClosedSpaceIdx((prev) => { if (!prev.has(idx)) return prev; const n = new Set(prev); n.delete(idx); return n })
         if (num == null) { selectThread(null); setNewChannelOpen(true); return }
         setNewChannelOpen(false)
-        selectThread(num)
-        // selectThread still sees the old repo in its closure; remember this
-        // choice under the repo we are switching TO, or returning here later
-        // reopens the wrong channel (the old repo's same-number one).
-        try { if (num != null && typeof localStorage !== 'undefined') localStorage.setItem('dsh-relay:last:' + target, JSON.stringify({ mode: 'channels', number: num })) } catch { /* private mode */ }
-      }, [teamRepo, repo, selectThread, teamOpen, toggleTeamOpen])
+        selectThread(num, target)
+      }, [teamRepo, repo, selected, selectThread, teamSpaces])
 
       const selectChannel = useCallback((num) => {
         modeRef.current = 'channels'
@@ -5314,16 +5349,16 @@ a.rl-btn-mini { text-decoration: none; }
       const [spaceInviteNote, setSpaceInviteNote] = useState('')
       const [spaceInviting, setSpaceInviting] = useState(false)
       // One quiet "+" on the Space head: new channel / invite into Space.
-      const [spaceMenuOpen, setSpaceMenuOpen] = useState(false)
+      const [spaceMenuIdx, setSpaceMenuIdx] = useState(null)
       const spaceMenuRef = useRef(null)
       useEffect(() => {
-        if (!spaceMenuOpen) return undefined
-        const onDown = (e) => { if (spaceMenuRef.current && !spaceMenuRef.current.contains(e.target)) setSpaceMenuOpen(false) }
-        const onKey = (e) => { if (e.key === 'Escape') setSpaceMenuOpen(false) }
+        if (spaceMenuIdx == null) return undefined
+        const onDown = (e) => { if (spaceMenuRef.current && !spaceMenuRef.current.contains(e.target)) setSpaceMenuIdx(null) }
+        const onKey = (e) => { if (e.key === 'Escape') setSpaceMenuIdx(null) }
         document.addEventListener('mousedown', onDown)
         document.addEventListener('keydown', onKey)
         return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
-      }, [spaceMenuOpen])
+      }, [spaceMenuIdx])
       // A click outside the invite form (or Escape) collapses it, like the
       // Space menu. Clicks inside the form or on the Space's + menu keep it.
       useEffect(() => {
@@ -5473,7 +5508,14 @@ a.rl-btn-mini { text-decoration: none; }
         return (m ? m[1].toLowerCase() : (status.provider || 'github')) + ':' + (m ? m[2] : raw).toLowerCase()
       }
       const teamRepoKeys = new Set(teamRepos.map((r) => repoRefKey(r)))
-      const isTeamRef = (r) => teamRepoKeys.has(repoRefKey(r))
+      // A repo belongs to the Space's channel area only when it is the chatRepo
+      // or actually carries channels. A plain project repo that happens to live
+      // under the same org (dsh-relay/dsh-relay) must stay in Projects.
+      const channelRepoKeys = new Set()
+      if (status.chatRepo) channelRepoKeys.add(repoRefKey(status.chatRepo))
+      if (repo && channels.length) channelRepoKeys.add(repoRefKey(repo))
+      for (const [r, list] of Object.entries(spaceChannels)) if (Array.isArray(list) && list.length) channelRepoKeys.add(repoRefKey(r))
+      const isTeamRef = (r) => teamRepoKeys.has(repoRefKey(r)) && channelRepoKeys.has(repoRefKey(r))
       // Team repos are their own workspaces, always: they must never reappear
       // in the Projects list, even when the current session falls back to one.
       const notTeamRepo = (r) => !isTeamRef(r)
@@ -5632,77 +5674,76 @@ a.rl-btn-mini { text-decoration: none; }
               }, h(InboxIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '跟进'), h(InboxBadge)),
               // The team sits above projects: conversations that belong to no
               // project. It is the chat repo's channels, always visible.
-              teamRepo ? h('div', { className: 'rl-team' + (isTeamRef(repo) ? ' is-active' : '') },
-                h('div', { className: 'rl-projects-head rl-team-head' },
-                  // The mark is this space's identity: it leads the head, and
-                  // the head's own toggle follows it.
-                  h('span', { className: 'rl-team-mark', title: 'Relay', 'aria-label': 'Relay' }, h(RelayMark, { size: 22 })),
-                  h('button', {
-                    type: 'button', className: 'rl-section-toggle' + (teamUnread ? ' has-unread' : ''), 'aria-expanded': teamOpen ? 'true' : 'false',
-                    title: teamOpen ? '折叠团队' : '展开团队', onClick: toggleTeamOpen,
-                  },
-                    h('span', { className: 'rl-project-caret' + (teamOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
-                    h('h3', { className: 'rl-projects-title' }, teamSpace.name || '团队'),
-                    // A folded group still signals what happened inside: unread
-                    // channels bold the name and show their count.
-                    // The numeric badge is for a folded Space; opened, the unread dots on its channels say it already.
-                    teamUnread && !teamOpen ? h('span', { className: 'rl-team-unread', 'aria-label': teamUnread + ' 个未读', title: teamUnread + ' 个频道有新消息' }, teamUnread) : null,
-                  ),
-                  // The head carries only the Space's name + fold; its two
-                  // actions live behind one "+" so the row stays quiet.
-                  h('div', { className: 'rl-menu-wrap', ref: spaceMenuRef },
+              teamSpaces.length ? teamSpaces.map((sp, si) => {
+                const spaceOrgs = sp.orgs || []
+                const spaceOpen = !closedSpaceIdx.has(si)
+                const spaceUnread = spaceOrgs.reduce((n, o) => n + orgView(o).unread, 0)
+                const spaceActive = spaceOrgs.some((o) => teamOrgRepos(o).includes(repo))
+                const firstRepo = spaceOrgs.flatMap((o) => teamOrgRepos(o))[0] || ''
+                return h('div', { key: 'space:' + si, className: 'rl-team' + (spaceActive ? ' is-active' : '') },
+                  h('div', { className: 'rl-projects-head rl-team-head' },
+                    si === 0 ? h('span', { className: 'rl-team-mark', title: 'Relay', 'aria-label': 'Relay' }, h(RelayMark, { size: 22 })) : null,
                     h('button', {
-                      type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-haspopup': 'menu',
-                      'aria-expanded': spaceMenuOpen ? 'true' : 'false', 'aria-label': 'Space 操作', title: 'Space 操作',
-                      onClick: () => setSpaceMenuOpen((v) => !v),
-                    }, h(PlusIcon)),
-                    spaceMenuOpen ? h('div', { className: 'rl-menu rl-space-menu', role: 'menu' },
-                      h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
-                        onClick: () => { setSpaceMenuOpen(false); openTeamChannel(null) } }, h(PlusIcon, { size: 15 }), '新建频道'),
-                      h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
-                        onClick: () => { setSpaceMenuOpen(false); openSpaceInvite() } }, h(InviteIcon, { size: 15 }), '邀请进 Space'),
-                    ) : null,
+                      type: 'button', className: 'rl-section-toggle' + (spaceUnread ? ' has-unread' : ''), 'aria-expanded': spaceOpen ? 'true' : 'false',
+                      title: spaceOpen ? '折叠团队' : '展开团队', onClick: () => toggleSpaceOpen(si),
+                    },
+                      h('span', { className: 'rl-project-caret' + (spaceOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
+                      h('h3', { className: 'rl-projects-title' }, sp.name || '团队'),
+                      // The numeric badge is for a folded Space; opened, the unread dots on its channels say it already.
+                      spaceUnread && !spaceOpen ? h('span', { className: 'rl-team-unread', 'aria-label': spaceUnread + ' 个未读', title: spaceUnread + ' 个频道有新消息' }, spaceUnread) : null,
+                    ),
+                    h('div', { className: 'rl-menu-wrap', ref: spaceMenuIdx === si ? spaceMenuRef : null },
+                      h('button', {
+                        type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-haspopup': 'menu',
+                        'aria-expanded': spaceMenuIdx === si ? 'true' : 'false', 'aria-label': 'Space 操作', title: 'Space 操作',
+                        onClick: () => setSpaceMenuIdx((v) => (v === si ? null : si)),
+                      }, h(PlusIcon)),
+                      spaceMenuIdx === si ? h('div', { className: 'rl-menu rl-space-menu', role: 'menu' },
+                        h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
+                          onClick: () => { setSpaceMenuIdx(null); openTeamChannel(null, firstRepo) } }, h(PlusIcon, { size: 15 }), '新建频道'),
+                        h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
+                          onClick: () => { setSpaceMenuIdx(null); openSpaceInvite() } }, h(InviteIcon, { size: 15 }), '邀请进 Space'),
+                      ) : null,
+                    ),
                   ),
-                ),
-                spaceInviteForm(),
-                // Space → GitHub organizations → their channels. The org row
-                // unfolds to all channels of the repos that org owns.
-                teamOpen
-                  ? teamOrgs.map((org) => {
-                      const view = orgView(org)
-                      const orgRepos = teamOrgRepos(org)
-                      const active = orgRepos.includes(repo)
-                      // Orgs are open by default; openSpaces holds the ones the human folded.
-                      const open = !openSpaces.has(org)
-                      const list = view.rows.length
-                        ? h(ChannelList, {
-                            channels: view.rows,
-                            selected: active && mode === 'channels' ? selected : null,
-                            selectedRepo: repo,
-                            onSelect: (num, row) => openTeamChannel(num, row && row.repo ? row.repo : orgRepos[0]),
-                            loading: false, error: '',
-                            onPin: active ? (c) => togglePin((c.repo || repo) + '#' + c.number) : null,
-                          })
-                        : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null, orgRepos[0]) }, '还没有频道')
-                      // A single org is not a heading — it would be a level of
-                      // nesting with nothing to distinguish. Several orgs read
-                      // as quiet group labels above their own indented channels,
-                      // not as tabs you switch to. A group label only folds.
-                      if (teamOrgs.length <= 1) return h('div', { key: 'org:' + org, className: 'rl-space-channels' }, list)
-                      return h('div', { key: 'org:' + org, className: 'rl-space-group' },
-                        h('button', {
-                          type: 'button', className: 'rl-space-org-toggle', 'aria-expanded': open ? 'true' : 'false', title: org,
-                          onClick: () => toggleSpace(org),
-                        },
-                          h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
-                          h('span', { className: 'rl-space-org-name' }, org),
-                          view.unread ? h('span', { className: 'rl-team-unread', 'aria-label': view.unread + ' 个未读', title: view.unread + ' 个频道有新消息' }, view.unread) : null,
-                        ),
-                        open ? h('div', { className: 'rl-space-channels' }, list) : null,
-                      )
-                    })
-                  : null,
-              ) : null,
+                  spaceOpen
+                    ? spaceOrgs.map((org) => {
+                        const view = orgView(org)
+                        const orgRepos = teamOrgRepos(org)
+                        const active = orgRepos.includes(repo)
+                        // Orgs are open by default; openSpaces holds the ones the human folded.
+                        const open = !openSpaces.has(org)
+                        const list = view.rows.length
+                          ? h(ChannelList, {
+                              channels: view.rows,
+                              selected: active && mode === 'channels' ? selected : null,
+                              selectedRepo: repo,
+                              onSelect: (num, row) => openTeamChannel(num, row && row.repo ? row.repo : orgRepos[0]),
+                              loading: false, error: '',
+                              onPin: active ? (c) => togglePin((c.repo || repo) + '#' + c.number) : null,
+                            })
+                          : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null, orgRepos[0]) }, '还没有频道')
+                        // A single org is not a heading — it would be a level of
+                        // nesting with nothing to distinguish. Several orgs read
+                        // as quiet group labels above their own indented channels,
+                        // not as tabs you switch to. A group label only folds.
+                        if (spaceOrgs.length <= 1) return h('div', { key: 'org:' + org, className: 'rl-space-channels' }, list)
+                        return h('div', { key: 'org:' + org, className: 'rl-space-group' },
+                          h('button', {
+                            type: 'button', className: 'rl-space-org-toggle', 'aria-expanded': open ? 'true' : 'false', title: org,
+                            onClick: () => toggleSpace(org),
+                          },
+                            h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
+                            h('span', { className: 'rl-space-org-name' }, org),
+                            view.unread ? h('span', { className: 'rl-team-unread', 'aria-label': view.unread + ' 个未读', title: view.unread + ' 个频道有新消息' }, view.unread) : null,
+                          ),
+                          open ? h('div', { className: 'rl-space-channels' }, list) : null,
+                        )
+                      })
+                    : null,
+                )
+              }) : null,
+              spaceInviteForm(),
               h('div', { className: 'rl-projects' },
                 h('div', { className: 'rl-projects-head' },
                   h('button', {
@@ -5779,7 +5820,24 @@ a.rl-btn-mini { text-decoration: none; }
                         h('div', { className: 'rl-account-picker-head' },
                           h('input', {
                             className: 'rl-input', placeholder: '搜索仓库…', 'aria-label': '搜索账号仓库', autoFocus: true,
-                            value: accountQuery, onChange: (e) => setAccountQuery(e.target.value),
+                            value: accountQuery,
+                            // Local filter over the list first; when it may miss an org repo,
+                            // ask GitHub's repository search and merge the hits in.
+                            onChange: (e) => {
+                              const v = e.target.value
+                              setAccountQuery(v)
+                              const term = v.trim()
+                              if (term.length < 2 || /^[\w.-]+\/[\w.-]+$/.test(term)) return
+                              api('/setup/repos?limit=100&q=' + encodeURIComponent(term)).then((d) => {
+                                const list = d && Array.isArray(d.repos) ? d.repos : []
+                                if (!list.length) return
+                                setAccountRepos((prev) => {
+                                  const byRef = new Map((prev || []).map((r) => [r.ref, r]))
+                                  for (const r of list) if (r && r.ref) byRef.set(r.ref, r)
+                                  return [...byRef.values()]
+                                })
+                              }).catch(() => {})
+                            },
                             onKeyDown: (e) => { if (e.key === 'Escape') setAccountPickerOpen(false) },
                           }),
                           h('button', { type: 'button', className: 'rl-account-picker-close', 'aria-label': '关闭', onClick: () => setAccountPickerOpen(false) }, h(XIcon)),
@@ -5803,6 +5861,10 @@ a.rl-btn-mini { text-decoration: none; }
                                 r.private ? h('span', { className: 'rl-account-repo-private' }, 'Private') : null,
                               ))
                             : h('div', { className: 'rl-account-picker-empty' }, '没有匹配的仓库'),
+                          /^[\w.-]+\/[\w.-]+$/.test(accountQuery.trim()) && !accountVisible.some((r) => String(r.ref || r.name) === accountQuery.trim())
+                            ? h('button', { type: 'button', className: 'rl-account-repo', title: '直接添加这个 owner/name', onClick: () => addLocalRepo(accountQuery.trim()) },
+                                h('span', { className: 'rl-account-repo-name' }, '直接添加 ' + accountQuery.trim()))
+                            : null,
                         ),
                       )
                     : null,

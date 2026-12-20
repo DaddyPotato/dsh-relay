@@ -605,3 +605,15 @@ await t('mergePull: PUT /pulls/{n}/merge {merge_method}; 405/409 become readable
   const notMergeable = makeClient(() => new Response('{}', { status: 409 })).client
   await assert.rejects(() => notMergeable.mergePull('acme/pair-mesh', 12), /not mergeable|conflict/i)
 })
+
+await t('searchRepos: an org repo outside the first /user/repos page is found by GitHub repository search', async () => {
+  const { client } = makeClient((url) => {
+    const u = new URL(url)
+    assert.ok(u.pathname === '/search/repositories', 'uses the repositories search endpoint')
+    assert.equal(u.searchParams.get('q'), 'dsh-relay')
+    return json({ items: [{ full_name: 'acme-org/dsh-relay', private: false, pushed_at: 'p', description: 'd', fork: false, html_url: 'u' }] })
+  })
+  const out = await client.searchRepos('dsh-relay')
+  assert.deepEqual(out.map((r) => r.name), ['acme-org/dsh-relay'])
+  assert.deepEqual(await client.searchRepos('  '), [])
+})

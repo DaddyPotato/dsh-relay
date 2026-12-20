@@ -476,6 +476,43 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert(/公开频道：所有人都能看到/.test(flat(pub)), 'public is a tooltip on the channel tag')
   })
 
+  await t('channel invite panel: a click outside or Escape closes it; a click inside keeps it open', async () => {
+    const ca = {
+      subscribed: true, onToggleSub() {}, pinned: false, onTogglePin() {}, onInvite() {}, onEdit() {},
+      collaborators: ['bob'], members: [], inviting: false, inviteNote: '',
+    }
+    const info = { repo: 'acme/chat', private: false, url: 'https://github.com/acme/chat', viewerCanWrite: true }
+    const handlers = {}
+    const add0 = globalThis.document.addEventListener
+    const rem0 = globalThis.document.removeEventListener
+    globalThis.document.addEventListener = (type, fn) => { (handlers[type] ||= []).push(fn) }
+    globalThis.document.removeEventListener = (type, fn) => { handlers[type] = (handlers[type] || []).filter((f) => f !== fn) }
+    try {
+      let tree = await mount(withTextarea(mk), { channelActions: ca, repoInfo: info })
+      const more = findButton(tree, /^更多$/)
+      assert(more, 'the channel ⋯ button is present')
+      more.props.onClick()
+      tree = await settle(withTextarea(mk), { channelActions: ca, repoInfo: info })
+      const inviteItem = findButton(tree, /邀请成员/)
+      assert(inviteItem, 'the channel menu offers 邀请成员')
+      inviteItem.props.onClick()
+      tree = await settle(withTextarea(mk), { channelActions: ca, repoInfo: info })
+      assert(/"className":"rl-invite"/.test(flat(tree)), 'clicking 邀请成员 opens the channel invite panel')
+      assert((handlers.mousedown || []).length >= 1, 'a document mousedown listener is registered while the invite panel is open')
+      // A click inside the panel keeps it open.
+      for (const h of handlers.mousedown || []) h({ target: { closest: (sel) => (/rl-invite/.test(sel) ? {} : null) } })
+      tree = await settle(withTextarea(mk), { channelActions: ca, repoInfo: info })
+      assert(/"className":"rl-invite"/.test(flat(tree)), 'a click inside the invite panel keeps it open')
+      // A click elsewhere closes it.
+      for (const h of handlers.mousedown || []) h({ target: { closest: () => null } })
+      tree = await settle(withTextarea(mk), { channelActions: ca, repoInfo: info })
+      assert(!/"className":"rl-invite"/.test(flat(tree)), 'a click outside closes the channel invite panel')
+    } finally {
+      globalThis.document.addEventListener = add0
+      globalThis.document.removeEventListener = rem0
+    }
+  })
+
   await t('sendNow passes the reply target and author to onSend; empty drafts never send', async () => {
     draft = 'answering you'
     let tree = await mount(withTextarea(mk), {})
