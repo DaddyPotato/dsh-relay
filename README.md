@@ -4,6 +4,8 @@
 
 在你的 DSH 对话旁边，把 GitHub / Gitee 的 issue 和 PR 当成 Slack 频道来聊。仓库仍是唯一的事实来源，没有新服务器、没有新身份；要不要让 Agent 参与、要不要公开发出评论，始终由人决定。
 
+**第一次来？** 从 [docs/ONBOARDING.md](docs/ONBOARDING.md) 的「头 10 分钟」开始，或直接去 [#入门](https://github.com/dsh-relay/community/issues/2) 说一句你是谁。
+
 ## 我们想做一个什么样的 community
 
 > 一群**没有雇佣关系**、**时间碎片化**、**技能差异很大**的人，一起做一件需要**高度协调**的复杂事。
