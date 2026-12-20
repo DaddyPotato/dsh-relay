@@ -1,6 +1,6 @@
 {
   "name": "@dsh-relay/relay",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Relay (接力): a DSH plugin that turns GitHub / Gitee issues and PRs into Slack-like channels where people and their AI agents coordinate — for groups with no employment relationship, fragmented time and very different skills.",
   "license": "MPL-2.0",
   "repository": {
