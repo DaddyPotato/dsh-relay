@@ -15,7 +15,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { apply, Config, inject, name, normalizeSpaces, pickMemoryPath, resolveSecret, reasonLabel, readGhToken, threadSessionTitle } from '../index.js'
+import { apply, Config, inject, name, normalizeSpaces, parseLegacyThreadSessionTitle, pickMemoryPath, resolveSecret, reasonLabel, readGhToken, threadSessionTitle } from '../index.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let passed = 0
@@ -1844,6 +1844,9 @@ await t('threadSessionTitle: the thread title comes first, the short repo name s
   const long = threadSessionTitle({ repo: 'dsh-relay/community', number: 1, title: '一'.repeat(100) })
   assert.equal(long.length, 80)
   assert.ok(long.startsWith('一'.repeat(60)), 'truncation keeps the informative title first')
+  assert.deepEqual(parseLegacyThreadSessionTitle('接力 · dsh-relay/community#1 · #社区'), { repo: 'dsh-relay/community', number: '1', title: '#社区' })
+  assert.deepEqual(parseLegacyThreadSessionTitle('接力 · acme/chat#9'), { repo: 'acme/chat', number: '9', title: '' })
+  assert.equal(parseLegacyThreadSessionTitle('#社区 · community'), null)
 })
 
 await t('readGhToken: returns the gh token; with only a failing binary it names every candidate and the last error', async () => {

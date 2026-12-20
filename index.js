@@ -280,6 +280,12 @@ export function threadSessionTitle(ev) {
   return (title && short ? primary + ' · ' + short : primary).slice(0, 80)
 }
 
+/** Recover the thread from a title written by the old "接力 · repo#N · title" format. */
+export function parseLegacyThreadSessionTitle(current) {
+  const match = /^接力 · (.+?)#(\d+)(?: · (.*))?$/.exec(String(current ?? ''))
+  return match ? { repo: match[1], number: match[2], title: match[3] || '' } : null
+}
+
 export function pickMemoryPath(name, home, exists) {
   const next = join(home, '.dsh', 'relay', name)
   if (exists(next)) return next
@@ -825,10 +831,12 @@ export function apply(ctx, config) {
       const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sid) : undefined
       if (!agent || !agent.session) continue
       let current = ''
-      try { current = String(titles.get?.(agent.session) ?? '') } catch { /* older service */ }
-      const match = /^接力 · (.+?)#(\d+)(?: · (.*))?$/.exec(current)
-      if (!match) continue
-      renameThreadSession(sid, { repo: match[1], number: match[2], title: match[3] || '' })
+      try {
+        const snapshot = titles.get?.(agent.session)
+        current = String(snapshot && typeof snapshot === 'object' ? snapshot.title ?? '' : snapshot ?? '')
+      } catch { /* older service */ }
+      const legacy = parseLegacyThreadSessionTitle(current)
+      if (legacy) renameThreadSession(sid, legacy)
     }
   }
 
