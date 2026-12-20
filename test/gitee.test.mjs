@@ -252,4 +252,144 @@ await t('listRepos reads /user/repos with per_page only (Gitee rejects sort) and
   assert.equal(calls[0].query.get('sort'), null, 'no sort param: Gitee answers 400 to it')
   assert.deepEqual(list, [{ name: 'org/r', private: true, pushedAt: '2026-06-23T19:02:29+08:00', description: 'd', fork: false, url: 'https://gitee.com/org/r' }])
 })
+await t('contents: readFile decodes base64 (object or array payload); directories and missing files are null', async () => {
+  const file = { type: 'file', encoding: 'base64', sha: 'abc123', content: Buffer.from('# 约定\n时间字段').toString('base64') }
+  const { client, calls } = makeGitee((u) => {
+    if (u.pathname.endsWith('/README.md')) return json(file)
+    if (u.pathname.endsWith('/wrapped.md')) return json([file])
+    if (u.pathname.endsWith('/dir')) return json([{ type: 'dir', name: 'x' }])
+    return json([])
+  })
+  assert.deepEqual(await client.readFile('o/r', 'README.md'), { text: '# 约定\n时间字段', sha: 'abc123' })
+  assert.equal(calls[0].path, '/repos/o/r/contents/README.md')
+  assert.equal((await client.readFile('o/r', 'wrapped.md')).text, '# 约定\n时间字段')
+  assert.equal(await client.readFile('o/r', 'dir'), null)
+  assert.equal(await client.readFile('o/r', 'missing.md'), null)
+})
+
+await t('writeFile creates via POST without sha and updates via PUT with sha (base64 form), returning content/commit sha', async () => {
+  const { client, calls } = makeGitee(() => json({ content: { sha: 's2' }, commit: { sha: 'c2' } }))
+  const created = await client.writeFile('o/r', '.pair/CONVENTIONS.md', 'hello', 'add file')
+  assert.deepEqual(created, { sha: 's2', commit: 'c2' })
+  assert.equal(calls[0].init.method, 'POST')
+  assert.equal(calls[0].path, '/repos/o/r/contents/.pair/CONVENTIONS.md')
+  const p0 = new URLSearchParams(calls[0].init.body)
+  assert.equal(p0.get('message'), 'add file')
+  assert.equal(Buffer.from(p0.get('content'), 'base64').toString('utf8'), 'hello')
+  assert.equal(p0.get('sha'), null)
+  const updated = await client.writeFile('o/r', '.pair/CONVENTIONS.md', 'hello2', 'update', 'oldsha')
+  assert.deepEqual(updated, { sha: 's2', commit: 'c2' })
+  assert.equal(calls[1].init.method, 'PUT')
+  const p1 = new URLSearchParams(calls[1].init.body)
+  assert.equal(p1.get('sha'), 'oldsha')
+  assert.equal(Buffer.from(p1.get('content'), 'base64').toString('utf8'), 'hello2')
+})
+
+await t('searchRepos maps Gitee repository search results to the shared shape', async () => {
+  const { client, calls } = makeGitee(() => json([{ full_name: 'org/r', private: false, pushed_at: 'p', description: 'd', html_url: 'https://gitee.com/org/r' }]))
+  const out = await client.searchRepos('relay', { limit: 5 })
+  assert.equal(calls[0].path, '/search/repositories')
+  assert.equal(calls[0].query.get('q'), 'relay')
+  assert.equal(calls[0].query.get('per_page'), '5')
+  assert.deepEqual(out, [{ name: 'org/r', private: false, pushedAt: 'p', description: 'd', fork: false, url: 'https://gitee.com/org/r' }])
+})
+
+const pullFixture = { number: 12, title: '加登录', body: '意图描述', state: 'open', draft: false, merged_at: null, mergeable: true, user,
+  created_at: '2026-12-18T00:00:00Z', updated_at: '2026-12-19T00:00:00Z', html_url: 'https://gitee.com/o/r/pulls/12', head: 'me:feat/login', base: 'main' }
+
+await t('Gitee PRs join listThreads unless a label filter is used; merged PRs read as closed, isPull and numeric', async () => {
+  const { client, calls } = makeGitee((u) => {
+    if (u.pathname.endsWith('/pulls')) return json([{ ...pullFixture, state: 'merged', merged_at: '2026-12-20T00:00:00Z' }])
+    return json([issue])
+  })
+  const all = await client.listThreads('o/r', { state: 'all' })
+  assert.deepEqual(all.map((t) => t.number), ['I9ABCD', '12'])
+  const pr = all.find((t) => t.number === '12')
+  assert.equal(pr.isPull, true)
+  assert.equal(pr.state, 'closed')
+  assert.equal(pr.author, 'giteeuser')
+  assert.equal(pr.url, 'https://gitee.com/o/r/pulls/12')
+  assert.ok(calls.some((c) => c.path === '/repos/o/r/pulls'), 'pulls fetched for the project-thread list')
+  calls.length = 0
+  const chan = await client.listThreads('o/r', { labels: 'channel' })
+  assert.equal(chan.length, 1)
+  assert.ok(!calls.some((c) => c.path.endsWith('/pulls')), 'channel listing skips pulls')
+})
+
+await t('Gitee PR detail/files map to the intent card shape (counts from files, mergeable→dirty/clean, no patch text)', async () => {
+  const { client, calls } = makeGitee((u) => {
+    if (u.pathname.endsWith('/pulls/12/files')) return json([
+      { filename: 'a.js', status: 'modified', additions: '10', deletions: '3', patch: 'secret diff' },
+      { filename: 'b.js', status: 'added', additions: '2', deletions: '0' },
+    ])
+    return json({ ...pullFixture, mergeable: false })
+  })
+  const pr = await client.pullRequest('o/r', 12)
+  assert.equal(pr.number, 12)
+  assert.equal(pr.state, 'open')
+  assert.equal(pr.merged, false)
+  assert.equal(pr.draft, false)
+  assert.equal(pr.additions, 12)
+  assert.equal(pr.deletions, 3)
+  assert.equal(pr.changedFiles, 2)
+  assert.equal(pr.mergeable, false)
+  assert.equal(pr.mergeableState, 'dirty')
+  assert.equal(pr.headRef, 'me:feat/login')
+  assert.equal(pr.baseRef, 'main')
+  assert.equal(pr.author, 'giteeuser')
+  assert.equal(pr.body, '意图描述')
+  assert.ok(calls.some((c) => c.path === '/repos/o/r/pulls/12/files'))
+  const files = await client.pullRequestFiles('o/r', 12)
+  assert.deepEqual(files, [
+    { filename: 'a.js', status: 'modified', additions: 10, deletions: 3 },
+    { filename: 'b.js', status: 'added', additions: 2, deletions: 0 },
+  ])
+  assert.equal(JSON.stringify(files).includes('secret diff'), false, 'patches are dropped')
+})
+
+await t('Gitee mergePull PUTs merge_method as a form field and verifies merged state', async () => {
+  let state = 'open'
+  const { client, calls } = makeGitee((u, init) => {
+    if (u.pathname.endsWith('/pulls/12/merge') && init.method === 'PUT') { state = 'merged'; return json({}) }
+    return json({ ...pullFixture, state, merged_at: state === 'merged' ? '2026-12-20T00:00:00Z' : null })
+  })
+  const r = await client.mergePull('o/r', 12, 'squash')
+  assert.deepEqual(r, { merged: true, message: '' })
+  const put = calls.find((c) => c.init.method === 'PUT')
+  assert.equal(put.path, '/repos/o/r/pulls/12/merge')
+  assert.equal(new URLSearchParams(put.init.body).get('merge_method'), 'squash')
+  // still open after the call → not merged (reported, not assumed)
+  const again = await client.mergePull('o/r', 12, 'bogus')
+  assert.equal(again.merged, true, 'already merged')
+  assert.equal(JSON.stringify(calls).includes('bogus'), false, 'unknown merge method falls back to merge')
+})
+
+await t('Gitee PR threads fetch detail/comments from pulls endpoints; comments post to pulls, edits fall back from issues to pulls', async () => {
+  const { client, calls } = makeGitee((u, init) => {
+    const p = u.pathname.replace(/^\/api\/v5/, '')
+    if (p.includes('/issues/12')) return json({ message: 'Not Found' }, 404)
+    if (p === '/repos/o/r/pulls/12') return json(pullFixture)
+    if (p === '/repos/o/r/pulls/12/comments' && init.method === 'POST') return json({ ...comment, id: 701 })
+    if (p === '/repos/o/r/pulls/12/comments') return json([{ ...comment, id: 700 }])
+    if (p.startsWith('/repos/o/r/issues/comments/')) return json({ message: 'Not Found' }, 404)
+    if (p === '/repos/o/r/pulls/comments/700' && init.method === 'PATCH') return json({ ...comment, id: 700, body: 'edited' })
+    if (p === '/repos/o/r/pulls/comments/700' && init.method === 'DELETE') return json({})
+    return json({ message: 'unexpected ' + p }, 404)
+  })
+  const th = await client.getThread('o/r', 12)
+  assert.equal(th.isPull, true)
+  assert.equal(th.number, '12')
+  assert.equal(calls[0].path, '/repos/o/r/pulls/12')
+  const cs = await client.listComments('o/r', 12)
+  assert.equal(cs[0].id, 700)
+  const posted = await client.postComment('o/r', 12, 'hi')
+  assert.equal(posted.id, 701)
+  assert.equal(calls.find((c) => c.init.method === 'POST').path, '/repos/o/r/pulls/12/comments')
+  const edited = await client.updateComment('o/r', 700, 'edited')
+  assert.equal(edited.body, 'edited')
+  await client.deleteComment('o/r', 700)
+  assert.ok(calls.some((c) => c.path === '/repos/o/r/issues/comments/700'), 'issue endpoint tried first')
+  assert.ok(calls.some((c) => c.path === '/repos/o/r/pulls/comments/700' && c.init.method === 'DELETE'), 'pull fallback used')
+})
+
 console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

@@ -111,9 +111,10 @@ AI 让协调成本第一次可以不由人承担：翻译、代理出席、记�
 
 Gitee 已知差异：
 
-- 通知轮询 watcher 关闭（`/relay-inbox` 的 @ 通知只对 GitHub 生效，面板聊天仍可用）
-- 不支持表情回应；分支视图无 GraphQL 详情
-- 搜索走仓库级 issue 搜索；issue 编号按字符串（如 `I9ABCD`）
+- 已支持 issue 与 PR 的列表/详情/评论、PR 意图卡与合并（文件统计来自 `pulls/{n}/files`）、共享约定文件读写、标签与指派人、分支视图、仓库搜索
+- 通知靠轮询 Gitee 仓库（issue + PR）评论里的 @你（Gitee 没有 notifications API）；非 @ 通知不会进 Relay
+- 不支持表情回应、任务 sub-issue 父子层级（任务保持平铺）、仓库/组织邀请与组织成员
+- 搜索走仓库级 issue 搜索；issue 编号按字符串（如 `I9ABCD`），PR 编号是数字
 
 ## 通知与 Agent 协作
 

@@ -155,7 +155,7 @@ PR 线程顶部只有一个判断：**意图对不对**。卡片读这条 PR 自
 - 主操作是「合并」：`PUT /repos/{r}/pulls/{n}/merge`（merge commit）。成功后卡片就地变「已合并」；
   有冲突或还是草稿时按钮禁用并写明原因；失败把 GitHub 的原因显示出来。
 - 代码写得对不对、要不要改，交给 Agent；人只回答「意图对不对」。
-- 目前只有 GitHub 支持 PR 详情与合并；没有 review / approve / checks 状态（那些仍去 GitHub 网页）。
+- GitHub 与 Gitee 都支持 PR 详情与合并（Gitee 的文件统计来自 `pulls/{n}/files`，`mergeable` 映射为有冲突/可合并）；没有 review / approve / checks 状态（那些仍去 GitHub/Gitee 网页）。
 
 ## 与项目关联
 
@@ -285,17 +285,24 @@ refs:
 
 给一个有仓库/issue 权限的 Gitee 私人令牌（存为凭据 `GITEE_TOKEN`，见上）即可启用 Gitee：
 在 `repos` 里用 `gitee:owner/name` 引用（或者把 `provider` 设为 `gitee` 让未带前缀的引用默认走 Gitee）。
-认证走 `access_token` 查询参数，不用 `gh`。Gitee issue 编号是字符串（如 `I9ABCD`），面板与 ChatService 已按字符串兼容。
+认证走 `access_token` 查询参数，不用 `gh`。Gitee 的 issue 编号是字符串（如 `I9ABCD`）；PR 编号是数字，会路由到 `pulls` 接口。
 
-已知差异（v1 适配）：
-- 没有 GraphQL：分支列表只有分支名/短 SHA（没有最近提交标题、作者、时间，也不标默认分支）。
-- **通知轮询 watcher 在 Gitee 下关闭**：Gitee 通知载荷不同，`/relay-inbox` 的 @ 通知只对 GitHub 生效；聊天面板本身可用
-  （当前线程的 WatchHub 用内容的 SHA1 当 ETag 轮询，非 GitHub 的 304 免费配额）。
-- 搜索走仓库级 `GET /repos/{owner}/{repo}/issues?q=…&state=all`（Gitee 全局 `/search/issues` 需要额外令牌权限，实测 403）；
-  已用真实令牌验证 q 搜索能返回匹配的 issue。
-- 项目关联支持 gitee.com 与 github.com remote（https / git@ / ssh），同时探测并返回带 provider 前缀的引用（与默认 provider 不同时加前缀）。
-- 表情回应没有做（Gitee 也没接）；成员/参与者、频道编辑、评论、新建 issue 已按同一套方法映射到 Gitee 接口。
-- Gitee 的 state 还可能是 progressing/rejected，面板按原样显示。
+已支持（和 GitHub 共用同一套面板/Agent 流程）：
+- issue 与 PR 的列表、详情、评论（PR 走 `pulls` 接口；评论编辑/删除在 issue 接口 404 时回退到 PR 评论接口）；LABEL、指派人、频道、新建/编辑 issue
+- **PR 意图卡与合并**：`GET /pulls/{n}` 的描述/状态/mergeable + `GET /pulls/{n}/files` 的文件数/+/−（不取 patch）；合并走 `PUT /pulls/{n}/merge`（`merge_method`），完成后回读 PR 状态确认
+- **共享约定** `.pair/CONVENTIONS.md`：读走 `GET /repos/{o}/{r}/contents/{path}`（Gitee 文件返回对象、目录/不存在返回数组，已兼容），写走 `POST`（新建）/`PUT`（带 sha 更新）
+- **分支视图**：REST 逐分支读取最近提交（Gitee 无 GraphQL），默认分支来自 repo 详情
+- **搜索**：仓库级 `GET /repos/{owner}/{repo}/issues?q=…&state=all`（Gitee 全局 `/search/issues` 需要额外令牌权限，实测 403）；仓库搜索走 Gitee `/search/repositories`
+- **@ 通知**：Gitee 没有通知 API（`GET /notifications` 404），由 `GiteeWatcher` 轮询配置仓库的 issue **和 PR** 评论，命中 @自己 后进与 GitHub 相同的收件箱/唤醒路径（当前线程的 WatchHub 用内容 SHA1 当 ETag，不依赖 304 免费配额）
+- 项目关联支持 gitee.com 与 github.com remote（https / git@ / ssh），同时探测并返回带 provider 前缀的引用（与默认 provider 不同时加前缀）
+- Gitee 的 issue state 还可能是 progressing/rejected，面板按原样显示
+
+仍然做不到 / 没做（Gitee 没有对应 API，或尚未接）：
+- 表情回应（Gitee 无 reactions API）
+- 任务 sub-issue 父子层级（Gitee 无 sub-issue API；`relay_task` 不带 `parent` 时照常平铺，带 `parent` 会在创建 issue 前被拒绝）
+- GitHub 的仓库/组织邀请、组织成员列表（`listOrgMembers` / invitations 仍只走 GitHub）
+- GitHub 的 notifications 轮询及 `assigned` / `review_requested` 等非 @ 通知（Gitee 只有上面的提及轮询）
+- “等待 PR 合并”这类跟进目前只接受 `github:` 引用的 issue/PR
 
 ## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
 
