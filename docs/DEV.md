@@ -1,0 +1,136 @@
+# 开发手册：给第一次打开这个仓库的工程师
+
+读这一页就够了：30 分钟能跑起来，2 小时能改出第一个东西。
+
+## 0. 一分钟认识它
+
+**接力（dsh-relay）** 是 DSH（DeepSeek Harness）的一个插件：
+
+- **Host**：`index.js` + `lib/`，Node ESM，**无构建**。注册 Agent 工具（`relay_*`）、命令（`/relay-*`）、`/api/relay/*` 路由；监听 GitHub / Gitee 的通知与线程事件；跑定时任务（跟进、依赖监控）。
+- **Browser**：`client.js`，通过 DSH 的模块加载器加载；用 `h()`（React 风格 `createElement`）写 UI，**无构建**。右侧栏的「接力」面板。
+- **数据**：**仓库是唯一事实来源**——issue / PR / 评论存频道、任务、请求、约定；本机 `~/.dsh/relay/*.json` 存记忆、follow-ups、请求簿、线程会话映射等。
+- **没有数据库、没有服务器、没有第三方运行时依赖**。测试全部 mock GitHub / Gitee。
+
+## 1. 环境
+
+- 一个正在跑的 **DSH**。在它的 shell 里 `DSH_NODE_EXECUTABLE` 指向自带的 Electron（当 Node 用），测试的 `@deepseek-ai/*` 依赖靠 `test/register-dsh-hook.mjs` 解析——直接用系统 `node` 跑不了测试。
+- 开发调试：`gh auth login` 过（插件读 `gh auth token`，不写进配置）；Gitee 用 `GITEE_TOKEN`。跑测试不需要 token。
+
+## 2. 跑测试（必会）
+
+```sh
+bash test/run.sh
+```
+
+- 全是普通 Node 脚本（`test/*.test.mjs` + 几个 `verify-*.mjs`），按顺序跑；**新增测试文件要加进 `test/run.sh` 的列表**。
+- 单跑一个：
+  ```sh
+  ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --import ./test/register-dsh-hook.mjs test/collaboration.test.mjs
+  ```
+- **提交前要求：`bash test/run.sh` 全绿。**
+
+### 测试地图（改哪儿 → 跑哪个）
+
+| 改了什么 | 测试文件 |
+|---|---|
+| `lib/github.js` / Gitee 适配 / provider 路由 / 读缓存 | `github-client`、`gitee`、`multi-provider`、`read-cache`、`gitee-watcher`、`watcher` |
+| `lib/chat-service.js`、`index.js` 的工具/路由接线、整个插件入口 | `chat-service`、`plugin-entry`、`http-api`、`lib-edges` |
+| 任务 / 请求 / 权限 / 约定 / 摘要 / 依赖监控 | `collaboration`、`conventions`、`readonly-guard`、`task-proposals` |
+| 两个 Host 端到端（请求往返、交接、权限隔离） | `two-hosts` |
+| 记忆 / 跟进 / 用法 / 项目匹配 | `memory`、`followups`、`usage`、`project`、`workspace-match` |
+| `client.js` 里的组件（表单、列表、视图） | `client.test`、`components`、`chat-panel`、`tabs`、`render`、`pr-card` |
+| 设置向导 | `wizard` |
+
+## 3. 把插件跑起来
+
+- **装进你的 DSH**：应用里 **Plugins → Add plugin**，或 `plugin_manager` 的 `install_bundle`（target 传本目录）。包里 `dsh.bundle.patch` 指向 `cordis.patch.yml`。
+- **配置**：`~/.dsh/profiles/<profile>/cordis.patch.yml` 的 `relay` 条目；常用字段：
+  - `repos: ['owner/repo', 'gitee:owner/repo']`；`chatRepo`（默认频道仓库）、`channelLabel`（默认 `channel`）、`spaces`（Space → orgs）；
+  - `pollSeconds`、`watchSeconds`、`cacheSeconds`；`inbound: 'steer' | 'inbox'`；`memoryFile` / `followupFile` 等。
+  - 完整字段见 [docs/DETAIL.md](DETAIL.md) 的「配置」。
+- **改了代码怎么生效**：DSH 的 HMR 会在 profile 重组时重新加载改动过的 linked 插件；最稳的是用 `plugin_manager` 对 `include:relay` 做一次关→开（`set_plugin`），或 `set_bundle`。纯 `client.js` 的改动刷新页面即可。
+- **本机数据**：`~/.dsh/relay/`（`memory.json`、`followups.json`、`requests.json`、`task-proposals.json`、`conventions-proposals.json`、`thread-sessions.json`、`usage.json`、`memory/` 镜像）。
+
+## 4. 代码地图
+
+### Host
+
+- **`index.js`** — `apply(ctx, config)` 是入口：
+  - `Config` schema（`repos`、`chatRepo`、`channelLabel`、`spaces`、`followupProjects`、`pollSeconds`…）；
+  - `state`（`ready`、`service`、`watcher`、`viewers`）、`registry`（SessionRegistry）；
+  - `onEvent(ev)` — 通知进来后的路由：`@我 /agent` 才叫醒 Agent；识别 Agent Request 标记、答复的 `replyTo` 路由；否则进收件箱；
+  - `threadSessionFor(ev)` — 一条线程一个专属对话；会用 `workspaceRegistry` 把仓库匹配到 DSH workspace（`lib/workspace-match.js`），用 `sessionController.create({ workspaceId })` 建在对应项目里；
+  - `deliverTo` / `deliverEvent` / `acceptInto` — 把事件投进 Session；
+  - 命令：`/relay-inbox`、`/relay-accept`、`/relay-dismiss`、`/relay-permit`、`/relay-revoke`；
+  - 工具：`relay_list`、`relay_read`、`relay_reply`、`relay_followup`、`relay_memory_read/write/draft/search`、`relay_task`、`relay_request`、`relay_conventions`、`relay_summary`；
+  - 定时器：follow-ups tick、依赖监控（`lib/watch-collab.js`）；
+  - `ctx.provide('relay', {...})` 暴露给测试/其它代码。
+
+- **`lib/`**（每个文件一个主题）：
+  - `github.js` / `gitee.js` / `provider.js` / `gitee-watcher.js` — 两个 provider 的客户端与路由（写操作、读缓存、文件 contents API）；
+  - `chat-service.js` — 面板与工具共用的业务（thread、channel、comment、member、repoInfo、invite…）；
+  - `watcher.js` / `watch-hub.js` — 通知轮询、当前线程的 SSE 推送；
+  - `inbox.js` / `followups.js` / `personal-agent.js` — 收件箱、我的跟进、从本人输入里识别承诺；
+  - `memory-store.js` / `memory-context.js` — 四层记忆（personal/workspace/channel/thread）与提示摘要；
+  - `tasks.js` / `requests.js` / `permissions.js` / `conventions.js` / `digest.js` / `task-proposals.js` / `readonly-guard.js` / `watch-collab.js` / `workspace-match.js` — 协作层；
+  - `sessions.js` — SessionRegistry（哪些 Session 可以投递、怎么投）；
+  - `http-api.js` — `/api/relay/*` 的全部路由（一个 if 链）；`usage.js`、`agent-activity.js`、`mentions.js`、`projects.js`、`project.js`。
+
+### Browser
+
+- **`client.js`** —— 一个巨大的浏览器插件模块（~6k 行）：CSS 字符串、中文字符串→英文的翻译层（`tr` / EN 字典 / 正则规则）、`h()` 组件。
+  - `RelayShell` — 右侧栏壳：`RELAY_VIEWS` 是视图表（chat / branches / members / inbox / memory / activity / settings / tasks / requests / permissions…），`RelayShell` 里按 view 渲染对应组件。
+  - `ChatPanel` — 主面板：Space/团队频道、项目列表、issue/PR、线程、composer…… 数据来自 `/api/relay/*`。
+  - 其它视图：`BranchesPanel`、`MembersPanel`、`MemoryPanel`、`AgentActivityPanel`、`InboxPanel`、`SettingsPanel`、`TasksView`、`RequestsView`、`PermissionsView`、`TaskProposeForm`、`Welcome`。
+  - 导出在文件末尾的 `return {...}` 里（组件和纯函数，供测试 mount）。
+
+### test/
+
+`test/load-client.mjs` 用带 `sourceURL` 的 loader 加载 `client.js`；`test/register-dsh-hook.mjs` 解析 `@deepseek-ai/*`；多数测试用一个自带的 React 小替身 + 假 `fetch` + mock HTTP server（见 `test/plugin-entry.test.mjs` 的 `makeCtx()`、`test/chat-panel.test.mjs`）。
+
+## 5. 协议与数据格式（Host 之间就靠这些说话）
+
+| 东西 | 存在哪 | 格式 |
+|---|---|---|
+| **频道** | 仓库里的 issue | `channelLabel` 标签（默认 `channel`）；标题 = `#频道名`，正文 = topic，评论 = 消息；可见性跟随仓库（公开/私有） |
+| **共享任务** | 带 `relay-task` 标签的 issue | 正文末尾隐藏块 `<!-- relay-task {"owner":"…","status":"todo","deps":["repo#12"],"acceptance":"…"} -->`；`lib/tasks.js` 的 `taskFromIssue` / `withTaskMarker` / `cleanTaskMeta` |
+| **Agent Request** | 评论 | `<!-- relay-request {"id":"r…","kind":"ask","from":"a","to":"b","at":…} -->`（kind: ask/assist/delegate/notify/review/handoff）；答复 = 对它的回复（`replyTo` = 请求评论 id） |
+| **线程专属对话** | `~/.dsh/relay/thread-sessions.json` | `repo#number → sessionId`；建在仓库匹配到的 DSH workspace 里 |
+| **共享约定** | 仓库 `.pair/CONVENTIONS.md` | `<!-- relay-conventions v1 -->` + `<!-- relay-entry id=… by=… at=… heading="…" -->`…；`lib/conventions.js` |
+| **权限** | 内存（`lib/permissions.js`） | 行为表：`read.public/read.task` allow；`read.local/code.modify/code.publish/task.accept` ask；`read.private` deny；`Permissions.grant()` 只抬 ask→allow（带 TTL） |
+| **只读沙箱** | 内存（`lib/readonly-guard.js`） | 请求/答复唤醒的 Session 在一个窗口内只能用只读工具（`ctx.tools.guard` 强制） |
+| **记忆** | `~/.dsh/relay/memory.json` + Markdown 镜像 | 四层 scope：personal / workspace / channel / thread；固定槽位见 `lib/memory-store.js` 的 `SCOPE_SLOTS` |
+| **评论标记** | 评论正文 | `<!-- dsh-reply-to:N -->`（回复）、`<!-- dsh-agent -->`（Agent 起草）；`lib/chat-service.js` 的 `parseReplyMarker` |
+
+## 6. 常见改动怎么做
+
+- **加一个 Agent 工具**：`index.js` 里 `ctx.tools.register(defineTool({ name, description, parameters, output: jsonOut({...}), presentCall, async execute(args, exec) {...} }))`；参数/输出用简单 JSON Schema；错误用 `ToolArgsError` / `ToolContextUnavailableError`；测试加到 `plugin-entry.test.mjs`。
+- **加一条 HTTP 路由**：`lib/http-api.js` 的 if 链（`req.method` + `path`）；需要的依赖通过 `createApiHandler({...})` 的具名参数传（在 `index.js` 里 wire）；测试 `http-api.test.mjs` 或 `plugin-entry.test.mjs`。
+- **加一个客户端视图**：`client.js` 的 `RELAY_VIEWS` 加一项、`RelayShell` 的渲染分支里挂上组件；组件写成 `function Xxx(props) { ... return h(...) }`；中文字符串写进 EN 字典（动态的加 `RULES` 正则）。测试 `tabs.test.mjs` / `components.test.mjs`。
+- **加一个 provider 能力**：`lib/github.js` 和 `lib/gitee.js` 各加方法，`lib/provider.js` 里转发（读走 `#read` 会缓存，写走 `#write` 会失效缓存）；测试 `github-client.test.mjs` / `gitee.test.mjs`。
+- **改任务字段**：`lib/tasks.js` 的 `cleanTaskMeta` / `taskFromIssue` / `Tasks.*` 三处一起改，并测往返。
+
+## 7. 约定与坑
+
+- **DCO**：每个 commit 都要 `git commit -s`（`Signed-off-by`）。目前不要求 CLA。
+- **不新增依赖、不引入构建步骤**，纯 ESM JS。
+- **UI 文案以中文为源**，`client.js` 的运行时翻译层负责英文；新文案两边都要加。
+- **测试断言行为，不测实现**；提交前跑 `bash test/run.sh`。
+- **issue 标签**：`relay-task`（共享任务）、`on hold`（**不要动**，见 [PARKING.md](PARKING.md)）、`good first issue`（欢迎上手）。
+- **token 不进配置**：GitHub 用 `gh auth token`；Gitee 用凭据存储或 `GITEE_TOKEN`。
+- **不要从插件代码里去写 `~/.dsh/profiles/*/cordis.patch.yml`**——插件里用 `ctx.get('configEditor').edit(...)`。手工改 profile 配置是另一回事（开发时可以直接编辑，改动会触发重载）。
+- 仓库里可能**同时有别的会话在改**：改完别盲目 `git add -A` 之前先看 `git status`。
+
+## 8. 文档地图
+
+| 想知道 | 读 |
+|---|---|
+| 为什么做这个、算不算成了 | [MANIFESTO.md](MANIFESTO.md) |
+| 我们在解决的场景、公会拆解、AI 与组织、许可 | [COMMUNITY.md](COMMUNITY.md) |
+| 第一次来的人怎么开始 | [ONBOARDING.md](ONBOARDING.md) |
+| 全部行为、配置、限制 | [DETAIL.md](DETAIL.md) |
+| 暂缓 / 没想清楚的事 | [PARKING.md](PARKING.md) |
+| 设计文档与计划 | `docs/superpowers/specs/`、`docs/superpowers/plans/` |
+| 给编码 Agent 的说明 | [AGENTS.md](../AGENTS.md) |
+| 给 LLM 的摘要 | [llms.txt](../llms.txt) |
+| 贡献流程 | [CONTRIBUTING.md](../CONTRIBUTING.md) |
