@@ -163,6 +163,49 @@ assert(!/aria-haspopup":"menu"/.test(flat.slice(0, flat.indexOf('rl-body'))), 'c
 assert(!/rl-menu-note/.test(flat), 'no menu note (identity moved into the header)')
 assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in identity as quiet status')
 
+// ---- Scenario 1b: inviting into the Space from the sidebar -------------------
+{
+  const findNode = (n, pred) => {
+    if (n == null || typeof n !== 'object') return null
+    if (Array.isArray(n)) { for (const c of n) { const r = findNode(c, pred); if (r) return r } return null }
+    if (pred(n)) return n
+    for (const c of n.children ?? []) { const r = findNode(c, pred); if (r) return r }
+    return null
+  }
+  const fetch0 = globalThis.fetch
+  const inviteCalls = []
+  globalThis.fetch = async (url, init) => {
+    const u = String(url)
+    if (u.includes('/space/invite')) {
+      const body = init && init.body ? JSON.parse(init.body) : {}
+      inviteCalls.push(body)
+      const j = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
+      return j({ repo: body.repo, login: body.login, repoInvite: { login: body.login, invited: true, pending: true }, inChannel: Boolean(body.channel), number: body.channel })
+    }
+    return fetch0(url, init)
+  }
+  let btn = findNode(expand(tree), (n) => n.type === 'button' && n.props?.['aria-label'] === '邀请进 Space')
+  assert(!!btn, 'the Space head offers an invite action')
+  btn.props.onClick()
+  for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
+  let f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+  assert(/rl-space-invite/.test(f), 'clicking it opens the Space invite form')
+  assert(/"aria-label":"同时加入的频道"/.test(f) && /"value":"11"/.test(f), 'the form offers channels and preselects 大厅')
+  const input = findNode(expand(tree), (n) => n.type === 'input' && n.props?.['aria-label'] === '邀请进 Space：GitHub 用户名或邮箱')
+  assert(!!input, 'the form has a login/email field')
+  input.props.onChange({ target: { value: 'newbie' } })
+  tree = render()
+  const form = findNode(expand(tree), (n) => n.type === 'form' && /rl-space-invite/.test(String(n.props?.className)))
+  await form.props.onSubmit({ preventDefault() {} })
+  for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
+  f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+  assert(inviteCalls.length === 1 && inviteCalls[0].login === 'newbie' && inviteCalls[0].channel === 11, 'submitting POSTs /space/invite with the login and the chosen channel')
+  assert(/已邀请 @newbie 进 acme\/chat/.test(f), 'the note says the invitation went out for the Space')
+  btn = findNode(expand(tree), (n) => n.type === 'button' && n.props?.['aria-label'] === '邀请进 Space')
+  btn.props.onClick(); tree = render()
+  globalThis.fetch = fetch0
+}
+
 // ---- Scenario 2: a project Session opens a team channel ----------------------
 // Session has a git remote (x/y) so the project is the anchor; the team repo
 // (acme/chat) is a separate place. Clicking a team channel must switch to

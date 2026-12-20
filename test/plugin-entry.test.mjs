@@ -473,10 +473,10 @@ await t('tool memory write: empty content clears a slot; reply without an explic
 })
 
 await t('commands: usage errors are returned as text, not thrown', async () => {
-  const acc = world.commands.get('relay-accept').handler({ agent: { id: 'a' }, rawInput: 'not-a-number' })
+  const acc = await world.commands.get('relay-accept').handler({ agent: { id: 'a' }, rawInput: 'not-a-number' })
   assert.equal(acc.kind, 'error')
   assert.match(acc.text, /Usage/)
-  const accMissing = world.commands.get('relay-accept').handler({ rawInput: '1' })
+  const accMissing = await world.commands.get('relay-accept').handler({ rawInput: '1' })
   assert.ok(accMissing, 'no agent → still a result object, not a throw')
   const dis = world.commands.get('relay-dismiss').handler({ rawInput: '' })
   assert.equal(dis.kind, 'error')
@@ -846,7 +846,7 @@ await t('agent/created registers a Session; /relay-inbox and /relay-accept deliv
   assert.match(list.text, /acme\/pair-mesh#12/)
   assert.match(list.text, /mention/)
 
-  const r = world.commands.get('relay-accept').handler({ agent, rawInput: ' 1 ' })
+  const r = await world.commands.get('relay-accept').handler({ agent, rawInput: ' 1 ' })
   assert.equal(r.kind, 'success')
   assert.equal(gc.inbox.size, 0)
   assert.equal(steered.length, 1)
@@ -1472,6 +1472,118 @@ await t('task proposals: 转为任务 saves locally (no issue), GET /tasks lists
   assert.equal(rejected.body.proposal.status, 'rejected')
   assert.equal((mock.state.created || []).length, n0 + 1, 'a rejected proposal never creates')
   assert.equal((await postJson('/tasks/propose', { repo: 'acme/pair-mesh', title: '', deps: 'x' })).status, 400)
+})
+
+await t('a thread wake opens one conversation per thread and reuses it', async () => {
+  const created = []
+  const woke = []
+  const oldGet = world.ctx.get
+  world.ctx.get = (k) => k === 'sessionController' ? {
+    async create(request) {
+      const id = 'sess-thread-' + (created.length + 1)
+      created.push({ id, request })
+      const agent = { id, session: { header: {} }, steer: (m) => woke.push({ id, m }) }
+      world.agentMap.set(id, agent)
+      for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+      return { sessionId: id }
+    },
+  } : oldGet(k)
+  try {
+    const ev = { repo: 'acme/pair-mesh', number: 12, title: '后端通讯协议', reason: 'mention', type: 'Issue', url: '', updatedAt: '' }
+    const first = await gc.deliverEvent(ev)
+    assert.equal(first.error, undefined, JSON.stringify(first))
+    assert.equal(created.length, 1, 'a thread wake opens a conversation')
+    assert.equal(first.sessionId, created[0].id, 'delivered into that conversation')
+    assert.equal(woke.at(-1).id, created[0].id, 'not into whatever conversation was most recent')
+
+    const again = await gc.deliverEvent({ ...ev, reason: 'assigned' })
+    assert.equal(created.length, 1, 'the same thread reuses its conversation')
+    assert.equal(again.sessionId, created[0].id)
+
+    const other = await gc.deliverEvent({ ...ev, number: 13, title: '另一条' })
+    assert.equal(created.length, 2, 'a different thread gets its own conversation')
+    assert.notEqual(other.sessionId, created[0].id)
+  } finally { world.ctx.get = oldGet }
+})
+
+await t('POST /inbox/accept delivers a parked mention into the thread conversation, not the panel Session', async () => {
+  gc.onEvent({ repo: 'acme/pair-mesh', number: 77, title: 'x', reason: 'assigned', type: 'Issue', url: '', updatedAt: '' })
+  const before = await getJson('/inbox')
+  const parked = before.body.entries.find((e) => e.reason === 'assigned' && e.number === 77)
+  assert.ok(parked, 'entry is parked')
+
+  const created = []
+  const woke = []
+  const oldGet = world.ctx.get
+  world.ctx.get = (k) => k === 'sessionController' ? {
+    async create(request) {
+      const id = 'sess-thread-accept-' + (created.length + 1)
+      created.push({ id, request })
+      const agent = { id, session: { header: {} }, steer: (m) => woke.push({ id, m }) }
+      world.agentMap.set(id, agent)
+      for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+      return { sessionId: id }
+    },
+  } : oldGet(k)
+  try {
+    const r = await getJson('/inbox/accept', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ seq: parked.seq, sessionId: 'sess-the-panel-sits-in' }),
+    })
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal(created.length, 1, 'opened the thread conversation')
+    assert.equal(r.body.sessionId, created[0].id, 'reports the thread conversation as the target')
+    assert.equal(woke.at(-1).id, created[0].id, 'steered there, not the panel Session')
+  } finally { world.ctx.get = oldGet }
+})
+
+await t('a thread conversation opens inside the DSH workspace (project) that owns its repo; an ungrouped one is re-homed', async () => {
+  const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-workspace-'))
+  const checkout = path.join(wsDir, 'pair-mesh')
+  fs.mkdirSync(checkout)
+  execFileSync('git', ['-C', checkout, 'init', '-q'])
+  execFileSync('git', ['-C', checkout, 'remote', 'add', 'origin', 'https://github.com/acme/pair-mesh.git'])
+  const created = []
+  const woke = []
+  let workspaceKnown = false
+  const oldGet = world.ctx.get
+  world.ctx.get = (k) => {
+    if (k === 'sessionController') return {
+      async create(request) {
+        const id = 'sess-ws-' + (created.length + 1)
+        created.push({ id, request })
+        const cwd = request.workspaceId ? wsDir : (request.cwd || '/Users/someone/.dsh/profiles/desktop')
+        const agent = { id, session: { header: { cwd } }, steer: (m) => woke.push({ id, m }) }
+        world.agentMap.set(id, agent)
+        for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+        return { sessionId: id }
+      },
+    }
+    if (k === 'workspaceRegistry') return { list: () => workspaceKnown ? [{ id: 'ws-relay', path: wsDir, title: '结对编程' }] : [] }
+    return oldGet(k)
+  }
+  try {
+    const ev = { repo: 'acme/pair-mesh', number: 31, title: '登录页', reason: 'manual', type: 'Issue', url: '', updatedAt: '' }
+    const first = await gc.deliverEvent(ev)
+    assert.equal(first.error, undefined, JSON.stringify(first))
+    assert.deepEqual(created[0].request, {}, 'no workspace yet: the old default-cwd path')
+
+    workspaceKnown = true
+    const second = await gc.deliverEvent({ ...ev, reason: 'mention' })
+    assert.equal(created.length, 2, 'a new conversation in the workspace')
+    assert.deepEqual(created[1].request, { workspaceId: 'ws-relay' }, 'created with the workspace id, not the profile dir')
+    assert.equal(second.sessionId, created[1].id)
+    assert.notEqual(second.sessionId, created[0].id)
+
+    const third = await gc.deliverEvent({ ...ev, reason: 'assigned' })
+    assert.equal(created.length, 2, 'reused while its cwd is the workspace')
+    assert.equal(third.sessionId, created[1].id)
+
+    const other = await gc.deliverEvent({ repo: 'acme/unknown-repo', number: 32, title: 'x', reason: 'manual' })
+    assert.equal(created.length, 3)
+    assert.deepEqual(created[2].request, {}, 'a repo in no workspace keeps the old path')
+    assert.equal(other.error, undefined)
+  } finally { world.ctx.get = oldGet; fs.rmSync(wsDir, { recursive: true, force: true }) }
 })
 
 await t('cleanup: close servers and dispose effects', async () => {

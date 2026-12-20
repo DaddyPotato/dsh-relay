@@ -470,6 +470,12 @@ await t('ThreadContextPanel: inline textareas, save a changed slot, report error
   routes = { '/memory?scope=': ctx }
   const props = { repo: 'acme/chat', number: 11, isChannel: false }
   let tree = await mount(mod.ThreadContextPanel, props)
+  // A quiet icon in the thread head opens the panel — no block above the messages.
+  assert.equal(findAll(tree, (n) => n.type === 'textarea').length, 0, 'nothing expanded before the icon is clicked')
+  const trigger = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '任务上下文')[0]
+  assert(trigger, 'a quiet trigger in the thread head')
+  trigger.props.onClick()
+  tree = await settle(mod.ThreadContextPanel, props)
   let s = show(tree)
   assert(/任务上下文/.test(s) && /目标/.test(s) && /下一步/.test(s), 'panel renders its slots')
   assert(/Agent · /.test(s), 'author + time meta on a slot written by the Agent')
@@ -503,6 +509,10 @@ await t('ThreadContextPanel: inline textareas, save a changed slot, report error
   // a read failure still renders the panel so the error is visible
   routes['/memory?scope='] = fail(500, 'memory offline')
   tree = await mount(mod.ThreadContextPanel, props)
+  const errTrigger = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '任务上下文')[0]
+  assert(errTrigger, 'a failed read still gets a trigger so the error can be seen')
+  errTrigger.props.onClick()
+  tree = await settle(mod.ThreadContextPanel, props)
   assert(/memory offline/.test(show(tree)), 'load error is shown')
 })
 

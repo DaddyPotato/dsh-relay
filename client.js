@@ -114,6 +114,12 @@ window.__ModuleLoader__.load({
       "写评论": "Write a comment",
       "提及成员": "Mention member",
       "邀请成员": "Invite members",
+      "邀请进 Space": "Invite to Space",
+      "邀请进 Space：GitHub 用户名或邮箱": "Invite to Space: GitHub username or email",
+      "同时加入的频道": "Channel to join",
+      "同时加入": "Also join",
+      "不加入频道": "No channel",
+      "用户名或邮箱": "Username or email",
       "GitHub 用户名": "GitHub username",
       "邀请": "Invite",
       "邀请中…": "Inviting…",
@@ -124,7 +130,7 @@ window.__ModuleLoader__.load({
       "斜体": "Italic",
       "行内代码": "Inline code",
       "发送中…": "Sending…",
-      "让 Agent 处理：立即唤醒当前 Session 的 Agent，跳过跟进审核": "Let Agent handle: wake this Session’s Agent now and skip follow-up review",
+      "让 Agent 处理：为这条线程打开专属对话并唤醒 Agent，跳过跟进审核": "Let Agent handle: open this thread’s own conversation and wake the Agent, skipping follow-up review",
       "让 Agent 处理": "Let Agent handle",
       "发送（⌘/Ctrl + Enter）": "Send (⌘/Ctrl + Enter)",
       "发送": "Send",
@@ -284,7 +290,7 @@ window.__ModuleLoader__.load({
       "已发送，但没能唤醒 Agent：": "Sent, but could not wake the Agent: ",
       "没有活跃的 Session": "No active Session",
       "已发送，已唤醒 Agent 处理": "Sent — Agent woken to handle it",
-      "已交给当前 Session 的 Agent": "Handed to this Session’s Agent",
+      "已交给这条线程的 Agent": "Handed to the thread’s Agent",
       "失败：": "Failed: ",
       "正在连接…": "Connecting…",
       "仓库格式应为 owner/name": "Repository should be owner/name",
@@ -1233,6 +1239,13 @@ window.__ModuleLoader__.load({
     function QuoteIcon() {
       return h(LineIcon, null, h('path', { d: 'M9 7H5v4h4v3a3 3 0 0 1-3 3' }), h('path', { d: 'M19 7h-4v4h4v3a3 3 0 0 1-3 3' }))
     }
+    /** Note glyph: the thread's task context lives behind this. */
+    function NoteIcon({ size = 15 }) {
+      return h(LineIcon, { size },
+        h('rect', { x: 5, y: 3, width: 14, height: 18, rx: 2.5 }),
+        h('path', { d: 'M8.5 8h7M8.5 12h7M8.5 16h4' }),
+      )
+    }
     function LinkIcon() {
       return h(LineIcon, null, h('path', { d: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1' }), h('path', { d: 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' }))
     }
@@ -1897,6 +1910,12 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 /* a Space row under 团队 (several spaces): a project row one step in */
 .rl-project-row.rl-space-row { padding-left: 22px; }
 .rl-space-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Space invite: one repo collaborator invitation, optionally + one channel. */
+.rl-space-row-wrap { display: flex; align-items: center; gap: 2px; }
+.rl-space-row-wrap > .rl-space-row { flex: 1 1 auto; min-width: 0; }
+.rl-space-invite { margin: 2px 10px 8px; padding: 8px 10px; border-radius: 10px; background: var(--rl-surface-2); display: flex; flex-direction: column; gap: 6px; }
+.rl-space-invite-channel { display: flex; align-items: center; gap: 6px; color: var(--rl-muted); font-size: var(--rl-fs-11-5); white-space: nowrap; }
+.rl-space-invite-channel .rl-input { flex: 1 1 auto; min-width: 0; }
 .rl-project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-project-children { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; }
 /* sections inside a project: 频道 / Issue·PR */
@@ -2094,14 +2113,12 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-invite-form { display: flex; gap: 6px; }
 .rl-invite-input { flex: 1 1 auto; min-width: 0; }
 .rl-invite-note { color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.5; }
-/* task context (inline in the thread head) */
-.rl-thread-context { width: calc(100% - var(--rl-gutter) * 2); max-width: var(--rl-measure); margin: 0 auto 8px; border-radius: var(--rl-r-card); background: var(--rl-surface); flex: 0 0 auto; }
-.rl-thread-context > summary { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; list-style: none; color: var(--rl-muted); font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; border-radius: var(--rl-r-card); }
-.rl-thread-context > summary::-webkit-details-marker { display: none; }
-.rl-thread-context > summary:hover { color: var(--rl-ink); }
-.rl-thread-context[open] > summary { color: var(--rl-ink); }
-.rl-thread-context-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 8px; }
-.rl-thread-context .rl-memory-slot { background: var(--rl-bg); }
+/* task context — a quiet icon in the thread title row, a popover on demand */
+.rl-context-wrap { flex: 0 0 auto; }
+.rl-context-wrap .rl-icon-btn[aria-expanded="true"] { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-context-menu { width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 520px); overflow-y: auto; padding: 10px 12px 12px; gap: 8px; }
+.rl-context-title { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; }
+.rl-context-menu .rl-memory-slot { background: var(--rl-bg); }
 
 /* =====================================================================
    Chat — welcome, forms
@@ -3006,6 +3023,13 @@ a.rl-btn-mini { text-decoration: none; }
               'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
             }, h(ExternalIcon)) : null,
             t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
+            repo && detail ? h(ThreadContextPanel, {
+              repo, number: detail.number,
+              isChannel: Boolean(channelActions),
+              rootOptions: channelActions
+                ? roots.map((c) => ({ id: c.id, label: '@' + c.author + ' · ' + String(c.body || '').replace(/\s+/g, ' ').trim().slice(0, 36) }))
+                : [],
+            }) : null,
             channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
               h('button', {
                 type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn',
@@ -3093,13 +3117,6 @@ a.rl-btn-mini { text-decoration: none; }
           ),
           channelActions.inviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, channelActions.inviteNote) : null,
         ) : null,
-        repo && detail ? h(ThreadContextPanel, {
-          repo, number: detail.number,
-          isChannel: Boolean(channelActions),
-          rootOptions: channelActions
-            ? roots.map((c) => ({ id: c.id, label: '@' + c.author + ' · ' + String(c.body || '').replace(/\s+/g, ' ').trim().slice(0, 36) }))
-            : [],
-        }) : null,
         h('div', { className: 'rl-scroll', ref: scrollRef },
           // Issues keep the body as a card (it is the report itself); channels
           // already showed their topic in the header.
@@ -3167,7 +3184,7 @@ a.rl-btn-mini { text-decoration: none; }
                 sending ? h('span', { className: 'rl-meta' }, '发送中…') : null,
                 onWake ? h('button', {
                   type: 'button', className: 'rl-agent-wake',
-                  title: '让 Agent 处理：立即唤醒当前 Session 的 Agent，跳过跟进审核',
+                  title: '让 Agent 处理：为这条线程打开专属对话并唤醒 Agent，跳过跟进审核',
                   'aria-label': '让 Agent 处理',
                   onClick: onWake,
                 }, h(SparkIcon, { size: 15 })) : null,
@@ -3849,8 +3866,21 @@ a.rl-btn-mini { text-decoration: none; }
       const [busySlot, setBusySlot] = useState('')
       const [maxChars, setMaxChars] = useState(4000)
       const [selectedRoot, setSelectedRoot] = useState(rootCommentId || '')
+      const [ctxOpen, setCtxOpen] = useState(false)
+      const ctxRef = useRef(null)
 
-      useEffect(() => { setSelectedRoot(rootCommentId || '') }, [repo, number, rootCommentId])
+      useEffect(() => { setSelectedRoot(rootCommentId || ''); setCtxOpen(false) }, [repo, number, rootCommentId])
+
+      // A popover off the thread head, not a block above the messages: it
+      // closes on an outside click or Escape the same way the ⋯ menu does.
+      useEffect(() => {
+        if (!ctxOpen) return undefined
+        const onDown = (e) => { if (ctxRef.current && !ctxRef.current.contains(e.target)) setCtxOpen(false) }
+        const onKey = (e) => { if (e.key === 'Escape') setCtxOpen(false) }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [ctxOpen])
 
       useEffect(() => {
         if (!repo || number == null) return undefined
@@ -3897,9 +3927,15 @@ a.rl-btn-mini { text-decoration: none; }
       const hasContent = slots.some((s) => String((s && s.content) || '').trim())
       if (!hasContent && !error) return null
 
-      return h('details', { className: 'rl-thread-context' },
-        h('summary', null, h(ChevronIcon, { size: 12 }), '任务上下文'),
-        h('div', { className: 'rl-thread-context-body' },
+      return h('div', { className: 'rl-menu-wrap rl-context-wrap', ref: ctxRef },
+        h('button', {
+          type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn',
+          'aria-haspopup': 'dialog', 'aria-expanded': ctxOpen ? 'true' : 'false',
+          'aria-label': '任务上下文', title: '任务上下文',
+          onClick: () => setCtxOpen((v) => !v),
+        }, h(NoteIcon, { size: 15 })),
+        ctxOpen ? h('div', { className: 'rl-menu rl-context-menu', role: 'dialog', 'aria-label': '任务上下文' },
+          h('div', { className: 'rl-context-title' }, '任务上下文'),
           error ? h('div', { className: 'rl-notice' }, error) : null,
           isChannel && rootOptions && rootOptions.length ? h('select', {
             className: 'rl-select', 'aria-label': '选择消息线程', value: selectedRoot,
@@ -3934,7 +3970,7 @@ a.rl-btn-mini { text-decoration: none; }
                   ),
                 )
               }),
-        ),
+        ) : null,
       )
     }
 
@@ -4373,13 +4409,13 @@ a.rl-btn-mini { text-decoration: none; }
           h('section', { className: 'rl-settings-section' },
             h('h3', { className: 'rl-section-title' }, '协作'),
             h('div', { className: 'rl-group' },
-              [['tasks', '任务'], ['requests', 'Agent 请求'], ['permissions', '权限']].map(navRow),
+              [['members', '成员'], ['tasks', '任务'], ['requests', 'Agent 请求'], ['permissions', '权限']].map(navRow),
             ),
           ),
           h('section', { className: 'rl-settings-section' },
             h('h3', { className: 'rl-section-title' }, '工具'),
             h('div', { className: 'rl-group' },
-              [['branches', '分支'], ['members', '成员'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(navRow),
+              [['branches', '分支'], ['memory', '记忆'], ['activity', 'Agent 动态']].map(navRow),
             ),
           ),
         ),
@@ -4908,7 +4944,7 @@ a.rl-btn-mini { text-decoration: none; }
         try {
           const r = await api('/wake', { method: 'POST', body: { repo, number: detail.number, sessionId: props && props.sessionId } })
           track('agent.wake.ok')
-          setWakeNote(r && r.ok ? '已交给当前 Session 的 Agent' : '')
+          setWakeNote(r && r.ok ? '已交给这条线程的 Agent' : '')
         } catch (e) {
           track('agent.wake.fail')
           setWakeNote('失败：' + String((e && e.message) || e))
@@ -5077,6 +5113,49 @@ a.rl-btn-mini { text-decoration: none; }
           setInviteNote('邀请失败：' + String((e && e.message) || e))
         } finally { setInviting(false) }
       }, [repo, inviting])
+
+      // Invite into a Space (its repository) — optionally into one channel too.
+      // The default channel is 「大厅」 when the Space has one, else none.
+      const [spaceInviteRepo, setSpaceInviteRepo] = useState('')
+      const [spaceInviteDraft, setSpaceInviteDraft] = useState('')
+      const [spaceInviteNote, setSpaceInviteNote] = useState('')
+      const [spaceInviting, setSpaceInviting] = useState(false)
+      const [spaceInviteChannel, setSpaceInviteChannel] = useState('')
+      const spaceRows = (r) => (r === repo ? channels : (spaceChannels[r] || [])) || []
+      const openSpaceInvite = (r) => {
+        if (!r) return
+        if (spaceInviteRepo === r) { setSpaceInviteRepo(''); setSpaceInviteNote(''); return }
+        const rows = spaceRows(r)
+        const lobby = rows.find((c) => String(channelName(c.title) || '') === '大厅')
+        setSpaceInviteRepo(r); setSpaceInviteDraft(''); setSpaceInviteNote('')
+        setSpaceInviteChannel(lobby ? String(lobby.number) : '')
+      }
+      const submitSpaceInvite = async (e) => {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault()
+        const v = spaceInviteDraft.trim()
+        if (!v || !spaceInviteRepo || spaceInviting) return
+        setSpaceInviting(true); setSpaceInviteNote('')
+        try {
+          const body = { repo: spaceInviteRepo, channel: spaceInviteChannel ? Number(spaceInviteChannel) : undefined }
+          if (/@/.test(v)) body.email = v; else body.login = v.replace(/^@/, '')
+          const r = await api('/space/invite', { method: 'POST', body })
+          track('space.invite')
+          const target = spaceLabel(spaceInviteRepo)
+          const inChannel = Boolean(r && r.inChannel && r.number != null)
+          if (r && r.orgInvite) {
+            setSpaceInviteNote(r.orgInvite.pending
+              ? '已邀请 ' + v + ' 进 ' + (r.org || '组织') + '：TA 接受后就能看到这个 Space'
+              : v + ' 已经是 ' + (r.org || '组织') + ' 的成员了')
+          } else if (r && r.repoInvite && r.repoInvite.pending) {
+            setSpaceInviteNote('已邀请 @' + (r.login || v.replace(/^@/, '')) + ' 进 ' + target + '：接受后就能看到这个 Space 的频道' + (inChannel ? '，已加入所选频道' : ''))
+          } else {
+            setSpaceInviteNote('@' + ((r && r.login) || v.replace(/^@/, '')) + ' 已经是 ' + target + ' 的协作者' + (inChannel ? '，已加入所选频道' : ''))
+          }
+          setSpaceInviteDraft('')
+        } catch (err) {
+          setSpaceInviteNote('邀请失败：' + String((err && err.message) || err))
+        } finally { setSpaceInviting(false) }
+      }
 
       if (status.phase === 'loading') return h('div', { className: 'rl-root rl-page' },
         h('div', { className: 'rl-empty' }, '正在连接…'),
@@ -5283,6 +5362,29 @@ a.rl-btn-mini { text-decoration: none; }
         closedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
       )
 
+      // The Space invite form: a GitHub login (or an org email), plus which
+      // channel they also join. Rendered under the Space head / Space row.
+      const spaceInviteForm = (r, rows) => spaceInviteRepo === r ? h('form', { className: 'rl-space-invite', onSubmit: submitSpaceInvite },
+        h('div', { className: 'rl-invite-row' },
+          h('input', {
+            className: 'rl-input rl-invite-input', type: 'text',
+            placeholder: '用户名或邮箱',
+            'aria-label': '邀请进 Space：GitHub 用户名或邮箱',
+            value: spaceInviteDraft, disabled: spaceInviting,
+            onChange: (e) => setSpaceInviteDraft(e.target.value),
+          }),
+          h('button', { type: 'submit', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: spaceInviting || !spaceInviteDraft.trim() }, spaceInviting ? '邀请中…' : '邀请'),
+        ),
+        h('label', { className: 'rl-space-invite-channel' }, '同时加入',
+          h('select', { className: 'rl-input', 'aria-label': '同时加入的频道', value: spaceInviteChannel, disabled: spaceInviting,
+            onChange: (e) => setSpaceInviteChannel(e.target.value) },
+            h('option', { value: '' }, '不加入频道'),
+            (rows || []).map((c) => h('option', { key: c.number, value: String(c.number) }, channelLabel(c.title))),
+          ),
+        ),
+        spaceInviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, spaceInviteNote) : null,
+      ) : null
+
       return h('div', { className: 'rl-root' },
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },
@@ -5312,9 +5414,12 @@ a.rl-btn-mini { text-decoration: none; }
                     teamUnread ? h('span', { className: 'rl-team-unread', 'aria-label': teamUnread + ' 个未读', title: teamUnread + ' 个频道有新消息' }, teamUnread) : null,
                   ),
                   connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
+                  h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '邀请进 Space', title: '邀请进 Space',
+                    onClick: () => openSpaceInvite(teamRepo) }, h(InviteIcon, { size: 15 })),
                   h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
                     onClick: () => openTeamChannel(null) }, h(PlusIcon)),
                 ),
+                teamSpaces.length <= 1 ? spaceInviteForm(teamRepo, teamChannelRows) : null,
                 // One Space → exactly the layout from before (its channels sit
                 // directly under 团队). Several → a row per Space, each
                 // unfolding to its own channels; the active one is the one
@@ -5336,16 +5441,19 @@ a.rl-btn-mini { text-decoration: none; }
                         const active = r === repo
                         const open = active || openSpaces.has(r)
                         return [
-                          h('button', {
-                            key: 'space:' + r, type: 'button',
-                            className: 'rl-project-row rl-space-row' + (active ? ' is-active' : ''),
-                            'aria-expanded': open ? 'true' : 'false',
-                            title: r.replace(/^(?:github|gitee):/i, ''),
-                            onClick: () => { if (active) toggleSpace(r); else openTeamChannel(null, r) },
-                          },
-                            h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
-                            h('span', { className: 'rl-space-name' }, spaceLabel(r)),
-                            view.unread ? h('span', { className: 'rl-team-unread', 'aria-label': view.unread + ' 个未读', title: view.unread + ' 个频道有新消息' }, view.unread) : null,
+                          h('div', { key: 'space:' + r, className: 'rl-space-row-wrap' },
+                            h('button', {
+                              type: 'button',
+                              className: 'rl-project-row rl-space-row' + (active ? ' is-active' : ''),
+                              'aria-expanded': open ? 'true' : 'false',
+                              title: r.replace(/^(?:github|gitee):/i, ''),
+                              onClick: () => { if (active) toggleSpace(r); else openTeamChannel(null, r) },
+                            },
+                              h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
+                              h('span', { className: 'rl-space-name' }, spaceLabel(r)),
+                              view.unread ? h('span', { className: 'rl-team-unread', 'aria-label': view.unread + ' 个未读', title: view.unread + ' 个频道有新消息' }, view.unread) : null,
+                            ),
+                            h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '邀请进 ' + spaceLabel(r), title: '邀请进 ' + spaceLabel(r), onClick: () => openSpaceInvite(r) }, h(InviteIcon, { size: 13 })),
                           ),
                           open
                             ? (view.rows.length
@@ -5358,6 +5466,7 @@ a.rl-btn-mini { text-decoration: none; }
                                   })
                                 : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null, r) }, '还没有频道'))
                             : null,
+                          spaceInviteRepo === r ? spaceInviteForm(r, view.rows) : null,
                         ]
                       }))
                   : null,

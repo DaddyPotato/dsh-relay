@@ -119,6 +119,7 @@ test('simple POST writes forward the parsed body to the service', async () => {
     ['/subscribe', 'setSubscription', { body: { repo: 'acme/c', number: 1, on: false }, expect: { repo: 'acme/c', number: 1, on: false } }],
     // the handler names both invite fields; an absent email arrives as undefined
     ['/channel/invite', 'inviteToChannel', { body: { repo: 'acme/c', number: 1, login: 'bob' }, expect: { repo: 'acme/c', number: 1, login: 'bob', email: undefined } }],
+    ['/space/invite', 'inviteToSpace', { body: { repo: 'acme/c', login: 'bob', channel: 3 }, expect: { repo: 'acme/c', login: 'bob', email: undefined, channel: 3 } }],
     // `on` defaults to true when the body omits it
     ['/subscribe', 'setSubscription', { body: { repo: 'acme/c', number: 2 }, expect: { repo: 'acme/c', number: 2, on: true } }],
     ['/issue/state', 'setIssueState', { body: { repo: 'acme/a', number: 3, state: 'closed' }, expect: { repo: 'acme/a', number: 3, state: 'closed' } }],

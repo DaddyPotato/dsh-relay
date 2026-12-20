@@ -63,10 +63,11 @@ Gitee 已知差异：
 ## 通知与 Agent 协作
 
 - `/relay-inbox` —— 查看待处理通知
-- `/relay-accept <编号>` —— 交给当前 Session 的 Agent
+- `/relay-accept <编号>` —— 交给这条线程的对话里的 Agent
 - `/relay-dismiss <编号>` —— 丢弃
-- 线程 `⋯` → 「让 Agent 直接处理（不经审核）」—— 交给当前默认 Session
+- 线程 `⋯` → 「让 Agent 直接处理（不经审核）」—— 交给这条线程自己的对话（一个线程一个对话）
 - `inbound: steer` —— 跳过收件箱直接投递（仅建议在可信环境）
+- 专属对话会开在仓库所属的 DSH workspace（项目）里（按 git remote 匹配 workspace 目录或它下面的检出）；匹配不到就用默认工作目录
 
 ## Agent 工具
 

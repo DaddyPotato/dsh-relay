@@ -15,6 +15,7 @@ for f in \
   test/watcher.test.mjs \
   test/chat-service.test.mjs \
   test/project.test.mjs \
+  test/workspace-match.test.mjs \
   test/watch-hub.test.mjs \
   test/gitee.test.mjs \
   test/gitee-watcher.test.mjs \

@@ -1,6 +1,6 @@
-// ThreadContextPanel visibility: the "任务上下文" box must not appear as an
-// empty shell on ordinary issues/PRs. It renders for channels always, and
-// for issues/PRs only once at least one slot has content.
+// ThreadContextPanel visibility: the "任务上下文" popover gets a trigger in
+// the thread head only once at least one slot has content (or a read error),
+// so an empty shell never sits above the messages.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { loadClientModule } from './load-client.mjs'
@@ -81,8 +81,9 @@ const empty = SLOT_NAMES.map((s) => [s, ''])
   R.reset()
   nextSlots = [['goal', 'Ship the row redesign'], ...empty.slice(1)]
   const tree = await mount(R, { isChannel: false, rootOptions: [] })
-  assert.equal(tree.type, 'details', 'issue with content renders the details box')
+  assert.equal(tree.type, 'div', 'issue with content renders the trigger wrapper')
   assert.ok(JSON.stringify(tree).includes('任务上下文'))
+  assert.ok(JSON.stringify(tree).includes('aria-haspopup'), 'the trigger announces a popover, not an inline box')
 }
 
 // 3. Channel → same rule: an empty box is a placeholder that explains itself,
@@ -95,8 +96,14 @@ const empty = SLOT_NAMES.map((s) => [s, ''])
   R.reset()
   nextSlots = [['goal', 'Ship it'], ...empty.slice(1)]
   const tree = await mount(R, { isChannel: true, rootOptions: [{ id: 1, label: '@a · hi' }] })
-  assert.equal(tree.type, 'details', 'channel with content renders the box')
-  assert.ok(JSON.stringify(tree).includes('选择消息线程'), 'channel gets the root selector')
+  assert.equal(tree.type, 'div', 'channel with content renders the trigger wrapper')
+  assert.ok(JSON.stringify(tree).includes('任务上下文'))
+  // Open the popover: the channel's per-root selector lives inside it now.
+  const trigger = (function find(n) { if (n == null || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const c of n) { const r = find(c); if (r) return r } return null } if (n.type === 'button' && n.props['aria-label'] === '任务上下文') return n; for (const c of n.children ?? []) { const r = find(c); if (r) return r } return null })(tree)
+  assert.ok(trigger, 'trigger button')
+  trigger.props.onClick()
+  const opened = R.render(mod.ThreadContextPanel, { repo: 'acme/chat', number: 7, isChannel: true, rootOptions: [{ id: 1, label: '@a · hi' }] })
+  assert.ok(JSON.stringify(opened).includes('选择消息线程'), 'channel gets the root selector inside the popover')
 }
 
 // 4. Loading: must not flash an empty box before the fetch resolves.

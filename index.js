@@ -18,6 +18,8 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
@@ -36,6 +38,7 @@ import { AgentActivity } from './lib/agent-activity.js'
 import { mentionRoute } from './lib/mentions.js'
 import { createApiHandler } from './lib/http-api.js'
 import { detectRepoRef , scanLocalRepos  } from './lib/project.js'
+import { findWorkspaceForRepo, sameDirectory } from './lib/workspace-match.js'
 import { WatchHub } from './lib/watch-hub.js'
 import { MemoryStore, SCOPE_SLOTS, SCOPE_LABELS, scopeKey, MAX_SLOT_CHARS } from './lib/memory-store.js'
 import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS } from './lib/memory-context.js'
@@ -605,6 +608,107 @@ export function apply(ctx, config) {
       + '\n\nAfter handling this thread, update memory with relay_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'
   }
 
+  // ---- one conversation per thread ---------------------------------------
+  // A mention wakes the Agent in the thread's own Session, never in whatever
+  // conversation happens to be most recent. The mapping is local, next to the
+  // memory file, so a restart continues the same conversation.
+  const threadSessions = new Map() // `${repo}#${number}` -> sessionId
+  const threadSessionsFile = join(dirname(memoryStore.file), 'thread-sessions.json')
+  let threadSessionsLoaded = false
+  const threadKeyOf = (ev) => String(ev?.repo ?? '').trim().toLowerCase() + '#' + String(ev?.number ?? '').trim()
+  const loadThreadSessions = async () => {
+    if (threadSessionsLoaded) return
+    threadSessionsLoaded = true
+    try {
+      const data = JSON.parse(await readFile(threadSessionsFile, 'utf8'))
+      if (data && data.version === 1 && data.sessions && typeof data.sessions === 'object') {
+        for (const [k, v] of Object.entries(data.sessions)) if (typeof v === 'string' && v) threadSessions.set(k, v)
+      }
+    } catch { /* first run, or an unreadable file: start empty */ }
+  }
+  const saveThreadSessions = async () => {
+    try {
+      await mkdir(dirname(threadSessionsFile), { recursive: true, mode: 0o700 })
+      const tmp = threadSessionsFile + '.' + randomUUID() + '.tmp'
+      await writeFile(tmp, JSON.stringify({ version: 1, sessions: Object.fromEntries(threadSessions) }), { mode: 0o600 })
+      await rename(tmp, threadSessionsFile)
+    } catch (err) { warn('relay: could not save thread sessions', String(err?.message ?? err)) }
+  }
+  const serviceOf = (name) => { try { return typeof ctx.get === 'function' ? ctx.get(name) : ctx[name] } catch { return undefined } }
+
+  /**
+   * The Session that owns a thread's conversation: reused on every later wake
+   * of the same repo#number, created on first need. Returns null when the
+   * runtime has no session controller (headless hosts, tests) so the caller
+   * falls back to the previous delivery target.
+   */
+  /**
+   * The DSH workspace (project) a repo belongs to: the project whose own
+   * directory, or a git checkout inside it, has this repo's remote. Null when
+   * the repo matches no registered workspace (or the host has no registry).
+   */
+  const workspaceForRepo = async (repo) => {
+    if (!repo) return null
+    const reg = serviceOf('workspaceRegistry')
+    if (!reg || typeof reg.list !== 'function') return null
+    let workspaces = []
+    try { workspaces = reg.list() || [] } catch { return null }
+    return findWorkspaceForRepo(repo, {
+      workspaces: workspaces.map((w) => ({ id: w.id, path: w.path, title: w.title })),
+      defaultProvider: state.provider || config.provider || 'github',
+      scanRepo: (dir, defaultProvider) => scanLocalRepos(dir, { defaultProvider, maxDepth: Math.max(1, Number(config.workspaceScanDepth ?? 2)) }),
+    })
+  }
+
+  const threadSessionFor = async (ev) => {
+    await loadThreadSessions()
+    const ctl = serviceOf('sessionController')
+    if (!ctl || typeof ctl.create !== 'function') return null
+    const key = threadKeyOf(ev)
+    // The conversation belongs to the project (DSH workspace) this thread's
+    // repository lives in — not to an ungrouped chat at the profile dir.
+    let project = null
+    try { project = await workspaceForRepo(ev.repo) } catch { project = null }
+    const known = threadSessions.get(key)
+    if (known) {
+      let live = typeof ctx.agents?.get === 'function' ? ctx.agents.get(known) : undefined
+      if (!live && typeof ctl.resolveAgent === 'function') {
+        try {
+          const resolved = await ctl.resolveAgent(known)
+          if (resolved && resolved.agent) live = resolved.agent
+        } catch { /* the Session is gone: make a new one below */ }
+      }
+      if (live) {
+        // A conversation Relay opened before it knew the project's workspace
+        // sits outside it (cwd = the profile dir). Re-home the thread by
+        // opening one in the workspace instead of using the ungrouped chat.
+        const cwd = String(live.session?.header?.cwd || '')
+        if (!project || !cwd || sameDirectory(cwd, project.path)) return known
+      }
+      threadSessions.delete(key)
+    }
+    let created
+    if (project && project.id) created = await ctl.create({ workspaceId: project.id })
+    else if (project && project.path) created = await ctl.create({ cwd: project.path })
+    else {
+      let cwd = ''
+      try { cwd = String(serviceOf('workingDirectory')?.defaultDirectory || '') } catch { /* optional service */ }
+      created = await ctl.create(cwd ? { cwd } : {})
+    }
+    const sid = created && created.sessionId
+    if (!sid) throw new Error('sessionController.create returned no sessionId')
+    threadSessions.set(key, sid)
+    await saveThreadSessions()
+    try {
+      // Name the conversation after the thread so the sidebar says what it is.
+      const title = ('接力 · ' + String(ev.repo).replace(/^(?:github|gitee):/i, '') + '#' + ev.number + (ev.title ? ' · ' + ev.title : '')).slice(0, 80)
+      const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sid) : undefined
+      const titles = serviceOf('sessionTitle')
+      if (agent && agent.session && titles && typeof titles.rename === 'function') titles.rename(agent.session, title)
+    } catch { /* naming is best-effort */ }
+    return sid
+  }
+
   /** Deliver one event into a Session by id; returns { messageId } or { error }. */
   const deliverTo = async (sessionId, ev) => {
     if (ev.reason === 'request' || ev.reason === 'answered') requestWindows.open(sessionId, { reason: ev.reason })
@@ -633,6 +737,14 @@ export function apply(ctx, config) {
 
   /** Deliver an event to the Session that owns the panel; fall back to the default Session. */
   const deliverEvent = async (ev, sessionId) => {
+    // A thread wake gets the thread's own conversation. Request / answer turns
+    // stay where they started: their context and request book live there.
+    if (ev && ev.reason !== 'request' && ev.reason !== 'answered') {
+      try {
+        const threadSid = await threadSessionFor(ev)
+        if (threadSid) return deliverTo(threadSid, ev)
+      } catch (err) { warn('relay: could not open the thread conversation; using the Session', String(err?.message ?? err)) }
+    }
     const requested = typeof sessionId === 'string' && sessionId ? sessionId : ''
     const sid = requested || registry.defaultSessionId()
     if (!sid) return { error: 'no addressable Session on this Host' }
@@ -704,7 +816,9 @@ export function apply(ctx, config) {
       }
     }
     if (config.inbound === 'steer') {
-      const sid = registry.defaultSessionId()
+      let sid = null
+      try { sid = await threadSessionFor(ev) } catch (err) { warn('relay: could not open the thread conversation', String(err?.message ?? err)) }
+      if (!sid) sid = registry.defaultSessionId()
       if (!sid) {
         warn('relay: notification dropped — no addressable Session; it remains unread on GitHub')
         return
@@ -716,18 +830,26 @@ export function apply(ctx, config) {
     log('relay: new notification parked in inbox', `#${entry.seq}`, `${ev.repo}#${ev.number}`, ev.reason, '— run /relay-inbox to review')
   }
 
-  /** Deliver one parked event into the Agent whose composer ran /relay-accept. */
-  const acceptInto = (agent, entry) => {
+  /** Deliver one parked event into its thread's conversation; falls back to the Session whose composer ran /relay-accept. */
+  const acceptInto = async (agent, entry) => {
+    const headline = `GitHub ${String(entry.reason).replace(/_/g, ' ')} in ${entry.repo}#${entry.number}: `
+    let threadSid = null
+    try { threadSid = await threadSessionFor(entry) } catch (err) { warn('relay: could not open the thread conversation', String(err?.message ?? err)) }
+    if (threadSid) {
+      const sent = registry.deliver(threadSid, { headline, text: eventText(entry) })
+      if (!('error' in sent)) return { id: sent.messageId, sessionId: threadSid }
+      warn('relay: thread conversation unavailable, using this Session', String(sent.error))
+    }
     const message = createUserMessage({
       content: [
-        { type: 'text', text: `GitHub ${String(entry.reason).replace(/_/g, ' ')} in ${entry.repo}#${entry.number}: ` },
+        { type: 'text', text: headline },
         { type: 'text', text: eventText(entry) },
       ],
       source: { kind: 'agent-message', form: 'relay', senderSessionId: '' },
     })
     agent.steer(message)
     registry.touch(agent.id)
-    return message.id
+    return { id: message.id, sessionId: agent.id }
   }
 
   const parseSeq = (raw) => {
@@ -749,9 +871,9 @@ export function apply(ctx, config) {
     })
     scope.commands.register({
       name: 'relay-accept',
-      description: 'Deliver a parked GitHub notification into this Session',
+      description: 'Deliver a parked GitHub notification into its thread conversation',
       input: { hint: '<number>' },
-      handler: ({ agent, rawInput }) => {
+      handler: async ({ agent, rawInput }) => {
         const seq = parseSeq(rawInput)
         if (seq === null) return { kind: 'error', text: 'Usage: /relay-accept <number>  (see /relay-inbox)' }
         // Check the destination before taking: a failed delivery must not
@@ -759,13 +881,13 @@ export function apply(ctx, config) {
         if (!agent || typeof agent.steer !== 'function') return { kind: 'error', text: 'No Session to deliver into: run /relay-accept from a Session composer.' }
         const entry = inbox.take(seq)
         if (!entry) return { kind: 'error', text: `No parked GitHub notification #${seq}.` }
-        let id
-        try { id = acceptInto(agent, entry) } catch (err) {
+        let delivered
+        try { delivered = await acceptInto(agent, entry) } catch (err) {
           // Put it back so the human can retry.
           inbox.push(entry)
           return { kind: 'error', text: `Could not deliver #${seq}: ${String(err?.message ?? err)}` }
         }
-        return { kind: 'success', text: `Delivered #${seq} (${entry.repo}#${entry.number}) into this Session (${id}).` }
+        return { kind: 'success', text: `Delivered #${seq} (${entry.repo}#${entry.number}) into its thread conversation (${delivered.sessionId}).` }
       },
     })
     scope.commands.register({
@@ -1659,7 +1781,7 @@ export function apply(ctx, config) {
     return () => { disposed = true; clearInterval(timer) }
   })
 
-  ctx.effect(() => ctx.provide('relay', { inbox, followups, activity, memoryStore, state, onEvent, deliverEvent, formatEntry, projects, permissions, requestBook, tasksFor, dependencyWatcher, conventions, requestWindows, READONLY_TOOLS , memoryInitStart, memoryInitGet, memoryInitSubmit, memoryInitApply, memoryInitCancel }))
+  ctx.effect(() => ctx.provide('relay', { inbox, followups, activity, memoryStore, state, onEvent, deliverEvent, formatEntry, projects, permissions, requestBook, tasksFor, dependencyWatcher, conventions, requestWindows, READONLY_TOOLS , memoryInitStart, memoryInitGet, memoryInitSubmit, memoryInitApply, memoryInitCancel, workspaceForRepo }))
   ctx.effect(() => {
     let disposed = false
     const check = () => {
