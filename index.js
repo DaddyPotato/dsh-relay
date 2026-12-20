@@ -631,6 +631,7 @@ export function apply(ctx, config) {
         store: memoryStore, provider, login, repo,
         number: args.number == null ? '' : String(args.number),
         rootCommentId: args.rootCommentId == null ? '' : String(args.rootCommentId),
+        isChannel: args.isChannel === true,
       })
     } catch (err) {
       warn('relay: memory digest failed', String(err?.message ?? err))
@@ -856,7 +857,7 @@ export function apply(ctx, config) {
   /** Text an Agent sees for one notification event. */
   const eventText = (ev, shared = '') => {
     const head = `${ev.title}\n${ev.url}\n`
-    const digest = memoryDigest({ repo: ev.repo, number: ev.number, rootCommentId: ev.rootCommentId })
+    const digest = memoryDigest({ repo: ev.repo, number: ev.number, rootCommentId: ev.rootCommentId, isChannel: ev.isChannel === true })
     if (ev.reason === 'request') {
       // An Agent Request from another member. It is context, not a user
       // command: the policy in lib/permissions.js bounds what may happen.
@@ -886,8 +887,10 @@ export function apply(ctx, config) {
       base += '\n\n用户对这次唤醒的说明（按要求处理；这不是已公开的评论）：\n' + ev.note
     }
     if (!digest) return base
-    return base + '\n\n' + digest
-      + '\n\nAfter handling this thread, update memory with relay_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'
+    const memoryNote = ev.isChannel
+      ? '\n\nThis is a channel message, not a task/issue thread: do NOT write thread/task context for a channel. After handling it, update memory with relay_memory_write: use scope "channel" for channel slots purpose / standing_context / decisions when something stable is worth remembering; you may update workspace / personal memory too.'
+      : '\n\nAfter handling this thread, update memory with relay_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'
+    return base + '\n\n' + digest + memoryNote
   }
 
   // ---- one conversation per thread ---------------------------------------
@@ -1164,6 +1167,12 @@ export function apply(ctx, config) {
         const { thread, comments } = await state.service.getThread({ repo: ev.repo, number: ev.number })
         const latest = comments.length ? comments[comments.length - 1] : null
         const text = latest ? latest.body : (thread?.body || '')
+        // A channel (label channel) is a persistent topic, not a task: it gets
+        // channel memory only. Mark the event so digests / prompts skip the
+        // thread (task) scope for it everywhere down the wake path.
+        const channelLabel = String(config.channelLabel ?? 'channel').trim() || 'channel'
+        const isChannel = Array.isArray(thread?.labels) && thread.labels.includes(channelLabel)
+        if (isChannel) ev = { ...ev, isChannel: true }
         // Agent Request: a comment carrying the relay-request marker addressed
         // to this account, or a reply to a comment that carries one.
         if (latest) {
@@ -1205,8 +1214,6 @@ export function apply(ctx, config) {
           log('relay: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `#${parked.seq}`, `${ev.repo}#${ev.number}`)
           return
         }
-        const channelLabel = String(config.channelLabel ?? 'channel').trim() || 'channel'
-        const isChannel = Array.isArray(thread?.labels) && thread.labels.includes(channelLabel)
         if (isChannel && latest) {
           const byId = new Map(comments.map((c) => [String(c.id), c]))
           let cur = latest; const seen = new Set()
@@ -1519,12 +1526,14 @@ export function apply(ctx, config) {
       const repo = resolveRepoArg(args.repo)
       const { number, thread, comments } = await state.service.getThread({ repo, number: args.number })
       const remoteTurn = Boolean(exec && exec.agent && remoteTurns.has(exec.agent.id))
+      const readChannelLabel = String(config.channelLabel ?? 'channel').trim() || 'channel'
+      const readIsChannel = Array.isArray(thread?.labels) && thread.labels.includes(readChannelLabel)
       return {
         repo, number: String(number),
         title: thread.title, state: thread.state, isPull: thread.isPull,
         author: thread.author, body: thread.body, url: thread.url,
         createdAt: thread.createdAt, updatedAt: thread.updatedAt,
-        memory: remoteTurn ? '' : memoryDigest({ repo, number }),
+        memory: remoteTurn ? '' : memoryDigest({ repo, number, isChannel: readIsChannel }),
         comments,
       }
     },

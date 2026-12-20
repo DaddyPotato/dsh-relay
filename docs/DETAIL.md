@@ -343,14 +343,14 @@ refs:
 
 ## Agent 记忆（本机）
 
-Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆摘要注入唤醒消息；`relay_read` 也返回同一摘要。Agent 处理完线程后被要求用 `relay_memory_write` 更新线程槽位，也可以把稳定内容写到频道上下文 / 项目上下文 / 我的工作方式。人在右侧栏「记忆」页签（聊天 `⋯` 菜单 →「记忆」）看到一页两块（**我的工作方式 / 项目上下文**），可编辑、清空并恢复历史修订；当前线程的**任务上下文**收在聊天线程标题行的笔记图标里，点开浮层原地编辑（有内容或读取失败时才出现该图标）。Agent 的记忆写入显示在「Agent 动态」。
+Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆摘要注入唤醒消息；`relay_read` 也返回同一摘要。Agent 处理完线程后被要求用 `relay_memory_write` 更新线程槽位（**频道消息不写任务上下文**：频道只需维护频道上下文），也可以把稳定内容写到频道上下文 / 项目上下文 / 我的工作方式。人在右侧栏「记忆」页签（聊天 `⋯` 菜单 →「记忆」）看到一页两块（**我的工作方式 / 项目上下文**），可编辑、清空并恢复历史修订；Issue/PR 线程的**任务上下文**收在线程标题行的笔记图标里（频道里同一个图标是**频道上下文**），点开浮层原地编辑（有内容或读取失败时才出现该图标）。Agent 的记忆写入显示在「Agent 动态」。
 
 | 层级 | 固定槽位 |
 |---|---|
 | 我的工作方式（跨仓库，按 provider+登录用户） | 回复风格 / 协作规则 / 常用背景 |
 | 项目上下文（仓库） | 设计风格与思路 / 需求与边界 / 约定 / 关键决策 |
-| 频道上下文（channel issue，任务上下文） | 频道职责 / 常驻背景 / 已定决议 |
-| 任务上下文（Issue/PR；频道消息串再加根评论 id） | 目标 / 当前状态 / 未决问题 / 下一步 |
+| 频道上下文（channel issue；频道与频道消息只注入这一层，不写任务上下文） | 频道职责 / 常驻背景 / 已定决议 |
+| 任务上下文（仅 Issue/PR 线程；不再用于频道及其消息串） | 目标 / 当前状态 / 未决问题 / 下一步 |
 
 - 存储：本机 `~/.dsh/relay/memory.json`（可用配置 `memoryFile` 覆盖），权限 0600，原子写入；每槽位最多 4000 字符，保留最近 20 条修订。
 - 摘要预算：我的工作方式 800 / 项目上下文 2000 / 频道上下文 600 / 任务上下文 1000 字符；超预算截断并标记「…（已截断）」；空槽位不注入。
@@ -361,12 +361,12 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
 
 2026 年 personal / coding agent 的主流做法已转向 Agent 自己维护可读的 Markdown 记忆文件（Letta Context Repositories、Claude Code auto memory、OpenClaw 的 `MEMORY.md` + 每日笔记），不依赖 embedding。本插件采用同一路线：
 
-- **抽取由同一个 Agent 完成**：Agent 在回复后调用 `relay_memory_write` 更新「我的工作方式 / 项目上下文 / 任务上下文」，不额外调用第二套 LLM。
+- **抽取由同一个 Agent 完成**：Agent 在回复后调用 `relay_memory_write` 更新「我的工作方式 / 项目上下文 / 任务上下文」（频道里更新「频道上下文」，不写任务上下文），不额外调用第二套 LLM。
 - **Markdown 镜像**：每次写入槽位时同步生成可读文件，默认在 `~/.dsh/relay/memory/` 下：
   - `personal/<provider>/<login>.md` → 我的工作方式
   - `workspaces/<provider>/<owner>/<repo>/MEMORY.md` → 项目上下文
   - `workspaces/<provider>/<owner>/<repo>/channels/<number>.md` → 频道上下文
-  - `workspaces/<provider>/<owner>/<repo>/threads/<number>[-<root>].md` → 任务上下文
+  - `workspaces/<provider>/<owner>/<repo>/threads/<number>.md` → 任务上下文（仅 Issue/PR；旧的频道任务上下文记录不再注入）
   - 目录可用配置 `memoryFilesDir` 覆盖；镜像失败不影响 JSON 主存储。
 - **关键词检索**：`relay_memory_search({query, repo?, limit?})` 在当前登录者的个人槽位 + 当前仓库的工作区/频道/线程槽位里做大小写不敏感的全词匹配（所有词都要出现），返回短摘录；不需要 embedding 或向量库。
 - 数据源仍是 `~/.dsh/relay/memory.json`（含修订历史）；Markdown 文件是给人和 git 看的镜像，修改请用面板或 `relay_memory_write`。

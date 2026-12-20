@@ -3483,9 +3483,6 @@ a.rl-btn-mini { text-decoration: none; }
             repo && detail ? h(ThreadContextPanel, {
               repo, number: detail.number,
               isChannel: Boolean(channelActions),
-              rootOptions: channelActions
-                ? roots.map((c) => ({ id: c.id, label: '@' + c.author + ' · ' + String(c.body || '').replace(/\s+/g, ' ').trim().slice(0, 36) }))
-                : [],
             }) : null,
             channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
               h('button', {
@@ -4534,19 +4531,25 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
-    /** Task context inline in the thread header: current thread goal/status/open questions/next steps. */
-    function ThreadContextPanel({ repo, number, rootCommentId, isChannel, rootOptions }) {
+    /**
+     * Context inline in the thread header. An Issue/PR thread edits its
+     * task context (goal/status/open questions/next steps); a channel is a
+     * persistent topic, NOT a task, so it edits channel context instead
+     * (purpose / standing context / decisions). No channel message threads.
+     */
+    function ThreadContextPanel({ repo, number, isChannel }) {
+      const scope = isChannel ? 'channel' : 'thread'
+      const scopeTitle = isChannel ? '频道上下文' : '任务上下文'
       const [slots, setSlots] = useState([])
       const [drafts, setDrafts] = useState({})
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
       const [busySlot, setBusySlot] = useState('')
       const [maxChars, setMaxChars] = useState(4000)
-      const [selectedRoot, setSelectedRoot] = useState(rootCommentId || '')
       const [ctxOpen, setCtxOpen] = useState(false)
       const ctxRef = useRef(null)
 
-      useEffect(() => { setSelectedRoot(rootCommentId || ''); setCtxOpen(false) }, [repo, number, rootCommentId])
+      useEffect(() => { setCtxOpen(false) }, [repo, number, scope])
 
       // A popover off the thread head, not a block above the messages: it
       // closes on an outside click or Escape the same way the ⋯ menu does.
@@ -4562,8 +4565,7 @@ a.rl-btn-mini { text-decoration: none; }
       useEffect(() => {
         if (!repo || number == null) return undefined
         let cancelled = false
-        let url = '/memory?scope=thread&repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(number)
-        if (selectedRoot) url += '&rootCommentId=' + encodeURIComponent(selectedRoot)
+        const url = '/memory?scope=' + scope + '&repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(number)
         setLoading(true); setError(''); setSlots([])
         api(url).then((d) => {
           if (cancelled) return
@@ -4576,7 +4578,7 @@ a.rl-btn-mini { text-decoration: none; }
           setLoading(false)
         }).catch((e) => { if (!cancelled) { setError(String((e && e.message) || e)); setLoading(false) } })
         return () => { cancelled = true }
-      }, [repo, number, selectedRoot])
+      }, [repo, number, scope])
 
       const applyResult = (d) => {
         if (!d || !Array.isArray(d.slots)) return
@@ -4588,19 +4590,15 @@ a.rl-btn-mini { text-decoration: none; }
       const saveSlot = (slot) => {
         if (busySlot) return
         setBusySlot(slot); setError('')
-        const body = { repo, number, scope: 'thread', slot, content: drafts[slot] ?? '' }
-        if (selectedRoot) body.rootCommentId = selectedRoot
+        const body = { repo, number, scope, slot, content: drafts[slot] ?? '' }
         api('/memory/write', { method: 'POST', body })
           .then(applyResult)
           .catch((e) => setError(String((e && e.message) || e)))
           .finally(() => setBusySlot(''))
       }
 
-      // The box appears only once a slot has content — on issues AND on
-      // channels. An empty "任务上下文" shell above the messages is a
-      // placeholder that explains itself; it also sat on top of the first
-      // message's hover actions. While loading, render nothing so no empty
-      // box flashes.
+      // The control appears only once a slot has content. While loading,
+      // render nothing so no empty box flashes.
       const hasContent = slots.some((s) => String((s && s.content) || '').trim())
       if (!hasContent && !error) return null
 
@@ -4608,19 +4606,12 @@ a.rl-btn-mini { text-decoration: none; }
         h('button', {
           type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn',
           'aria-haspopup': 'dialog', 'aria-expanded': ctxOpen ? 'true' : 'false',
-          'aria-label': '任务上下文', title: '任务上下文',
+          'aria-label': scopeTitle, title: scopeTitle,
           onClick: () => setCtxOpen((v) => !v),
         }, h(NoteIcon, { size: 15 })),
-        ctxOpen ? h('div', { className: 'rl-menu rl-context-menu', role: 'dialog', 'aria-label': '任务上下文' },
-          h('div', { className: 'rl-context-title' }, '任务上下文'),
+        ctxOpen ? h('div', { className: 'rl-menu rl-context-menu', role: 'dialog', 'aria-label': scopeTitle },
+          h('div', { className: 'rl-context-title' }, scopeTitle),
           error ? h('div', { className: 'rl-notice' }, error) : null,
-          isChannel && rootOptions && rootOptions.length ? h('select', {
-            className: 'rl-select', 'aria-label': '选择消息线程', value: selectedRoot,
-            onChange: (e) => setSelectedRoot(e.target.value),
-          },
-            h('option', { value: '' }, '基础线程'),
-            rootOptions.map((r) => h('option', { key: r.id, value: String(r.id) }, r.label)),
-          ) : null,
           loading && !slots.length
             ? h('div', { className: 'rl-meta' }, '正在读取…')
             : slots.map((slot) => {

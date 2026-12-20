@@ -146,6 +146,26 @@ await t('MemoryContext resolves four scopes in order and omits empty ones', asyn
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+await t('a channel resolves channel context only — no task/thread context for a persistent topic', async () => {
+  const { dir, file } = await tmpFile()
+  try {
+    const s = new MemoryStore({ file }); await s.load()
+    await s.write({ key: scopeKey({ scope: 'channel', repo: 'acme/chat', number: 2 }), slot: 'purpose', content: '常驻社区话题' })
+    await s.write({ key: scopeKey({ scope: 'thread', repo: 'acme/chat', number: 2 }), slot: 'status', content: '旧的误写任务上下文' })
+    await s.write({ key: scopeKey({ scope: 'thread', repo: 'acme/chat', number: 2, rootCommentId: 55 }), slot: 'goal', content: '频道消息的任务上下文' })
+    const layers = resolveScopes({ store: s, provider: 'github', login: 'me', repo: 'acme/chat', number: 2, isChannel: true })
+    assert.deepEqual(layers.map((x) => x.scope), ['personal', 'workspace', 'channel'].filter((x) => layers.some((l) => l.scope === x)))
+    assert.ok(layers.some((x) => x.scope === 'channel'))
+    assert.ok(!layers.some((x) => x.scope === 'thread'), 'channel gets no thread/task scope')
+    const d = buildDigest({ store: s, provider: 'github', login: 'me', repo: 'acme/chat', number: 2, rootCommentId: 55, isChannel: true })
+    assert.ok(d.includes('常驻社区话题'))
+    assert.ok(!d.includes('任务上下文') && !d.includes('旧的误写任务上下文') && !d.includes('频道消息的任务上下文'))
+    // an ordinary issue thread at the same number still gets thread scope
+    const issue = resolveScopes({ store: s, provider: 'github', login: 'me', repo: 'acme/chat', number: 2 })
+    assert.ok(issue.some((x) => x.scope === 'thread'))
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 await t('MemoryContext truncates over-budget slots and skips missing scopes', async () => {
   const { dir, file } = await tmpFile()
   try {

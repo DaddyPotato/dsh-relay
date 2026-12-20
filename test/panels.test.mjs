@@ -641,6 +641,39 @@ await t('ThreadContextPanel: inline textareas, save a changed slot, report error
   assert(/memory offline/.test(show(tree)), 'load error is shown')
 })
 
+await t('ThreadContextPanel: a channel edits channel context (purpose/standing context/decisions), never task context or per-message threads', async () => {
+  const slots = [
+    { slot: 'purpose', label: '频道职责', content: '常驻社区话题', updatedAt: 1, updatedBy: 'human', revisions: [] },
+    { slot: 'standing_context', label: '常驻背景', content: '', updatedAt: null, updatedBy: '', revisions: [] },
+    { slot: 'decisions', label: '已定决议', content: '', updatedAt: null, updatedBy: '', revisions: [] },
+  ]
+  routes = {
+    '/memory?scope=channel': { provider: 'github', scope: 'channel', key: 'channel:github:acme/chat#11', slots, limits: { maxSlotChars: 4000 } },
+    '/memory/write': { ok: true, scope: 'channel', slot: 'standing_context', label: '常驻背景', updatedAt: 2, updatedBy: 'human', slots },
+  }
+  const props = { repo: 'acme/chat', number: 11, isChannel: true }
+  let tree = await mount(mod.ThreadContextPanel, props)
+  const trigger = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '频道上下文')[0]
+  assert(trigger, 'channel header shows a 频道上下文 trigger, not 任务上下文')
+  assert(!findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '任务上下文').length, 'no task context on a channel')
+  trigger.props.onClick()
+  tree = await settle(mod.ThreadContextPanel, props)
+  const s = show(tree)
+  assert(/频道上下文/.test(s) && /频道职责/.test(s) && /常驻背景/.test(s) && /已定决议/.test(s), 'channel slots shown')
+  assert(!/任务上下文/.test(s) && !/目标/.test(s) && !/选择消息线程/.test(s), 'no task slots / message-thread selector in a channel')
+  assert(calls.some((c) => c.u.includes('/memory?scope=channel') && c.u.includes('number=11')), 'fetches scope=channel')
+  const tas = findAll(tree, (n) => n.type === 'textarea')
+  assert.equal(tas.length, 3, 'one editor per channel slot')
+  tas[1].props.onChange({ target: { value: '欢迎新成员' } })
+  tree = await settle(mod.ThreadContextPanel, props)
+  const save = findAll(tree, (n) => n.type === 'button' && /^保存$/.test(texts(n).join(''))).filter((b) => !b.props.disabled)[0]
+  assert(save, 'edited channel slot can be saved')
+  save.props.onClick()
+  tree = await settle(mod.ThreadContextPanel, props)
+  const wrote = calls.filter((c) => c.method === 'POST' && c.u.includes('/memory/write')).pop()
+  assert(wrote && wrote.body.scope === 'channel' && wrote.body.slot === 'standing_context' && !('rootCommentId' in wrote.body), 'writes channel scope without a message-thread root')
+})
+
 await t('Welcome: both actions fire; ThreadList empty/error/loading states', async () => {
   const fired = []
   let tree = await mount(mod.Welcome, { onNewChannel: () => fired.push('channel'), onNewIssue: () => fired.push('issue') })
