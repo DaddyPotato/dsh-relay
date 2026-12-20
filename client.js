@@ -52,6 +52,12 @@ window.__ModuleLoader__.load({
     const EN = {
       "已切换": "Switched",
       "当前项目": "Current project",
+      "DSH 项目": "DSH project",
+      "当前 Session": "Current Session",
+      "当前线程": "Current thread",
+      "外部线程": "External thread",
+      "未绑定仓库": "No repository attached",
+      "工作目录": "Working directory",
       "默认": "Default",
       "← 回到当前项目": "← Back to current project",
       "← 回到默认": "← Back to default",
@@ -1970,6 +1976,11 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-repo-strip.rl-repo-strip--inline { flex: 0 1 auto; min-width: 0; }
 .rl-repo-strip--inline .rl-repo-name { font-weight: 500; color: var(--rl-muted); }
 .rl-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-project-context { display: flex; align-items: flex-start; gap: 8px; min-width: 0; margin: 0 4px 8px; padding: 8px 10px; border-left: 2px solid var(--rl-accent); background: var(--rl-surface); }
+.rl-project-context-icon { flex: 0 0 auto; color: var(--rl-accent-ink); padding-top: 1px; }
+.rl-project-context-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rl-project-context-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 650; line-height: 1.35; }
+.rl-project-context-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.45; }
 
 /* =====================================================================
    Chat — sidebar (one divider, one text edge at 8 + 10px)
@@ -2119,9 +2130,7 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-channel-tag { display: inline-flex; align-items: center; align-self: flex-start; max-width: 100%; min-height: 32px; padding: 4px 12px; border-radius: var(--rl-pill); font-size: var(--rl-fs-13-5); font-weight: 700; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-sub { appearance: none; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
 .rl-sub:hover, .rl-sub.is-on { background: var(--rl-tint); color: var(--rl-accent-ink); }
-.rl-title-link { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--rl-r-action); color: var(--rl-muted); text-decoration: none; }
-.rl-title-link:hover { background: var(--rl-hover); color: var(--rl-ink); }
-.rl-title-link svg { display: block; }
+a.rl-menu-item { text-decoration: none; }
 .rl-menu-wrap { position: relative; flex: 0 0 auto; }
 .rl-topic { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.5; }
 /* the issue body is the report itself: one tinted block at the top of the flow */
@@ -2727,6 +2736,45 @@ a.rl-btn-mini { text-decoration: none; }
         : h(RepoStatusStrip, { ...strip, repo, onBack: repoStore.back, variant: 'inline' })
     }
 
+    function shortProjectPath(path) {
+      const value = String(path || '').trim()
+      if (!value) return ''
+      const parts = value.split('/').filter(Boolean)
+      return parts.length > 2 ? '…/' + parts.slice(-2).join('/') : value
+    }
+
+    /** The DSH workspace is the work anchor; the remote thread is only one place it reaches. */
+    function ProjectContextLine({ context, activeRepo, projectRepo, repoSource }) {
+      const workspace = context && context.workspace
+      const workspaceTitle = String((workspace && workspace.title) || '').trim()
+        || shortProjectPath(workspace && workspace.path)
+        || tr('未绑定仓库')
+      const sessionTitle = String(context && context.session && context.session.title || '').trim()
+      const anchorRepo = String((context && context.repo) || projectRepo || '').trim()
+      const currentRepo = String(activeRepo || '').trim()
+      const external = Boolean(anchorRepo && currentRepo && repoRefKeyForContext(anchorRepo) !== repoRefKeyForContext(currentRepo))
+      if (!workspace && !context?.cwd && !anchorRepo) return null
+      const details = []
+      if (context?.cwd) details.push(tr('工作目录') + ' ' + shortProjectPath(context.cwd))
+      if (anchorRepo) details.push(anchorRepo.replace(/^(?:github|gitee):/i, ''))
+      if (sessionTitle) details.push(tr('当前 Session') + ' · ' + sessionTitle)
+      if (external) details.push(tr('当前线程') + ' · ' + currentRepo.replace(/^(?:github|gitee):/i, '') + ' · ' + tr('外部线程'))
+      else if (repoSource === 'project' && currentRepo) details.push(tr('当前线程') + ' · ' + tr('当前项目'))
+      return h('div', { className: 'rl-project-context', role: 'status', 'aria-label': tr('项目上下文'), title: details.join(' · ') },
+        h('span', { className: 'rl-project-context-icon', 'aria-hidden': 'true' }, h(NoteIcon, { size: 15 })),
+        h('div', { className: 'rl-project-context-copy' },
+          h('div', { className: 'rl-project-context-title' }, tr('DSH 项目') + ' · ' + workspaceTitle),
+          details.length ? h('div', { className: 'rl-project-context-meta' }, details.join(' · ')) : null,
+        ),
+      )
+    }
+
+    function repoRefKeyForContext(repo) {
+      const raw = String(repo || '').trim()
+      const match = /^(github|gitee):(.+)$/i.exec(raw)
+      return (match ? match[1].toLowerCase() : 'github') + ':' + (match ? match[2] : raw).toLowerCase()
+    }
+
     function ThreadList({ threads, selected, onSelect, loading, error }) {
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'rl-empty rl-error' }, error)
@@ -3230,6 +3278,8 @@ a.rl-btn-mini { text-decoration: none; }
         ))
       if (!detail) return h('div', { className: 'rl-main' }, backButton, h('div', { className: 'rl-empty' }, '选择一个频道'))
       const t = detail.thread
+      const sourceUrl = !channelActions && t.url
+      const sourceProvider = repoProvider(repo, providerBase === 'https://gitee.com' ? 'gitee' : 'github')
       // A channel's tag takes its pastel from the name, the way an avatar does from its author.
       const channelTone = avatarTone(channelName(t.title))
       const mentionMatch = /(?:^|\s)@([A-Za-z0-9_.-]*)$/.exec(draft || '')
@@ -3553,13 +3603,6 @@ a.rl-btn-mini { text-decoration: none; }
             channelActions
               ? h('span', { className: 'rl-grow' }, h('span', { className: 'rl-channel-tag', style: { background: channelTone[0], color: channelTone[1] }, title: repoInfo && repoInfo.private === false ? '公开频道：所有人都能看到' : undefined }, channelName(t.title)))
               : h('span', { className: 'rl-grow' }, '#' + t.number + ' · ' + t.title),
-            // The panel only shows the conversation; open the full issue/PR
-            // on the provider for diffs, checks and everything else.
-            !channelActions && t.url ? h('a', {
-              className: 'rl-title-link', href: t.url, target: '_blank', rel: 'noreferrer noopener',
-              title: openLinkTitle({ provider: repoProvider(repo), private: repoInfo && repoInfo.private, login: viewerLogin }),
-              'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
-            }, h(ExternalIcon)) : null,
             // Visibility is a quiet glyph, not a word: a lock on a private channel,
             // explained on hover. 公开 is the default — the channel tag carries it as a tooltip.
             channelActions && repoInfo && repoInfo.private === true
@@ -3577,13 +3620,18 @@ a.rl-btn-mini { text-decoration: none; }
               title: '在新窗口打开', 'aria-label': '在新窗口打开',
               onClick: () => popoutStore.open({ repo, number: detail.number, title: t.title }),
             }, h(ExternalIcon)) : null,
-            channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
+            channelActions || issueActions || sourceUrl ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
               h('button', {
                 type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn',
                 'aria-haspopup': 'menu', 'aria-expanded': channelMenuOpen ? 'true' : 'false', 'aria-label': '更多',
                 onClick: () => setChannelMenuOpen((v) => !v),
               }, h(MoreIcon)),
               channelMenuOpen ? h('div', { className: 'rl-menu rl-thread-menu', role: 'menu' },
+                sourceUrl ? h('a', {
+                  role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich', href: sourceUrl,
+                  target: '_blank', rel: 'noreferrer noopener', onClick: () => setChannelMenuOpen(false),
+                  title: openLinkTitle({ provider: sourceProvider, private: repoInfo && repoInfo.private, login: viewerLogin }),
+                }, h(ExternalIcon, { size: 15 }), openLinkTitle({ provider: sourceProvider })) : null,
                 channelActions ? [
                   h('button', { key: 'edit', type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich', onClick: () => { setChannelMenuOpen(false); channelActions.onEdit() } },
                     h(EditIcon, { size: 15 }), '编辑频道'),
@@ -5509,6 +5557,7 @@ a.rl-btn-mini { text-decoration: none; }
       }, [accountPickerOpen])
       // This Session's git remote as resolved by the Host ('' until known or none).
       const [projectRepo, setProjectRepo] = useState('')
+      const [projectContext, setProjectContext] = useState(null)
       // Repositories explicitly treated as Projects. A project keeps its own
       // channels when one is created; it must never be reclassified into the
       // Guild just because it now carries channel issues.
@@ -5678,6 +5727,8 @@ a.rl-btn-mini { text-decoration: none; }
         setRepo('')
         setRepoSource('')
         setThreadRepo('')
+        setProjectContext(null)
+        setProjectRepo('')
       }, [props && props.sessionId])
 
       // Team channels live under 团队. A Space is a named group of GitHub
@@ -5753,11 +5804,12 @@ a.rl-btn-mini { text-decoration: none; }
       // directory -> git remote -> GitHub repo. Only records the answer.
       useEffect(() => {
         const sid = props && props.sessionId
-        if (!sid) return undefined
+        if (!sid) { setProjectRepo(''); setProjectContext(null); return undefined }
         let cancelled = false
         api('/project?sessionId=' + encodeURIComponent(sid)).then((d) => {
           if (!cancelled) {
             const r = (d && d.repo) || ''
+            setProjectContext(d && typeof d === 'object' ? d : null)
             setProjectRepo(r)
             if (r) markProjectRepo(r)
           }
@@ -6698,6 +6750,7 @@ a.rl-btn-mini { text-decoration: none; }
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },
             h('div', { className: 'rl-sidebar-scroll' },
+              h(ProjectContextLine, { context: projectContext, activeRepo: repo, projectRepo, repoSource }),
               // The sidebar's first row is the way into 跟进; the Relay mark
               // leads the 团队 head below instead of owning a brand row.
               h('button', {
@@ -7898,6 +7951,8 @@ a.rl-btn-mini { text-decoration: none; }
       FollowupForm,
       WorkspacePicker,
       RepoStatusStrip,
+      ProjectContextLine,
+      shortProjectPath,
       dayDividers,
       sameSelection,
       pickDefaultSelection,

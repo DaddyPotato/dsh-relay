@@ -328,6 +328,27 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
   }
   const P = (over) => mod.ThreadView({ ...base, ...over })
 
+  await t('ThreadView: keep the Relay pop-out visible and put the provider link in More', async () => {
+    for (const host of ['GitHub', 'Gitee']) {
+      const url = `https://${host.toLowerCase()}.com/acme/chat/issues/11`
+      const props = { ...base, providerBase: new URL(url).origin, issueActions: host === 'GitHub' ? null : { canClose: false }, detail: { ...detail, thread: { ...thread, url } } }
+      let tree = await mount(P, props)
+      assert.equal(findAll(tree, n => n.props?.['aria-label'] === '在新窗口打开').length, 1)
+      assert.equal(findAll(tree, n => n.props?.href === url).length, 0, 'no second open icon in the header')
+      findButton(tree, /^更多$/).props.onClick()
+      tree = await settle(P, props)
+      const links = findAll(tree, n => n.type === 'a' && n.props.role === 'menuitem' && n.props.href === url)
+      assert.equal(links.length, 1)
+      assert(show(links[0]).includes(`在 ${host} 打开`))
+      assert.equal(links[0].props.target, '_blank')
+    }
+    const channelActions = { onEdit() {}, onArchive() {}, archived: false, pinned: false, onTogglePin() {}, invited: false }
+    const channel = await mount(P, { ...base, channelActions, detail: { ...detail, thread: { ...thread, title: '#后端', url: thread.url } } })
+    findButton(channel, /^更多$/).props.onClick()
+    const openedChannel = await settle(P, { ...base, channelActions, detail: { ...detail, thread: { ...thread, title: '#后端', url: thread.url } } })
+    assert.equal(findAll(openedChannel, n => n.type === 'a' && n.props.href === thread.url).length, 0, 'channel menus never jump to the provider')
+  })
+
   await t('ThreadView: renders roots, groups, a reply thread and the Agent identity', async () => {
     const tree = await mount(P, {})
     const s = show(tree)
