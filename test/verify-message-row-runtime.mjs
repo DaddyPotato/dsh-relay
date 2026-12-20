@@ -141,7 +141,7 @@ assert.ok(!json.includes('rl-reaction-picker'), 'picker stays closed at rest')
 assert.ok(json.includes('rl-composer-tools'), 'composer toolbar is rendered')
 assert.ok(!/className":"rl-tool-b"|className":"rl-tool-i"|className":"rl-tool-code"/.test(json), 'no letter-as-icon tool classes remain')
 const toolSvgs = (json.match(/rl-composer-tools"[\s\S]*?rl-composer-actions"/) || [''])[0]
-assert.equal((toolSvgs.match(/"type":"svg"/g) || []).length, 1, 'composer toolbar has one svg (提及); the format tools now live behind the Aa menu')
+assert.equal((toolSvgs.match(/"type":"svg"/g) || []).length, 2, 'composer toolbar has two svgs (image + 提及); the format tools now live behind the Aa menu')
 // Count may be a bare number in the tree, so capture any primitive.
 const texts = (re) => [...json.matchAll(re)].map((m) => String(m[1]))
 // Message head: the login is a name label, not a mention — no leading @ (the
