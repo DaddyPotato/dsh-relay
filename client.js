@@ -1652,7 +1652,7 @@ window.__ModuleLoader__.load({
      * replies stay grouped together instead of becoming unrelated roots.
      * A deleted leaf with no replies leaves no trace in the API.
      */
-    function withDeletedTombstones(comments) {
+    function withDeletedTombstones(comments, { hasEarlier = false } = {}) {
       const rows = Array.isArray(comments) ? comments : []
       const present = new Set(rows.map((c) => String(c.id)))
       const ghosts = new Map()
@@ -1662,7 +1662,7 @@ window.__ModuleLoader__.load({
         let ghost = null
         if (parentKey && !present.has(parentKey)) {
           if (!ghosts.has(parentKey)) {
-            ghost = { id: 'deleted:' + parentKey, deleted: true, author: '', body: '', createdAt: '', replyTo: null }
+            ghost = { id: 'deleted:' + parentKey, deleted: true, unloaded: Boolean(hasEarlier), author: '', body: '', createdAt: '', replyTo: null }
             ghosts.set(parentKey, ghost)
             out.push(ghost)
           }
@@ -3281,7 +3281,7 @@ a.rl-btn-mini { text-decoration: none; }
       // Group flat comments into Slack-like threads using replyTo (hidden marker).
       // A deleted parent is represented by an empty tombstone when replies still
       // reference it, so they stay together under "该帖子已删除".
-      const timeline = withDeletedTombstones(comments)
+      const timeline = withDeletedTombstones(comments, { hasEarlier })
       const byId = new Map(timeline.map((c) => [c.id, c]))
       const rootIdOf = new Map()
       const roots = []
@@ -3340,7 +3340,7 @@ a.rl-btn-mini { text-decoration: none; }
                   : marks.agent ? h(SparkIcon, { size: 15 }) : String(c.author || '?').slice(0, 1).toUpperCase(),
               ),
           h('div', { className: 'rl-msg-body' },
-            ...(deleted ? [h('div', { className: 'rl-msg-deleted-text' }, '该帖子已删除')] : [
+            ...(deleted ? [h('div', { className: 'rl-msg-deleted-text' }, c.unloaded ? '更早的消息未加载' : '该帖子已删除')] : [
             grouped ? null : h('div', { className: 'rl-msg-head' },
               h(AuthorButton, {
                 id: 'h:' + c.id,
@@ -5277,6 +5277,11 @@ a.rl-btn-mini { text-decoration: none; }
       }), [])
       const [lang, setLang] = useState(activeLang())
       useEffect(() => subscribeLang(() => setLang(activeLang())), [])
+      // 切走 Relay 标签：浮窗自动收成只剩标题栏；切回来再展开。
+      useEffect(() => {
+        popoutStore.expand()
+        return () => { popoutStore.collapse() }
+      }, [])
       const go = (v) => {
         if (!RELAY_VIEWS[v]) return
         if (v !== view) track('view.' + v)
@@ -5324,8 +5329,8 @@ a.rl-btn-mini { text-decoration: none; }
     // 系统浏览器（没有宿主会话）→ 401。也不放在 RelayShell 里 —— 切到别的
     // DSH 标签时 Relay 会被卸载，浮窗必须还活着，所以自己建 DOM + 内联样式。
     const popoutStore = (() => {
-      let el = null
-      const close = () => { if (el) { try { el.remove() } catch { /* already gone */ } el = null } }
+      let current = null
+      const close = () => { if (current) { try { current.d.remove() } catch { /* already gone */ } current = null } }
       const open = ({ repo, number, title }) => {
         close()
         if (typeof document === 'undefined' || !document.body) return
@@ -5383,13 +5388,44 @@ a.rl-btn-mini { text-decoration: none; }
           d.style.width = Math.max(300, (window.innerWidth || 1280) - 16) + 'px'
           d.style.height = Math.max(240, (window.innerHeight || 800) - 16) + 'px'
         })
+        // Collapsed = just the title bar (click it to expand). Leaving the Relay
+        // tab collapses it; coming back expands it.
+        let collapsed = false
+        let savedRect = null
+        const collapse = () => {
+          if (collapsed || !current) return
+          collapsed = true
+          savedRect = { left: d.style.left, top: d.style.top, width: d.style.width, height: d.style.height }
+          d.style.width = 'auto'
+          d.style.height = 'auto'
+          fr.style.display = 'none'
+          grip.style.display = 'none'
+          bar.style.borderBottom = '0'
+          bar.style.cursor = 'pointer'
+          bar.title = '点击展开'
+        }
+        const expand = () => {
+          if (!collapsed) return
+          collapsed = false
+          if (savedRect) { d.style.left = savedRect.left; d.style.top = savedRect.top; d.style.width = savedRect.width; d.style.height = savedRect.height }
+          fr.style.display = ''
+          grip.style.display = ''
+          bar.style.borderBottom = ''
+          bar.style.cursor = ''
+          bar.title = ''
+        }
+        bar.addEventListener('click', () => { if (collapsed) expand() })
         d.appendChild(bar)
         d.appendChild(fr)
         d.appendChild(grip)
         document.body.appendChild(d)
-        el = d
+        current = { d, collapse, expand }
       }
-      return { open, close }
+      return {
+        open, close,
+        collapse: () => { if (current) current.collapse() },
+        expand: () => { if (current) current.expand() },
+      }
     })()
 
     const viewRequestStore = (() => {

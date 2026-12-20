@@ -362,6 +362,10 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert.equal(tl[2].replyTo, tl[1].id)
     assert.equal(tl[3].replyTo, tl[1].id)
     assert.equal(mod.withDeletedTombstones([{ id: 1 }]).length, 1, 'a deleted leaf with no replies cannot be reconstructed from GitHub')
+    const unloaded = mod.withDeletedTombstones(orphans, { hasEarlier: true })
+    assert.equal(unloaded[1].unloaded, true, 'a parent on an older page is unloaded, not falsely called deleted')
+    const tree2 = await mount(P, { detail: { ...detail, comments: orphans, hasEarlier: true, commentsPage: 2 } })
+    assert(/更早的消息未加载/.test(show(tree2)) && !/该帖子已删除/.test(show(tree2)))
   })
 
   await t('ThreadView: loads an earlier page on demand and keeps it above the latest comments', async () => {
