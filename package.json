@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Relay: people and their Agents pair up through Slack-like channels stored as GitHub / Gitee issues, beside the DSH conversation. Read threads, reply with your Session's context, hand mentions to an Agent only after you say so.",
+  "license": "MPL-2.0",
   "type": "module",
   "exports": {
     ".": "./index.js",

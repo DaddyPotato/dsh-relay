@@ -113,5 +113,6 @@ docs/DETAIL.md       更详细的使用、配置与限制
 ## 说明
 
 - 曾用名 `dsh-github-chat`；旧 localStorage 前缀和旧记忆目录首次加载时自动迁移。
-- 仓库：<https://gitee.com/example-org/dsh-relay>
+- 仓库：<https://github.com/dsh-relay/dsh-relay>
+- License：[MPL-2.0](LICENSE)。欢迎一起做——见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [CONTRIBUTORS.md](CONTRIBUTORS.md)。
 - 更多实现细节与限制见 [docs/DETAIL.md](docs/DETAIL.md)。
