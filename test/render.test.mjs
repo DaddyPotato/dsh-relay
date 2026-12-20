@@ -379,5 +379,49 @@ assert(!/rl-identity/.test(flat), 'the sidebar no longer carries the signed-in i
   hooks = []; cursor = 0; pending = []; lastHookCount = null
 }
 
+// ---- Scenario: two named Spaces side by side --------------------------------
+{
+  const fetch0 = globalThis.fetch
+  const ls0 = globalThis.localStorage
+  const meTwo = { ...me, repos: ['acme/chat', 'dsh-relay/dsh-chat'], chatRepo: 'acme/chat', spaces: [{ name: '团队', orgs: ['acme'] }, { name: '社区', orgs: ['dsh-relay'] }] }
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    const j = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
+    if (u.includes('/channels?repo=dsh-relay%2Fdsh-chat')) return j({ channels: [{ ...channel, number: 31, title: '#后端', assignees: ['me'], updatedAt: '2026-12-19T12:00:00Z' }] })
+    if (u.includes('/thread?')) { const num = Number((/number=(\d+)/.exec(u) || [])[1]) || 11; return j({ repo: 'acme/chat', number: num, thread: { number: num, title: '#t' + num, state: 'open', author: 'me', comments: 0 }, comments: [] }) }
+    if (u.includes('/me')) return j(meTwo)
+    if (u.includes('/channels')) return j({ channels: [channel] })
+    if (u.includes('/threads')) return j({ threads: [] })
+    if (u.includes('/inbox')) return j({ entries: [] })
+    if (u.includes('/events')) return { ok: false, status: 503 }
+    return j({})
+  }
+  hooks = []; cursor = 0; pending = []; lastHookCount = null
+  let t = render()
+  for (let i = 0; i < 5; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
+  let f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
+  assert((f.match(/"className":"rl-team(?: is-active)?"/g) || []).length === 2, 'every configured Space has its own head')
+  assert(f.includes('"团队"') && f.includes('"社区"'), 'both Space names are rendered')
+  assert((f.match(/rl-space-channels/g) || []).length >= 2, 'both Spaces show their channel list')
+  assert(/#大厅/.test(f) && /#后端/.test(f), 'channels from both Spaces are listed')
+  assert((f.match(/aria-label":"Space 操作"/g) || []).length === 2, 'each Space has its own + menu')
+  // Fold the second Space only: its channels go, the first Space is untouched.
+  const toggles = []
+  ;(function find(n) { if (!n || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(find); return }
+    if (n.type === 'button' && /rl-section-toggle/.test(String(n.props?.className))) toggles.push(n)
+    for (const c of n.children ?? []) find(c) })(expand(t))
+  const second = toggles.find((b) => JSON.stringify(b.children ?? []).includes('社区'))
+  assert(!!second, 'the second Space has a fold toggle')
+  second.props.onClick()
+  for (let i = 0; i < 2; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
+  f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
+  assert(!/#后端/.test(f), 'folding the second Space hides its channels')
+  assert(/#大厅/.test(f), 'the first Space stays open')
+  assert((f.match(/rl-team-unread/g) || []).length >= 1, 'a folded Space still shows its unread count')
+  globalThis.fetch = fetch0
+  globalThis.localStorage = ls0
+  hooks = []; cursor = 0; pending = []; lastHookCount = null
+}
+
 console.log(`client render: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
 process.exit(process.exitCode ?? 0)

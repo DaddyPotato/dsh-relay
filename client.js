@@ -3368,10 +3368,14 @@ a.rl-btn-mini { text-decoration: none; }
     }
 
     /** Slack-style channel list: each row is a channel issue in the chat repo. */
-    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onPin, onNew, limit = 4, selectedRepo = '' }) {
+    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onPin, onNew, limit = 4, selectedRepo = '', expanded, onToggleExpand }) {
       // A sidebar list stays short: four channels, then one quiet "还有 N 个"
       // line. Expanding is per-list; a long list never pushes Projects away.
-      const [showAll, setShowAll] = useState(false)
+      // Controlled from above when the parent needs the fold to survive a repo switch
+      // (switching channel briefly unmounts the list; the fold must not collapse).
+      const [showAllLocal, setShowAllLocal] = useState(false)
+      const showAll = expanded === undefined ? showAllLocal : Boolean(expanded)
+      const toggleShowAll = () => { if (onToggleExpand) onToggleExpand(); else setShowAllLocal((v) => !v) }
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'rl-empty rl-error' }, error)
       if (!channels.length) return h('div', { className: 'rl-empty rl-empty-action' },
@@ -3438,7 +3442,7 @@ a.rl-btn-mini { text-decoration: none; }
         channels.length > limit ? h('button', {
           type: 'button', className: 'rl-show-more',
           'aria-expanded': showAll ? 'true' : 'false',
-          onClick: () => setShowAll((v) => !v),
+          onClick: toggleShowAll,
         }, showAll ? '收起' : '还有 ' + (channels.length - limit) + ' 个频道') : null,
       )
     }
@@ -4685,6 +4689,8 @@ a.rl-btn-mini { text-decoration: none; }
       const [accountReposBusy, setAccountReposBusy] = useState(false)
       const [accountPickerOpen, setAccountPickerOpen] = useState(false)
       const [accountQuery, setAccountQuery] = useState('')
+      // Which org channel lists were expanded past the fold (survives a repo switch).
+      const [expandedLists, setExpandedLists] = useState({})
       const [accountProvider, setAccountProvider] = useState('all')
       // The add-project account picker is a dropdown: a click outside it (or
       // Escape) closes it. Clicks inside — including the 添加项目 button's
@@ -5756,6 +5762,8 @@ a.rl-btn-mini { text-decoration: none; }
                               onSelect: (num, row) => openTeamChannel(num, row && row.repo ? row.repo : orgRepos[0]),
                               loading: false, error: '',
                               onPin: active ? (c) => togglePin((c.repo || repo) + '#' + c.number) : null,
+                            expanded: Boolean(expandedLists[org]),
+                            onToggleExpand: () => setExpandedLists((prev) => ({ ...prev, [org]: !prev[org] })),
                             })
                           : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null, orgRepos[0]) }, '还没有频道')
                         // A single org is not a heading — it would be a level of

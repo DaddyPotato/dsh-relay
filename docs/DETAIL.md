@@ -60,6 +60,8 @@ followupProjects:
 
    唤醒会为这条线程开一个**专属对话**：一个 thread / issue 一个对话，之后同一个线程的再次唤醒复用同一个（侧栏标题 `接力 · owner/repo#42 · 标题`），不会占用你当前正在聊的对话。需要原上下文的 Agent 请求 / 答复仍留在发起方的会话里。
 
+   在输入框里先点了某条评论的「回复」再点「让 Agent 处理」，唤醒会带上那条评论的 id、作者、摘要，以及输入框里还没发出的草稿。Agent 的提示会点明用户在回给谁，并要求它用 `relay_reply` 的 `replyTo` 接在那条评论下面。面板里发出的回复带 `@自己 /agent` 自发提及时，也同样带上被回复的那条评论。
+
    这个专属对话会开在这条线程的仓库所属的 **DSH workspace（项目）** 里：按仓库的 git remote 去匹配已注册的 workspace 目录（该目录本身或它下一层的 git 检出）——例如 `gitee:Levinthal/dsh-relay` 匹配到 `结对编程` 这个 workspace，就用 `sessionController.create({ workspaceId })` 在它下面建会话，会话会出现在 DSH 侧栏那个项目里。匹配不到时，退而用你发起「让 Agent 处理」时所在的那个 DSH workspace（`/wake`、`/inbox/accept` 带的 sessionId 所在的项目）；从定时轮询/后台唤醒（没有当前会话）再退回默认工作目录。之前建在 profile 目录下（不属于任何项目）的旧线程会话，下次唤醒会自动改到匹配的 workspace 里重开。
 
    把 `inbound` 设为 `steer` 可跳过「跟进」直接投递——只建议在完全信任的环境用。
@@ -320,7 +322,7 @@ refs:
 - `GET /api/relay/inbox`
 - `GET /api/relay/agent-activity` → 最近的 Agent 回复 / 唤醒 / 记忆写入记录（进程内，最多 200 条）
 - `POST /api/relay/agent-activity/forget` `{id}` → 从动态列表移除一条记录（不删除评论）
-- `POST /api/relay/wake` `{repo, number}`
+- `POST /api/relay/wake` `{repo, number, sessionId?, replyTo?, draft?}` → 唤醒这条线程的 Agent；`replyTo` 是用户点了「回复」的那条评论 id，`draft` 是输入框里还没发出的文字
 - `GET /api/relay/memory?scope=…&repo=…&number=…&rootCommentId=…` → 记忆槽位（含 revisions）与摘要；`scope` 省略时返回当前可用的四层
 - `POST /api/relay/memory/write` `{repo?, number?, rootCommentId?, scope, slot, content}` → 人编辑记忆（`updatedBy: human`）
 - `POST /api/relay/memory/restore` `{repo?, number?, rootCommentId?, scope, slot, index}` → 恢复该槽位的一条历史修订

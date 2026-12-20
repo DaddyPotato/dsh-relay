@@ -420,6 +420,39 @@ test('POST /wake builds a manual event from the thread and reports a delivery fa
   assert.equal(fail.status, 409)
 })
 
+test('POST /wake anchors a manual wake to the comment being replied to and carries the draft', async () => {
+  const svc = fakeService({ getThread: {
+    repo: 'acme/a', number: 3, thread: { title: 'T', isPull: false, url: 'u', updatedAt: 't' },
+    comments: [{ id: 7883353689, author: 'Lei9476', body: '有意思' }, { id: 2, author: 'other', body: 'x'.repeat(400) }],
+  } })
+  const wakes = []
+  const deliverEvent = async (ev, sid) => { wakes.push([ev, sid]); return { messageId: 'm1' } }
+  const deps = base({ getService: () => svc, deliverEvent })
+  let r = await drive(deps, '/wake', { method: 'POST', body: { repo: 'acme/a', number: 3, replyTo: 7883353689, draft: '  欢迎，说说你对哪块感兴趣  ' } })
+  assert.equal(r.status, 200)
+  let ev = wakes[0][0]
+  assert.equal(ev.reason, 'manual')
+  assert.equal(ev.replyTo, '7883353689')
+  assert.equal(ev.replyAuthor, 'Lei9476')
+  assert.equal(ev.replyExcerpt, '有意思')
+  assert.equal(ev.draft, '欢迎，说说你对哪块感兴趣')
+  r = await drive(deps, '/wake', { method: 'POST', body: { repo: 'acme/a', number: 3, replyTo: 2, draft: 'x'.repeat(6000) } })
+  assert.equal(r.status, 200)
+  assert.equal(wakes[1][0].replyExcerpt.length, 240)
+  assert.equal(wakes[1][0].draft.length, 4000)
+  r = await drive(deps, '/wake', { method: 'POST', body: { repo: 'acme/a', number: 3 } })
+  assert.equal(r.status, 200)
+  assert.equal('replyTo' in wakes[2][0], false)
+  assert.equal('draft' in wakes[2][0], false)
+  const before = wakes.length
+  for (const bad of [999, 'abc']) {
+    r = await drive(deps, '/wake', { method: 'POST', body: { repo: 'acme/a', number: 3, replyTo: bad } })
+    assert.equal(r.status, 400)
+    assert.match(r.__body.error, /replyTo/)
+  }
+  assert.equal(wakes.length, before, 'a bad reply target wakes nobody')
+})
+
 test('GET /events: 503 without a watch hub; otherwise an SSE stream that forwards a thread event and cleans up on close', async () => {
   assert.equal((await drive(base(), '/events?repo=a&number=1')).status, 503)
   const svc = fakeService({ getThread: { repo: 'acme/a', number: '3', thread: {} } })

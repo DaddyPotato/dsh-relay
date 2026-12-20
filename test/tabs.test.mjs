@@ -532,6 +532,27 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert.equal(sentTo, null, 'blank draft does not send')
   })
 
+  await t('wake button hands the chosen reply target to onWake', async () => {
+    const woken = []
+    const onWake = (target) => { woken.push(target) }
+    draft = ''
+    let tree = await mount(withTextarea(mk), { onWake })
+    let wakeBtn = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '让 Agent 处理')[0]
+    assert(wakeBtn, 'wake button rendered')
+    wakeBtn.props.onClick()
+    assert.equal(woken.length, 1)
+    assert.equal(woken[0], null, 'no reply target → nothing passed')
+    const reply = findButton(tree, /^回复$/)
+    reply.props.onClick()
+    tree = await settle(withTextarea(mk), { onWake })
+    wakeBtn = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '让 Agent 处理')[0]
+    assert(wakeBtn, 'wake button present while replying')
+    wakeBtn.props.onClick()
+    assert.equal(woken.length, 2)
+    assert.equal(woken[1].id, 1, 'the selected comment id is passed')
+    assert.equal(woken[1].author, 'you', 'the selected author is passed')
+  })
+
   await t('edit → save posts /comment/update with the agent flag; delete confirms then posts /comment/delete', async () => {
     calls.length = 0
     let tree = await mount(withTextarea(mk), {})
