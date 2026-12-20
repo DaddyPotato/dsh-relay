@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { parseGitHubRemote, detectGitHubRepo, parseGiteeRemote, detectGiteeRepo } from '../lib/project.js'
+import { parseGitHubRemote, detectGitHubRepo, parseGiteeRemote, detectGiteeRepo, scanLocalRepos } from '../lib/project.js'
 
 let passed = 0
 const ok = (m) => { passed++; console.log('  ok  ', m) }
@@ -92,6 +92,45 @@ await t('parseGiteeRemote and detectGiteeRepo resolve gitee.com remotes', async 
     assert.equal(await detectGiteeRepo(dir), 'example-org/project')
     assert.equal(await detectGitHubRepo(dir), null)
   } finally { cleanup(dir) }
+})
+
+function makeTree(spec) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-scan-'))
+  for (const [rel, remote] of Object.entries(spec)) {
+    const dir = path.join(root, rel)
+    fs.mkdirSync(dir, { recursive: true })
+    if (remote) {
+      execFileSync('git', ['-C', dir, 'init', '-q'])
+      execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://gitee.com/' + remote + '.git'])
+    }
+  }
+  return root
+}
+
+await t('scanLocalRepos finds nested checkouts, skips node_modules and dot-dirs, and does not descend into a checkout', async () => {
+  const root = makeTree({ 'a': 'acme/a', 'nested/deep/b': 'acme/b', 'skip-me': null, 'plain': null })
+  for (const p of ['plain/node_modules/c/.git', 'plain/.hidden/.git', 'skip-me/inner/.git']) {
+    fs.mkdirSync(path.join(root, p), { recursive: true })
+    const dir = path.join(root, p, '..')
+    if (!p.includes('node_modules') && !p.includes('.hidden') && !fs.existsSync(path.join(dir, '.git'))) {
+      execFileSync('git', ['-C', dir, 'init', '-q'])
+      execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://gitee.com/acme/inner.git'])
+    }
+  }
+  const found = await scanLocalRepos(root, { defaultProvider: 'gitee', maxDepth: 3 })
+  assert.deepEqual(found.map((f) => f.repo), ['acme/a', 'acme/b'])
+  assert.ok(found.every((f) => fs.statSync(f.path).isDirectory()))
+  assert.equal(found[0].name, 'a')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+await t('scanLocalRepos: maxRepos caps the result; null/empty/missing cwd yields []', async () => {
+  const root = makeTree({ 'a': 'acme/a', 'b': 'acme/b', 'c': 'acme/c' })
+  assert.equal((await scanLocalRepos(root, { defaultProvider: 'gitee', maxDepth: 1, maxRepos: 1 })).length, 1)
+  assert.deepEqual(await scanLocalRepos('', {}), [])
+  assert.deepEqual(await scanLocalRepos(null, {}), [])
+  assert.deepEqual(await scanLocalRepos(path.join(root, 'does-not-exist'), {}), [])
+  fs.rmSync(root, { recursive: true, force: true })
 })
 
 console.log(`project association: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

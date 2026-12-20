@@ -59,6 +59,8 @@ async function startTracker() {
       if (req.method === 'POST' && p === `/repos/${taskRepo}/labels`) return readBody((b) => send(201, { name: b.name, color: b.color }))
       if (req.method === 'GET' && p === `/repos/${taskRepo}`) return send(200, { ...issue, private: true, html_url: `https://github.com/${taskRepo}`, permissions: { push: true } })
       if (req.method === 'GET' && p === `/repos/${taskRepo}/issues`) { return send(200, [...issues, ...(taskRepo === REPO ? [issue] : [])]) }
+      const mc = /^\/repos\/acme\/[a-z]+\/issues\/(\d+)\/comments$/.exec(p)
+      if (req.method === 'GET' && mc && !(taskRepo === REPO && Number(mc[1]) === 12)) return send(200, (state.taskComments?.get(`${taskRepo}#${Number(mc[1])}`) ?? []).map((c) => ({ ...c, user: { login: c.author } })))
       if (req.method === 'POST' && p === `/repos/${taskRepo}/issues`) {
         return readBody((b) => {
           const n = 100 + issues.length + 1
@@ -82,6 +84,23 @@ async function startTracker() {
       const all = state.comments.get(12)
       // ?since= and ?since_id= style reads used by followups; plain read returns all, oldest first.
       return send(200, all.map((c) => ({ ...c, user: { login: c.author } })))
+    }
+    const mComment = /^\/repos\/(acme\/[a-z]+)\/issues\/(\d+)\/comments$/.exec(p)
+    if (req.method === 'POST' && mComment && !(mComment[1] === REPO && mComment[2] === '12')) {
+      const rr = mComment[1], nn = Number(mComment[2])
+      const list = state.issues?.get(rr) ?? []
+      const it = list.find((x) => x.number === nn); if (!it) return send(404, { message: 'Not Found' })
+      return readBody((b) => {
+        const id = ++state.nextCommentId
+        const c = { id, author: me.login, body: String(b.body ?? ''), created_at: new Date().toISOString(), html_url: `https://github.com/${rr}/issues/${nn}#issuecomment-${id}` }
+        ;(state.taskComments ??= new Map()); const arr = state.taskComments.get(`${rr}#${nn}`) ?? []; arr.push(c); state.taskComments.set(`${rr}#${nn}`, arr)
+        for (const [tok, who] of Object.entries(ACCOUNTS)) {
+          if (who.login === me.login) continue
+          for (const k of [...state.notifications.keys()]) if (k.startsWith(tok + ':')) state.notifications.delete(k)
+          state.notifications.set(`${tok}:${id}`, { id: String(id), reason: 'mention', updated_at: c.created_at, subject: { title: it.title, url: `https://api.github.com/repos/${rr}/issues/${nn}`, type: 'Issue' }, repository: { full_name: rr } })
+        }
+        send(201, { ...c, user: { login: me.login } })
+      })
     }
     if (req.method === 'POST' && p === `/repos/${REPO}/issues/12/comments`) {
       return readBody((b) => {
@@ -116,7 +135,7 @@ function makeCtx() {
   const ctx = {
     logger: { info: (...a) => logs.push(['info', ...a]), warn: (...a) => logs.push(['warn', ...a]) },
     get: () => undefined,
-    tools: { register: (tool) => { tools.push(tool); return () => {} } },
+    tools: { register: (tool) => { tools.push(tool); return () => {} }, guard: () => () => {} },
     commands: { register: (def) => { commands.set(def.name, def); return () => {} } },
     agents: { list: () => [...agentMap.values()], get: (id) => agentMap.get(id) },
     on: (ev, fn) => { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); return () => {} },
@@ -238,6 +257,25 @@ try {
       assert.equal(A.relay.inbox.size, before + 1)
       assert.match(A.relay.inbox.list().at(-1).title, /依赖已完成/)
     } finally { w.listTasks = origListTasks }
+  })
+
+  await t('handoff actually reaches the other side: alice asks chen to take a task → chen\'s Host parks it (task.accept needs the human) → chen accepts → owner changes', async () => {
+    const created = await A.tool('relay_task').execute({ action: 'create', repo: 'acme/frontend', title: '登录页', owner: 'alice' }, {})
+    const before = chenBack.inbox.length
+    const handed = await A.tool('relay_task').execute({ action: 'handoff', repo: 'acme/frontend', number: String(created.task.number), to: 'chen' }, {})
+    assert.ok(handed.request && handed.request.kind === 'handoff', 'a numbered handoff request was sent')
+    assert.match(handed.comment.body, /请接手/)
+    await B.relay.state.watcher.pollOnce()
+    await sleep(150)
+    assert.equal(chenBack.inbox.length, before, 'chen\'s Agent is not woken for a handoff')
+    const parked = B.relay.inbox.list().find((e) => e.reason === 'request' && e.requestKind === 'handoff')
+    assert.ok(parked, 'the handoff waits in chen\'s inbox')
+    assert.match(parked.requestText, /请接手/)
+    const accepted = await B.tool('relay_task').execute({ action: 'accept', repo: 'acme/frontend', number: String(created.task.number) }, {})
+    assert.equal(accepted.task.owner, 'chen', 'only chen\'s accept changes the owner')
+    A.relay.state.service.router.invalidateAll()
+    const fresh = await A.tool('relay_task').execute({ action: 'list', repo: 'acme/frontend' }, {})
+    assert.equal(fresh.tasks.find((x) => x.id === created.task.id).owner, 'chen', "alice's view shows chen as owner after a fresh read")
   })
 
   await t('permissions are per Host: chen can allow local reads for an hour; alice\'s table is untouched', async () => {

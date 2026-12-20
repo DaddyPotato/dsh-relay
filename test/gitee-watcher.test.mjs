@@ -103,4 +103,29 @@ await t('a failing repo is skipped without stopping the others', async () => {
   assert.ok(calls.length >= 1)
 })
 
+await t('start() polls immediately and then on the interval; stop() ends it and is idempotent', async () => {
+  const { gitee, state } = makeGitee()
+  state.threads = [{ number: 'IL1', title: 'T', updatedAt: 'a', url: 'u' }]
+  let polls = 0
+  const probe = { listThreads: async (...a) => { polls++; return gitee.listThreads(...a) }, listComments: gitee.listComments }
+  const w = new GiteeWatcher({ gitee: probe, repos: ['o/r'], viewerLogin: 'me', pollSeconds: 0.02, onEvent() {} })
+  const stop = w.start()
+  await new Promise((r) => setTimeout(r, 120))
+  assert.ok(polls >= 2, 'polled more than once')
+  stop()
+  const at = polls
+  await new Promise((r) => setTimeout(r, 80))
+  assert.equal(polls, at, 'no polling after stop')
+  w.stop()
+  const stop2 = w.start(); stop2()
+})
+
+await t('the thread map is bounded: the stalest half is evicted past 2000 entries', async () => {
+  const { gitee, state } = makeGitee()
+  state.threads = Array.from({ length: 2100 }, (_, i) => ({ number: 'I' + i, title: 'T', updatedAt: 'u' + i, url: 'u' }))
+  const w = new GiteeWatcher({ gitee, repos: ['o/r'], viewerLogin: 'me', onEvent() {} })
+  await w.pollOnce()
+  assert.ok(w.seenCount <= 1100, 'seen bounded: ' + w.seenCount)
+})
+
 console.log(`gitee watcher: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

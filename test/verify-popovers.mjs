@@ -235,7 +235,113 @@ assert.deepEqual(otherLabels, ['复制链接'], "someone else's message: only co
   open(t5); t5 = R3.render(mod3.ThreadView, { ...base, channelActions: chA })
   labels = headLabels(t5)
   assert.ok(labels.includes('归档') && labels.includes('编辑频道') && labels.includes('置顶'), 'channel menu: archive, edit, pin')
+  assert.ok(labels.includes('邀请成员'), 'channel menu offers 邀请成员')
   assert.ok(!labels.some((l) => l.includes('关闭')), 'channel menu never closes the underlying issue')
+}
+
+// ---- 13. invite into a channel: menu → panel → one tap on a collaborator ----
+// The panel turns "bring someone in" into one click per person: collaborators
+// who are not in the channel yet appear as chips; the server does repo
+// invitation + channel membership in one call and the panel reports the
+// one thing the human cannot see from here — "waiting to accept".
+{
+  const R8 = makeReact()
+  const mod8 = captured.factory((n) => { if (n === 'react') return R8.React; throw new Error(n) })
+  const invited = []
+  let note = ''
+  const fx = props([{ id: 1, author: 'octocat', body: 'i2', createdAt: iso(95) }])
+  const mk = () => ({ ...fx, viewerLogin: 'octocat', channelActions: mod8.threadActions('channels', { number: 21, state: 'open', title: '#lobby', assignees: ['octocat', 'bob'] }, {
+    onEdit() {}, onArchive() {}, onTogglePin() {},
+    onInvite: (login) => { invited.push(login) },
+    inviteNote: note, inviting: false,
+    collaborators: ['octocat', 'alice', 'bob', 'chen'],
+  }).channel })
+  let t = R8.render(mod8.ThreadView, mk())
+  // Menu → 邀请成员 opens the inline panel.
+  find(t, (n) => n.type === 'button' && n.props['aria-label'] === '更多').props.onClick()
+  t = R8.render(mod8.ThreadView, mk())
+  find(t, (n) => n.type === 'button' && n.props.role === 'menuitem' && JSON.stringify(n).includes('邀请成员')).props.onClick()
+  t = R8.render(mod8.ThreadView, mk())
+  const panel = find(t, byClass('rl-invite'))
+  assert.ok(panel, 'invite panel opens')
+  const s = JSON.stringify(panel)
+  // Chips: collaborators minus the viewer and minus existing members.
+  assert.ok(s.includes('@alice') && s.includes('@chen'), 'non-member collaborators offered as chips')
+  assert.ok(!s.includes('"@bob"') && !s.includes('"@octocat"'), 'viewer and existing members not offered as chips')
+  assert.ok(!/邮箱|email/i.test(s), 'no email field: GitHub resolves logins only')
+  // One tap invites.
+  find(panel, (n) => n.type === 'button' && n.children[0] === '@alice').props.onClick()
+  assert.deepEqual(invited, ['alice'], 'tapping a chip calls onInvite(login)')
+  // A note from the server (waiting to accept) is shown verbatim.
+  note = '已邀请 @alice：TA 需要在 GitHub 上接受仓库邀请，然后装上 Relay 就能进这个频道'
+  t = R8.render(mod8.ThreadView, mk())
+  const noteEl = find(t, (n) => n.props && n.props.role === 'status' && /已邀请 @alice/.test(JSON.stringify(n)))
+  assert.ok(noteEl, 'the waiting-to-accept note is surfaced')
+  // Typing a login and submitting invites that login (what the form does).
+  const form = find(t, (n) => n.type === 'form' && n.props.className === 'rl-invite-form')
+  assert.ok(form, 'username form present')
+  let prevented = false
+  form.props.onSubmit({ preventDefault() { prevented = true }, target: null })
+  assert.equal(prevented, true, 'submit does not navigate')
+  // Everyone already in → the hint says so instead of an empty chip row.
+  const full = mod8.threadActions('channels', { number: 21, state: 'open', title: '#lobby', assignees: ['octocat', 'alice', 'bob', 'chen'] }, {
+    onEdit() {}, onArchive() {}, onTogglePin() {}, onInvite() {}, collaborators: ['octocat', 'alice', 'bob', 'chen'],
+  }).channel
+  // Fresh hook table: the previous scenario left inviteOpen=true, and a
+  // panel that is already open has no reason to re-open the menu.
+  const R9 = makeReact()
+  const mod9 = captured.factory((n) => { if (n === 'react') return R9.React; throw new Error(n) })
+  let tf = R9.render(mod9.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: full })
+  find(tf, (n) => n.type === 'button' && n.props['aria-label'] === '更多').props.onClick()
+  tf = R9.render(mod9.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: full })
+  find(tf, (n) => n.type === 'button' && n.props.role === 'menuitem' && JSON.stringify(n).includes('邀请成员')).props.onClick()
+  tf = R9.render(mod9.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: full })
+  assert.ok(/协作者都在了/.test(JSON.stringify(find(tf, byClass('rl-invite')))), 'full channel: hint instead of empty chips')
+
+  // Organization repo → the form takes an email and routes it to the org invite.
+  const R10 = makeReact()
+  const mod10 = captured.factory((n) => { if (n === 'react') return R10.React; throw new Error(n) })
+  const mailed = [], named = []
+  const orgA = mod10.threadActions('channels', { number: 21, state: 'open', title: '#lobby', assignees: ['octocat'] }, {
+    onEdit() {}, onArchive() {}, onTogglePin() {},
+    onInvite: (l) => named.push(l),
+    onInviteEmail: (e) => mailed.push(e), org: 'dsh-relay',
+    collaborators: ['octocat'],
+  }).channel
+  const openInvite = async (R, mod, actions, extra = {}) => {
+    let t = R.render(mod.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: actions, ...extra })
+    find(t, (n) => n.type === 'button' && n.props['aria-label'] === '更多').props.onClick()
+    t = R.render(mod.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: actions, ...extra })
+    find(t, (n) => n.type === 'button' && n.props.role === 'menuitem' && JSON.stringify(n).includes('邀请成员')).props.onClick()
+    return R.render(mod.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: actions, ...extra })
+  }
+  let to = await openInvite(R10, mod10, orgA)
+  const input = find(to, (n) => n.type === 'input' && /邮箱/.test(n.props.placeholder || ''))
+  assert.ok(input, 'org repo: the input advertises email')
+  assert.ok(/dsh-relay/.test(JSON.stringify(find(to, byClass('rl-invite')))), 'org repo: the hint names the organization')
+  // Type an email → submit → onInviteEmail, not onInvite.
+  to = R10.render(mod10.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: orgA, inviteDraftOverride: undefined })
+  input.props.onChange({ target: { value: 'new@example.com' } })
+  to = R10.render(mod10.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: orgA })
+  find(to, (n) => n.type === 'form').props.onSubmit({ preventDefault() {} })
+  assert.deepEqual(mailed, ['new@example.com'], 'email → org invitation path')
+  assert.deepEqual(named, [], 'no username invite for an email')
+  // A username on an org repo still goes the username path.
+  const inp2 = find(to, (n) => n.type === 'input' && /邮箱/.test(n.props.placeholder || ''))
+  inp2.props.onChange({ target: { value: 'alice' } })
+  to = R10.render(mod10.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: orgA })
+  find(to, (n) => n.type === 'form').props.onSubmit({ preventDefault() {} })
+  assert.deepEqual(named, ['alice'], 'username on an org repo → direct channel add')
+  // Personal repo (org: null): no email hint, placeholder says username only.
+  const R11 = makeReact()
+  const mod11 = captured.factory((n) => { if (n === 'react') return R11.React; throw new Error(n) })
+  const persA = mod11.threadActions('channels', { number: 21, state: 'open', title: '#lobby', assignees: ['octocat'] }, {
+    onEdit() {}, onArchive() {}, onTogglePin() {}, onInvite() {}, onInviteEmail: null, org: null, collaborators: ['octocat'],
+  }).channel
+  const tp = await openInvite(R11, mod11, persA)
+  const pin = find(tp, (n) => n.type === 'input')
+  assert.equal(pin.props.placeholder, 'GitHub 用户名', 'personal repo: username only')
+  assert.ok(!/组织/.test(JSON.stringify(find(tp, byClass('rl-invite')))), 'personal repo: no org hint')
 }
 
 // ---- 11. reply: passes the answered author so the composer can notify them --

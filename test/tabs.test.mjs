@@ -270,7 +270,7 @@ await t('NewChannelForm: validates the name, posts /channel, and the cancel path
   tree = await settle(P, {})
   clickText(tree, /创建频道/)
   const post = calls.find((c) => c.method === 'POST' && c.u.includes('/channel'))
-  assert(post && post.body.title === '#前端', 'POST /channel with the typed name')
+  assert(post && post.body.title === '前端', 'POST /channel stores the bare name — the # is the UI symbol, not part of it')
   clickText(tree, /取消/)
   assert(cancelled, 'cancel reaches onCancel')
 })
@@ -283,7 +283,7 @@ await t('ChannelEditForm: shows the current title/topic and saves changes throug
   assert(/编辑频道/.test(s0) && /保存/.test(s0), 'edit form renders')
   const inputs = findAll(tree, (n) => n.type === 'input' || n.type === 'textarea')
   assert(inputs.length >= 2, 'title and topic fields present')
-  assert(inputs.some((i) => i.props.value === '#大厅'), 'title input carries the current title')
+  assert(inputs.some((i) => i.props.value === '大厅'), 'title input carries the bare current name (no #)')
   const save = findAll(tree, (n) => n.type === 'button' && /保存/.test((n.children ?? []).join('')))[0]
   save.props.onClick()
   await settle(P, {})
@@ -444,16 +444,20 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert(/`.*`/.test(draft), 'code wraps with backticks')
     draft = '@'
     tree = await settle(withTextarea(mk), {})
-    // The Agent is a pill of its own kind: spark mark + "Agent", never the
-    // possessive prose "我的 Agent".
-    const agent = findButton(tree, /^(让 Agent 接手|Agent)$/)
+    // The Agent is the owner's digital double: their avatar chip + "@me 的
+    // Agent" — no new name, no emoji, no separate spark icon.
+    const agent = findButton(tree, /@me 的 Agent/)
     assert(agent, 'agent mention candidate offered while typing @')
     assert(!/我的 Agent/.test(show(tree)), 'no "我的 Agent" wording')
-    const spark = agent.children.find((c) => c && c.type === 'svg')
-    assert(spark, 'the Agent pill leads with the spark mark (the Agent identity in this UI)')
-    assert(/Agent/.test(show(tree)), 'the pill reads Agent')
+    const flat = JSON.stringify(agent)
+    assert(/rl-agent-avatar/.test(flat), 'the pill leads with the Agent avatar chip')
+    assert(/rl-agent-dot/.test(flat), 'the avatar carries the relay dot')
+    assert(!/🤖/.test(flat) && !/"type":"svg"/.test(flat), 'no emoji, no icon — the avatar is the identity')
     agent.props.onClick()
-    assert(/@me 🤖/.test(draft), 'agent mention inserts "@me 🤖"')
+    // What we POST uses the slash-command route — no robot emoji anywhere we
+    // write. The emoji/`:robot:` forms stay readable for history, see
+    // client.test.mjs agentMention.
+    assert.equal(draft, '@me /agent ', 'agent mention inserts "@me /agent " (slash route, no emoji)')
   })
 
   await t('sendNow passes the reply target and author to onSend; empty drafts never send', async () => {
@@ -655,6 +659,306 @@ await t('Settings holds the occasional tools (分支/成员/记忆/Agent 动态)
   findButton(tree, /^分支$/).props.onClick()
   assert.equal(JSON.stringify(opened), JSON.stringify(['branches']), 'clicking a tool asks the shell to switch view')
 })
+
+
+// ---- collaboration views: 我的任务 / Agent 请求 / 权限 ------------------------
+{
+  const task = (over) => ({ id: 'acme/frontend#31', repo: 'acme/frontend', number: '31', title: '登录页', owner: 'alice', status: 'waiting', deps: ['acme/api#32'], url: '', ...over })
+  const opened = []
+  const mainFetch2 = globalThis.fetch
+
+  await t('TasksView: lists tasks with status/owner/deps; an unowned task offers 认领, a handoff to me offers 接手; both post and refresh', async () => {
+    let tasks = [task({}), task({ id: 'acme/api#32', repo: 'acme/api', number: '32', title: '登录接口', owner: '', status: 'todo', deps: [] }), task({ id: 'acme/api#33', repo: 'acme/api', number: '33', title: '验证码', owner: 'chen', status: 'todo', deps: [], handoffTo: 'me' })]
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+      if (init.method === 'POST' && u.includes('/tasks/claim')) { tasks = tasks.map((t) => t.number === '32' ? { ...t, owner: 'me', status: 'in_progress' } : t); return ok({ task: tasks[1] }) }
+      if (init.method === 'POST' && u.includes('/tasks/accept')) { tasks = tasks.map((t) => t.number === '33' ? { ...t, owner: 'me', handoffTo: '' } : t); return ok({ task: tasks[2] }) }
+      if (u.includes('/tasks')) return ok({ tasks })
+      return ok({})
+    }
+    calls.length = 0
+    let tree = await mount(mod.TasksView, { openThread: (t) => opened.push(t) })
+    const s = show(tree)
+    assert(/登录页/.test(s) && /等依赖/.test(s) && /负责人 @alice/.test(s) && /等 acme\/api#32/.test(s), 'status, owner and dependencies shown')
+    assert(/请求 @me 接手/.test(s), 'a handoff addressed to me is called out')
+    const claim = findButton(tree, /^认领$/)
+    assert(claim, 'an unowned task offers 认领')
+    const opener = (t) => opened.push(t)
+    claim.props.onClick()
+    tree = await settle(mod.TasksView, { openThread: opener })
+    assert(calls.some((c) => c.method === 'POST' && c.u.includes('/tasks/claim') && c.body.number === '32'), 'claim posted for the unowned task')
+    assert(/已认领/.test(show(tree)), 'a note confirms the claim')
+    const take = findButton(tree, /^接手$/)
+    assert(take, 'a handoff to me offers 接手')
+    take.props.onClick()
+    tree = await settle(mod.TasksView, { openThread: opener })
+    assert(calls.some((c) => c.method === 'POST' && c.u.includes('/tasks/accept') && c.body.number === '33'), 'accept posted')
+    const row = findButton(tree, /登录页/)
+    assert(row, 'title row is a button')
+    row.props.onClick()
+    assert.equal(opened[0].repo, 'acme/frontend', 'clicking a task opens its thread')
+  })
+
+  await t('TasksView: empty and error states', async () => {
+    globalThis.fetch = async () => ok({ tasks: [] })
+    let tree = await mount(mod.TasksView, {})
+    assert(/还没有共享任务/.test(show(tree)), 'empty copy')
+    globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({ error: 'tasks down' }), text: async () => '' })
+    tree = await mount(mod.TasksView, {})
+    assert(/tasks down/.test(show(tree)), 'error surfaced')
+  })
+
+  await t('RequestsView: waiting and answered requests render with kind and status', async () => {
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('/requests')) return ok({ requests: [
+        { id: 'r1', kind: 'ask', repo: 'acme/api', number: '12', to: 'chen', status: 'sent', createdAt: Date.now() - 60000 },
+        { id: 'r2', kind: 'review', repo: 'acme/api', number: '13', to: 'chen', status: 'answered', answer: 'POST /auth/login', createdAt: Date.now() - 120000 },
+      ] })
+      return ok({})
+    }
+    const tree = await mount(mod.RequestsView, { openThread: () => {} })
+    const s = show(tree)
+    assert(/询问/.test(s) && /评审/.test(s), 'kinds')
+    assert(/→ @chen · acme\/api #12/.test(s) && /等答复/.test(s), 'waiting request')
+    assert(/← @chen：POST \/auth\/login/.test(s) && /已答复/.test(s), 'answered request shows the answer')
+    globalThis.fetch = async () => ok({ requests: [] })
+    assert(/还没有 Agent 请求/.test(show(await mount(mod.RequestsView, {}))), 'empty copy')
+  })
+
+  await t('PermissionsView: renders the table with levels; a grant posts with TTL and refreshes; deny rows have no controls', async () => {
+    let rows = [
+      { behaviour: 'read.public', label: '读取已公开的接口文档', level: 'allow', grantedUntil: null },
+      { behaviour: 'read.local', label: '查看未提交的本地代码', level: 'ask', grantedUntil: null },
+      { behaviour: 'read.private', label: '查看私人会话', level: 'deny', grantedUntil: null },
+    ]
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+      if (init.method === 'POST' && u.includes('/permissions/grant')) { const b = JSON.parse(init.body); rows = rows.map((r) => r.behaviour === b.behaviour ? { ...r, level: 'allow', grantedUntil: Date.now() + 3600000 } : r); return ok({ ok: true, behaviours: rows }) }
+      if (u.includes('/permissions')) return ok({ behaviours: rows })
+      return ok({})
+    }
+    calls.length = 0
+    let tree = await mount(mod.PermissionsView, {})
+    const s = show(tree)
+    assert(/自动/.test(s) && /先问/.test(s) && /禁止/.test(s), 'three levels rendered')
+    assert(/公开评论里的文字不会改变/.test(s), 'the rule statement is shown')
+    const denyRow = findAll(tree, (n) => n.type === 'div' && n.props.className === 'rl-inbox-row').find((r) => /查看私人会话/.test(show(r)))
+    assert.equal(findAll(denyRow, (n) => n.type === 'button').length, 0, 'a denied behaviour has no controls')
+    const allowRow = findAll(tree, (n) => n.type === 'div' && n.props.className === 'rl-inbox-row').find((r) => /读取已公开/.test(show(r)))
+    assert.equal(findAll(allowRow, (n) => n.type === 'button').length, 0, 'an always-allowed behaviour has nothing to decide')
+    const hour = findButton(tree, /^允许 1 小时$/)
+    assert(hour, 'allow-1-hour button present')
+    calls.length = 0
+    hour.props.onClick()
+    tree = await settle(mod.PermissionsView, {})
+    const post = calls.find((c) => c.method === 'POST' && c.u.includes('/permissions/grant'))
+    assert(post && post.body.ttlSeconds === 3600 && post.body.behaviour === 'read.local', 'grant posted with a TTL')
+    assert(/授权至/.test(show(tree)), 'the grant expiry is shown')
+    const revoke = findButton(tree, /^撤销$/)
+    assert(revoke, 'a granted behaviour can be revoked')
+    globalThis.fetch = mainFetch2
+  })
+}
+
+await t('SettingsPanel: connect Gitee posts /setup/token; add a repo posts /setup/repo; refresh re-reads status', async () => {
+  let added = false
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+    if (init.method === 'POST' && u.includes('/setup/token')) return ok({ connected: true, viewer: { login: 'me' } })
+    if (init.method === 'POST' && u.includes('/setup/repo')) { added = true; return ok({ repos: ['acme/chat', 'org/new'] }) }
+    if (u.includes('/setup/status')) return ok({ github: true, gitee: false, viewers: { github: { login: 'me' } }, repos: added ? ['acme/chat', 'org/new'] : ['acme/chat'] })
+    if (u.includes('/usage')) return ok({ total: 3, actions: [{ action: 'channel.open', count: 2 }, { action: 'search.run', count: 1 }] })
+    return ok({})
+  }
+  calls.length = 0
+  const P = (props) => mod.SettingsPanel(props)
+  let tree = await mount(P, {})
+  const s0 = show(tree)
+  assert(/账号/.test(s0) && /GitHub/.test(s0) && /Gitee/.test(s0), 'provider rows render')
+  assert(/总点击 3 次/.test(s0), 'usage total renders')
+  // Connect Gitee → token form → save.
+  clickText(tree, /^连接$/)
+  tree = await settle(P, {})
+  const token = findAll(tree, (n) => n.type === 'input' && /令牌/.test(n.props['aria-label'] ?? ''))[0]
+  assert(token, 'token form appears')
+  token.props.onChange({ target: { value: 'gitee-token-123' } })
+  tree = await settle(P, {})
+  clickText(tree, /保存令牌/)
+  tree = await settle(P, {})
+  const tok = calls.find((c) => c.method === 'POST' && c.u.includes('/setup/token'))
+  assert(tok && tok.body.provider === 'gitee' && tok.body.token === 'gitee-token-123', 'POST /setup/token for gitee')
+  assert(/已连接 @me/.test(show(tree)), 'success note shown')
+  // Add a default repo.
+  const repo = findAll(tree, (n) => n.type === 'input' && /添加默认仓库/.test(n.props['aria-label'] ?? ''))[0]
+  repo.props.onChange({ target: { value: 'org/new' } })
+  tree = await settle(P, {})
+  clickText(tree, /^添加仓库$/)
+  tree = await settle(P, {})
+  const add = calls.find((c) => c.method === 'POST' && c.u.includes('/setup/repo'))
+  assert(add && add.body.repo === 'org/new', 'POST /setup/repo')
+  assert(/org\/new/.test(show(tree)), 'new repo listed')
+  // Refresh re-reads status and usage.
+  const before = calls.length
+  clickText(tree, /^刷新$/)
+  tree = await settle(P, {})
+  assert(calls.slice(before).some((c) => c.u.includes('/setup/status')), 'refresh re-reads status')
+  assert(calls.slice(before).some((c) => c.u.includes('/usage')), 'refresh re-reads usage')
+})
+
+await t('MembersPanel: a failing /members surfaces the error and an empty collaborator list renders its empty line', async () => {
+  const P = (props) => mod.MembersPanel({ sessionId: 's', ...props })
+  globalThis.fetch = async (url) => { const u = String(url); if (u.includes('/members')) return { ok: false, status: 502, json: async () => ({ error: 'members down' }), text: async () => '' }; if (u.includes('/me')) return ok({ connected: true, viewer: { login: 'me' }, repos: ['acme/chat'], chatRepo: 'acme/chat' }); return ok({}) }
+  let tree = await mount(P, {})
+  assert(/members down/.test(show(tree)), 'error surfaced')
+  globalThis.fetch = async (url) => { const u = String(url); if (u.includes('/members')) return ok({ repo: 'acme/chat', members: [], participants: [] }); if (u.includes('/channels')) return ok({ channels: [] }); if (u.includes('/me')) return ok({ connected: true, viewer: { login: 'me' }, repos: ['acme/chat'], chatRepo: 'acme/chat' }); return ok({}) }
+  tree = await mount(P, {})
+  assert(!/无法读取成员/.test(show(tree)), 'no error with a healthy fetch')
+  assert(/这个仓库还没有协作者/.test(show(tree)), 'empty collaborators line')
+})
+
+await t('MemoryPanel: 项目记忆初始化 — start posts /memory/init, edit a slot, apply posts /memory/init/apply, cancel posts /memory/init/cancel', async () => {
+  let initStatus = 'idle'
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+    if (init.method === 'POST' && u.includes('/memory/init/apply')) { initStatus = 'idle'; return ok({ ok: true }) }
+    if (init.method === 'POST' && u.includes('/memory/init/cancel')) { initStatus = 'idle'; return ok({ ok: true }) }
+    if (init.method === 'POST' && u.includes('/memory/init')) { initStatus = 'ready'; return ok({ status: 'ready', slots: { conventions: 'Agent 起草的约定' } }) }
+    if (u.includes('/memory/init')) return ok({ status: initStatus, slots: initStatus === 'ready' ? { conventions: 'Agent 起草的约定' } : {} })
+    if (u.includes('/project?sessionId=')) return ok({ sessionId: 's', cwd: '/x', repo: 'acme/chat' })
+    if (u.includes('/memory?scope=')) return ok({ provider: 'github', slots: [] })
+    if (u.includes('/memory')) return ok({ provider: 'github', contexts: [{ scope: 'personal', key: 'github:me', slots: [{ slot: 'reply_style', label: '回复风格', content: '简洁', updatedAt: 1, updatedBy: 'human', revisions: [] }] }, { scope: 'workspace', key: 'github:acme/chat', slots: [{ slot: 'conventions', label: '约定', content: '', updatedAt: null, updatedBy: '', revisions: [] }] }], digest: '', limits: { maxSlotChars: 4000 } })
+    if (u.includes('/me')) return ok({ connected: true, viewer: { login: 'me' }, repos: ['acme/chat'], chatRepo: 'acme/chat', provider: 'github', viewers: { github: { login: 'me' } } })
+    return ok({})
+  }
+  calls.length = 0
+  const P = (props) => mod.MemoryPanel({ sessionId: 's', ...props })
+  let tree = await mount(P, {})
+  // Start the draft from the project memory section.
+  const start = findButton(tree, /生成|初始化|起草/)
+  assert(start, 'init action offered for the Session\'s own project')
+  clickText(tree, /生成|初始化|起草/)
+  tree = await settle(P, {})
+  assert(calls.some((c) => c.method === 'POST' && c.u.includes('/memory/init')), 'POST /memory/init')
+  // The draft textareas sit inside <label>草稿名</label>; take the first one under the draft head.
+  const draft = findAll(tree, (n) => /rl-memory-init-draft/.test(String(n.props?.className)))[0]
+  const ta = findAll(draft, (n) => n.type === 'textarea')[0]
+  assert(ta, 'draft textarea for the slot')
+  ta.props.onChange({ target: { value: '人改过的约定' } })
+  tree = await settle(P, {})
+  clickText(tree, /^应用$/)
+  tree = await settle(P, {})
+  const apply = calls.find((c) => c.method === 'POST' && c.u.includes('/memory/init/apply'))
+  assert(apply && apply.body.slots && Object.values(apply.body.slots).some((v) => String(v).includes('人改过的约定')), 'apply carries the edited draft')
+  assert(/已写入项目记忆/.test(show(tree)), 'success note')
+  // Cancel path.
+  initStatus = 'idle'
+  clickText(tree, /生成|初始化|起草/)
+  tree = await settle(P, {})
+  clickText(tree, /^取消$/)
+  tree = await settle(P, {})
+  assert(calls.some((c) => c.method === 'POST' && c.u.includes('/memory/init/cancel')), 'POST /memory/init/cancel')
+})
+
+
+// ---- 转为任务 / 待确认 / 等待中 / Welcome conventions -----------------------
+{
+  const mainFetch3 = globalThis.fetch
+  await t('TaskProposeForm: saves a proposal (no issue created), validates, and cancels', async () => {
+    globalThis.fetch = async (url, init = {}) => { calls.push({ u: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null }); return ok({ proposal: { id: 'p1', status: 'proposed' } }) }
+    calls.length = 0
+    let done = 0, cancelled = 0
+    const P = { repo: 'acme/chat', number: 11, source: { id: 5, author: 'you', body: '登录页\n要做验证码' }, login: 'me', onDone: () => { done++ }, onCancel: () => { cancelled++ } }
+    let tree = await mount(mod.TaskProposeForm, P)
+    const s = show(tree)
+    assert(/转为任务/.test(s) && /现在什么都不会发出去/.test(s), 'the form says nothing is sent yet')
+    assert(/登录页 要做验证码/.test(s), 'seeded from the message and flattened to one line')
+    const inputs = findAll(tree, (n) => n.type === 'input')
+    assert.equal(inputs[0].props.value, '登录页 要做验证码', 'title seeded from the message')
+    assert.equal(inputs[1].props.value, 'me', 'owner seeded with the signed-in login')
+    // submit with the seeded values (deps optional)
+    clickText(tree, /^保存为待确认$/)
+    await new Promise((r) => setTimeout(r, 40))
+    const post = calls.find((c) => c.method === 'POST' && c.u.includes('/tasks/propose'))
+    assert(post && post.body.title === '登录页 要做验证码' && post.body.owner === 'me' && post.body.repo === 'acme/chat' && post.body.number === 11, 'proposal saved with title/owner/repo')
+    assert.equal(calls.filter((c) => c.method === 'POST' && !c.u.includes('/tasks/propose')).length, 0, 'no issue or comment was created')
+    assert.equal(done, 1)
+    // cancel path on a fresh mount
+    tree = await mount(mod.TaskProposeForm, { ...P, onDone() {}, onCancel: () => { cancelled++ } })
+    clickText(tree, /^取消$/)
+    assert.equal(cancelled, 1)
+    // no title: save disabled, nothing posted
+    calls.length = 0
+    tree = await mount(mod.TaskProposeForm, { ...P, source: { id: 5, author: 'you', body: '   ' } })
+    assert.equal(findButton(tree, /^保存为待确认$/).props.disabled, true, 'save disabled without a title')
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 0)
+  })
+
+  await t('TasksView: 待确认 proposals render with owner/deps/acceptance; 创建 confirms, 丢弃 rejects, both refresh', async () => {
+    let proposals = [{ id: 'p1', status: 'proposed', repo: 'acme/frontend', number: '', title: '登录页', owner: 'alice', deps: ['acme/api#12'], acceptance: '登录成功', by: 'me', source: { id: 5, author: 'you', body: 'x' } }]
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+      if (init.method === 'POST' && u.includes('/tasks/proposals/confirm')) { proposals = []; return ok({ proposal: { id: 'p1', status: 'created' } }) }
+      if (init.method === 'POST' && u.includes('/tasks/proposals/reject')) { proposals = []; return ok({ proposal: { id: 'p1', status: 'rejected' } }) }
+      if (u.includes('/tasks')) return ok({ tasks: [], proposals })
+      return ok({})
+    }
+    calls.length = 0
+    let tree = await mount(mod.TasksView, { openThread() {} })
+    const s = show(tree)
+    assert(/待确认 · 1/.test(s) && /还没有变成 Issue/.test(s), 'pending section with its warning')
+    assert(/负责人 @alice/.test(s) && /等 acme\/api#12/.test(s) && /验收：登录成功/.test(s) && /来自 @you 的消息/.test(s), 'proposal facts shown')
+    clickText(tree, /^创建$/)
+    tree = await settle(mod.TasksView, { openThread() {} })
+    assert(calls.some((c) => c.method === 'POST' && c.u.includes('/tasks/proposals/confirm')), 'confirm posted')
+    assert(!/待确认 · /.test(show(tree)), 'section gone after confirm')
+    proposals = [{ id: 'p2', status: 'proposed', repo: 'acme/frontend', number: '', title: '另一条', by: 'me' }]
+    tree = await mount(mod.TasksView, { openThread() {} })
+    clickText(tree, /^丢弃$/)
+    tree = await settle(mod.TasksView, { openThread() {} })
+    assert(calls.some((c) => c.method === 'POST' && c.u.includes('/tasks/proposals/reject')), 'reject posted')
+  })
+
+  await t('InboxPanel: a 等待中 section shows open tasks that block or wait for me, and links to all tasks', async () => {
+    globalThis.fetch = async (url) => {
+      const u = String(url)
+      if (u.includes('/tasks')) return ok({ tasks: [
+        { id: 'acme/frontend#31', repo: 'acme/frontend', number: '31', title: '登录页', owner: 'me', status: 'waiting', deps: ['acme/api#32'] },
+        { id: 'acme/api#33', repo: 'acme/api', number: '33', title: '验证码', owner: 'chen', status: 'todo', deps: [], handoffTo: 'me' },
+        { id: 'acme/api#9', repo: 'acme/api', number: '9', title: '完成的', owner: 'me', status: 'done', deps: [] },
+      ] })
+      if (u.includes('/inbox')) return ok({ entries: [], followups: [] })
+      if (u.includes('/agent-activity')) return ok({ entries: [] })
+      if (u.includes('/invitations')) return ok({ repository: [], organization: {} })
+      return ok({})
+    }
+    const opened = []
+    let tree = await mount(tab('@local/dsh-relay/inbox'), { sessionId: 's', openThread: (t) => opened.push(t), onOpenView: () => {} })
+    const s = show(tree)
+    assert(/等待中 · 2/.test(s), 'done tasks are not counted')
+    assert(/等依赖/.test(s) && /等 acme\/api#32/.test(s), 'blocked task names its dependency')
+    assert(/待接手/.test(s) && /@me 请接手/.test(s), 'a handoff waiting for me is called out')
+    assert(!/完成的/.test(s), 'done task hidden from 等待中')
+    findButton(tree, /查看全部任务/)
+    const row = findButton(tree, /登录页/)
+    row.props.onClick()
+    assert.equal(opened[0].repo, 'acme/frontend')
+  })
+
+  await t('Welcome: shows the project\'s shared conventions for a newcomer, nothing when there are none', async () => {
+    globalThis.fetch = async (url) => {
+      const u = String(url)
+      if (u.includes('/conventions')) return ok({ shared: { exists: true, entries: [{ id: 'c1', heading: '时间字段', body: '统一使用 UTC。' }, { id: 'c2', heading: '错误码', body: '401 未登录' }] }, proposals: [] })
+      return ok({})
+    }
+    let tree = await mount(mod.Welcome, { repo: 'acme/api', onNewChannel() {}, onNewIssue() {} })
+    const s = show(tree)
+    assert(/项目约定 · 2/.test(s) && /时间字段/.test(s) && /统一使用 UTC/.test(s) && /所有成员的 Agent 都读同一份/.test(s), 'conventions shown before the first message')
+    globalThis.fetch = async () => ok({ shared: { exists: false, entries: [] } })
+    tree = await mount(mod.Welcome, { repo: 'acme/api', onNewChannel() {}, onNewIssue() {} })
+    assert(!/项目约定 · /.test(show(tree)), 'no conventions: no section')
+    globalThis.fetch = mainFetch3
+  })
+}
 
 console.log(`tabs: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)

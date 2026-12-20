@@ -1791,8 +1791,6 @@ a.rl-repo-name:focus-visible { outline: 2px solid var(--rl-accent); outline-offs
 
 /* sections & channel rows */
 .rl-sidebar-scroll { padding: 8px 8px 14px; }
-.rl-sidebar-brand { display: flex; align-items: center; padding: 4px 6px 12px; }
-.rl-sidebar-brand .rl-brand-mark { box-shadow: none; }
 .rl-section { padding: 0; }
 .rl-section + .rl-section { border-top: 0; margin-top: 14px; padding-top: 0; }
 .rl-section-head { padding: 6px 10px 6px; }
@@ -2274,11 +2272,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 /* ---- brand bar + page refresh (Relay Soft Wave) ---- */
 .rl-shell { background: var(--rl-bg); }
 .rl-shell-bar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 10px 14px 10px 16px; background: var(--rl-paper); border-bottom: 1px solid var(--rl-rule); flex-shrink: 0; min-width: 0; }
-.rl-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.rl-brand-mark { display: inline-flex; width: 32px; height: 32px; border-radius: 10px; overflow: hidden; flex: 0 0 auto; box-shadow: 0 4px 10px rgba(28, 43, 74, 0.18); }
-.rl-brand-mark svg { display: block; width: 32px; height: 32px; }
-.rl-brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.rl-brand-name { color: var(--rl-ink); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
 .rl-shell-back { appearance: none; border: 0; background: var(--rl-tint); color: var(--rl-accent); border-radius: 999px; padding: 5px 10px; margin: 0; font-size: 11.5px; font-weight: 600; cursor: pointer; border-bottom: 0; transition: background-color 140ms ease-out; }
 .rl-shell-back:hover { background: var(--rl-tint-strong); color: var(--rl-accent); }
 .rl-shell-back:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 2px; }
@@ -2327,9 +2320,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-send { width: 34px; height: 34px; }
 
 @container ghc (max-width: 520px) {
-  .rl-brand-mark { width: 28px; height: 28px; }
-  .rl-brand-mark svg { width: 28px; height: 28px; }
-  .rl-brand { gap: 8px; }
   .rl-shell-bar { padding: 8px 10px; min-height: 48px; }
   .rl-workspace .rl-identity { max-width: 38%; padding: 3px 6px; font-size: 10.5px; }
 }
@@ -2421,7 +2411,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 /* padding, not max-width: the composer's top border still spans the whole pane */
 .rl-composer { padding-left: max(var(--rl-gutter), calc((100% - var(--rl-measure)) / 2)); padding-right: max(var(--rl-gutter), calc((100% - var(--rl-measure)) / 2)); }
 /* sidebar rhythm: every row starts at 8 + 10 = 18px */
-.rl-sidebar-brand { padding: 6px 10px 10px; }
 .rl-sidebar .rl-inbox-entry { width: 100%; margin: 0 0 8px; padding: 9px 10px; }
 .rl-section-head { padding: 8px 10px 4px; }
 .rl-projects-head { padding: 8px 10px 4px; }
@@ -2519,9 +2508,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 
 /* ---- sidebar redesign: quiet single-column navigation rail ---- */
 .rl-sidebar-scroll { padding: 8px 8px 22px; }
-.rl-sidebar-brand { padding: 4px 10px 8px; align-items: center; }
-.rl-sidebar-brand .rl-brand-mark { width: 28px; height: 28px; border-radius: 9px; box-shadow: 0 3px 8px rgba(28, 43, 74, 0.14); }
-.rl-sidebar-brand .rl-brand-mark svg { width: 28px; height: 28px; }
 .rl-sidebar .rl-inbox-entry { width: 100%; margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: transparent; color: var(--rl-ink); font-size: 12.5px; font-weight: 600; transition: background-color 140ms ease-out, color 140ms ease-out; }
 .rl-sidebar .rl-inbox-entry:hover { background: var(--rl-hover); color: var(--rl-ink); }
 .rl-sidebar .rl-inbox-entry svg { color: var(--rl-accent); }
@@ -2530,6 +2516,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-team { gap: 0; }
 .rl-projects-head { padding: 4px 10px 4px; gap: 6px; min-height: 30px; }
 .rl-team-head { padding: 4px 10px 4px; gap: 6px; min-height: 30px; }
+/* The Relay mark, leading the Space head — the space's identity, not a solo brand row. */
+.rl-team-mark { display: inline-flex; width: 22px; height: 22px; border-radius: 7px; overflow: hidden; flex: 0 0 auto; }
+.rl-team-mark svg { display: block; width: 22px; height: 22px; }
 .rl-team + .rl-projects { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rl-rule); }
 .rl-projects-title { font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; color: var(--rl-muted); }
 .rl-section-toggle { gap: 5px; }
@@ -2568,7 +2557,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
 .rl-account-repo { padding: 6px 6px; border-radius: 8px; font-size: 11px; }
 @container ghc (max-width: 420px) {
   .rl-sidebar-scroll { padding: 6px 6px 20px; }
-  .rl-sidebar-brand { padding: 3px 10px 7px; }
   .rl-project-children { margin-left: 0; padding-left: 2px; }
 }
 
@@ -4745,6 +4733,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
       // per Space. The default/first Space is still `chatRepo`, so every
       // path that only knows about one repo keeps working.
       const teamSpaces = spacesOf(status)
+      // Stable primitive for the effect deps: spacesOf builds a new array every
+      // render, and an array dep would re-run the fetch effect forever.
+      const spacesKey = teamSpaces.join('\n')
       const teamRepo = teamSpaces[0] || ''
       // Channels of Spaces that are NOT the active repo. The active one
       // already has its list in `channels`; others are fetched here, keyed
@@ -4760,7 +4751,7 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         load()
         const timer = setInterval(load, 10000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [teamSpaces, repo, status.phase])
+      }, [spacesKey, repo, status.phase])
 
       // Open a team channel: switch to the Space's repo as a deliberate pick
       // (source 'team'), then select the channel there. The project anchor is
@@ -5444,10 +5435,6 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },
             h('div', { className: 'rl-sidebar-scroll' },
-              // The Relay mark gets its own quiet slot here, above 跟进.
-              h('div', { className: 'rl-sidebar-brand', title: 'Relay', 'aria-label': 'Relay' },
-                h('span', { className: 'rl-brand-mark' }, h(RelayMark, { size: 30 })),
-              ),
               h('button', {
                 type: 'button', className: 'rl-inbox-entry',
                 onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
@@ -5456,6 +5443,9 @@ button.rl-author:focus-visible { outline: 2px solid var(--rl-accent); outline-of
               // project. It is the chat repo's channels, always visible.
               teamRepo ? h('div', { className: 'rl-team' + (isTeamRef(repo) ? ' is-active' : '') },
                 h('div', { className: 'rl-projects-head rl-team-head' },
+                  // The Relay mark leads the Space head: it names "where am I"
+                  // instead of sitting alone on a brand row above the sidebar.
+                  h('span', { className: 'rl-team-mark', title: 'Relay', 'aria-label': 'Relay' }, h(RelayMark, { size: 22 })),
                   h('button', {
                     type: 'button', className: 'rl-section-toggle' + (teamUnread ? ' has-unread' : ''), 'aria-expanded': teamOpen ? 'true' : 'false',
                     title: teamOpen ? '折叠团队' : '展开团队', onClick: toggleTeamOpen,

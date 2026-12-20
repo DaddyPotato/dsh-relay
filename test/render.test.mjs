@@ -21,7 +21,11 @@ globalThis.fetch = async (url) => {
   if (u.includes('/events')) return { ok: false, status: 503 }
   return j({})
 }
-globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
+const READ_MARKERS = { 'acme/chat#11': Date.parse(channel.updatedAt), 'acme/chat#12': Date.parse(channel.updatedAt) }
+globalThis.localStorage = {
+  getItem: (k) => (k === 'dsh-relay/read' ? JSON.stringify(READ_MARKERS) : null),
+  setItem() {}, removeItem() {},
+}
 globalThis.EventSource = class { constructor() { this.onerror = null } close() {} }
 
 let hooks = [], cursor = 0, pending = []
@@ -135,9 +139,18 @@ assert(/rl-inbox-entry/.test(flat), 'the Agent inbox sits outside the project tr
   assert(iTeam !== -1 && iProjects !== -1 && iTeam < iProjects, 'a 团队 group sits above the project list') }
 assert(/团队/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))), 'the group is titled 团队')
 // Team and Projects heads share one structure: [toggle] [identity on Team] [+].
-{ const teamHead = flat.slice(flat.indexOf('rl-team-head'), flat.indexOf('rl-team-head') + 900)
-  const projHead = flat.slice(flat.indexOf('rl-projects-head'), flat.indexOf('rl-projects-head') + 900)
+{ // Slice by the next section boundary, not a fixed character count: the
+  // Team head carries the Relay mark and identity, so its markup grew.
+  const teamHead = (() => { const i = flat.indexOf('rl-team-head'); return flat.slice(i, flat.indexOf('"rl-projects"', i)) })()
+  // Exact class with its closing quote: the Team head also carries the
+  // `rl-projects-head` class, so a bare substring search would find it first.
+  const projHead = (() => { const i = flat.indexOf('"rl-projects-head"'); const end = flat.indexOf('rl-project-row', i); return flat.slice(i, end === -1 ? i + 1600 : end) })()
   assert(/rl-section-toggle/.test(teamHead) && /rl-section-toggle/.test(projHead), 'both heads start with a toggle')
+  // The Relay mark is the Team head's identity (before its toggle), not a
+  // lone brand row above the sidebar.
+  assert(/rl-team-mark/.test(teamHead), 'the Relay mark leads the Team head')
+  assert(teamHead.indexOf('rl-team-mark') < teamHead.indexOf('rl-section-toggle'), 'the mark comes before the Team toggle')
+  assert(!/rl-sidebar-brand/.test(flat), 'no standalone brand row above the sidebar')
   assert(/rl-identity/.test(teamHead), 'the identity pill lives on the Team head (it is cross-project)')
   assert(!/rl-identity/.test(projHead), 'the Projects head no longer carries the identity')
   assert(/aria-label":"新建团队频道"/.test(teamHead) && /aria-label":"添加项目"/.test(projHead), 'both heads end with a + of their own') }
@@ -156,6 +169,9 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
 // read 团队 with a way back to the project.
 {
   const fetch0 = globalThis.fetch
+  const ls0 = globalThis.localStorage
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
+  hooks = []; cursor = 0; pending = []; lastHookCount = null
   globalThis.fetch = async (url) => {
     const u = String(url)
     const j = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
@@ -168,6 +184,11 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   // Keep the hook store: a fresh one makes the first render's useState slots
   // collide with the function components `expand` invokes for inspection.
   lastHookCount = null
+  // Scenario 1 opened #大厅 (acme/chat#11), which marked it READ in the shared
+  // store. This scenario needs it never-read so the unread badge shows; reset
+  // just that slot (the read map is the only object-valued state whose keys
+  // look like `repo#number`).
+  for (const h of hooks) if (h && h.value && typeof h.value === 'object' && !Array.isArray(h.value) && Object.keys(h.value).some((k) => /#\d+$/.test(k))) h.value = {}
   let t = render()
   for (let i = 0; i < 5; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
   let f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
@@ -176,20 +197,6 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   assert(/#大厅/.test(teamBlock) && !/#api-dev/.test(teamBlock), 'the team group shows the chat repo channels, not the project ones')
   // The team has an unread channel → the toggle shows a count and bolds its name.
   assert(/rl-team-unread/.test(teamBlock) && /has-unread/.test(teamBlock), 'unread team channels surface on the toggle')
-  // Click the team channel row.
-  const row = (function find(n) {
-    if (n == null || typeof n !== 'object') return null
-    if (Array.isArray(n)) { for (const c of n) { const r = find(c); if (r) return r } return null }
-    if (n.type === 'button' && /rl-item/.test(String(n.props?.className)) && JSON.stringify(n.children ?? []).includes('#大厅')) return n
-    for (const c of n.children ?? []) { const r = find(c); if (r) return r }
-    return null
-  })(expand(t))
-  assert(row, 'the team channel row is clickable')
-  row.props.onClick()
-  for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
-  f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
-  assert(/"rl-team is-active"/.test(f), 'the team group is marked active after the click')
-  assert(/aria-expanded":"true"/.test(f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))), 'opening a team channel unfolds the group')
   // Fold the group: the header (with its count) stays, the rows go.
   { const tb = t; let toggle = null
     ;(function find(n) { if (n == null || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(find); return }
@@ -204,6 +211,27 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
     assert(/rl-team-unread/.test(folded), 'folded group keeps its unread count')
     assert(!/#大厅/.test(folded), 'folded group hides its rows')
     assert(/aria-expanded":"false"/.test(folded), 'toggle reports collapsed')
+  // Unfold so the row is clickable again.
+  { let tg2 = null; (function find(n) { if (n == null || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(find); return }
+      if (n.type === 'button' && /rl-section-toggle/.test(String(n.props?.className)) && JSON.stringify(n.children ?? []).includes('团队')) { tg2 = n; return }
+      for (const c of n.children ?? []) find(c) })(t)
+    tg2.props.onClick()
+    for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() } }
+  // Click the team channel row.
+  const row = (function find(n) {
+    if (n == null || typeof n !== 'object') return null
+    if (Array.isArray(n)) { for (const c of n) { const r = find(c); if (r) return r } return null }
+    if (n.type === 'button' && /rl-item/.test(String(n.props?.className)) && JSON.stringify(n.children ?? []).includes('#大厅')) return n
+    for (const c of n.children ?? []) { const r = find(c); if (r) return r }
+    return null
+  })(expand(t))
+  assert(row, 'the team channel row is clickable')
+  row.props.onClick()
+  for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
+  f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
+  assert(/"rl-team is-active"/.test(f), 'the team group is marked active after the click')
+  assert(!/rl-team-unread/.test(f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))), 'after reading the only unread channel the badge is gone')
+  assert(/aria-expanded":"true"/.test(f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))), 'opening a team channel unfolds the group')
   }
 
   // The chat sidebar has no status strip (project tree replaced it); the
@@ -219,6 +247,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   }
   assert(/x\/y/.test(f), 'the project stays listed below, one click away')
   globalThis.fetch = fetch0
+  globalThis.localStorage = ls0
 }
 console.log(`client render: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
 process.exit(process.exitCode ?? 0)

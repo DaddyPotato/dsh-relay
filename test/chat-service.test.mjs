@@ -11,7 +11,7 @@ const thread = {
   updatedAt: 'u', createdAt: 'c', comments: 1, url: 'url', body: 'BODY',
 }
 
-function makeStub() {
+function makeStub({ collaborators = ['alice', 'bob'], org = null } = {}) {
   const calls = []
   const github = {
     async viewer() { return { login: 'me', name: '', avatarUrl: '' } },
@@ -28,6 +28,10 @@ function makeStub() {
     async listCollaborators(repo) { calls.push(['listCollaborators', repo]); return [{ login: 'alice', avatarUrl: '', role: 'admin', url: '' }, { login: 'bob', avatarUrl: '', role: 'write', url: '' }] },
     async updateIssue(repo, n, patch) { calls.push(['updateIssue', repo, n, patch]); return { ...thread, number: n, ...('title' in patch ? { title: patch.title } : {}), ...('body' in patch ? { body: patch.body } : {}), ...('state' in patch ? { state: patch.state } : {}), ...('assignees' in patch ? { assignees: patch.assignees } : {}) } },
     async setAssignees(repo, n, logins) { calls.push(['setAssignees', repo, n, logins]); return { ...thread, number: n, assignees: logins } },
+    async isCollaborator(repo, login) { calls.push(['isCollaborator', repo, login]); return collaborators.includes(login) },
+    async inviteCollaborator(repo, login, permission) { calls.push(['inviteCollaborator', repo, login, permission]); return { login, invited: true, pending: true } },
+    async repoOwnerOrg(repo) { calls.push(['repoOwnerOrg', repo]); return org },
+    async inviteOrgMemberByEmail(repo, o, email) { calls.push(['inviteOrgMemberByEmail', o, email]); return { email, invited: true, pending: true } },
   }
   return { github, calls }
 }
@@ -312,4 +316,44 @@ await t('repoChoices tolerates a provider that fails or is not connected', async
   const out = await svc.repoChoices()
   assert.deepEqual(out.map((r) => r.ref), ['o/k'], 'default provider gitee needs no prefix; github failure is skipped')
 })
+await t('inviteToChannel: an existing collaborator is added as assignee without a repo invite', async () => {
+  const { github, calls } = makeStub({ collaborators: ['alice', 'me'] })
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  const r = await svc.inviteToChannel({ repo: 'acme/pair-mesh', number: 12, login: 'alice' })
+  assert.ok(!calls.some((c) => c[0] === 'inviteCollaborator'), 'no repo invite for an existing collaborator')
+  const sa = calls.find((c) => c[0] === 'setAssignees')
+  assert.ok(sa && sa[2] === 12 && sa[3].includes('alice'), 'added to the channel assignees')
+  assert.equal(r.login, 'alice'); assert.equal(r.repoInvite, null); assert.equal(r.inChannel, true)
+})
+await t('inviteToChannel: a non-collaborator gets a repo invitation AND is added to the channel; pending is reported', async () => {
+  const { github, calls } = makeStub({ collaborators: ['me'] })
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  const r = await svc.inviteToChannel({ repo: 'acme/pair-mesh', number: 12, login: 'newbie' })
+  const inv = calls.find((c) => c[0] === 'inviteCollaborator')
+  assert.ok(inv && inv[2] === 'newbie' && inv[3] === 'push', 'repo invite sent with push permission')
+  assert.ok(calls.find((c) => c[0] === 'setAssignees')[3].includes('newbie'), 'also added to the channel')
+  assert.deepEqual(r.repoInvite, { login: 'newbie', invited: true, pending: true })
+  assert.equal(r.inChannel, true)
+})
+await t('inviteToChannel: the viewer cannot invite themselves; unknown login is rejected before any call', async () => {
+  const { github, calls } = makeStub()
+  const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
+  await assert.rejects(() => svc.inviteToChannel({ repo: 'acme/pair-mesh', number: 12, login: 'me' }), /yourself|自己/)
+  await assert.rejects(() => svc.inviteToChannel({ repo: 'acme/pair-mesh', number: 12, login: 'not a login!' }), /login/i)
+  assert.equal(calls.length, 0, 'nothing called GitHub')
+})
+
+await t('inviteToChannel by email: on an org repo it invites to the org; on a personal repo it refuses and names the alternative', async () => {
+  const { github, calls } = makeStub({ org: 'dsh-relay' })
+  const svc = new ChatService({ github, config: { repos: ['dsh-relay/dsh-chat'] } })
+  const r = await svc.inviteToChannel({ repo: 'dsh-relay/dsh-chat', number: 21, email: 'new@example.com' })
+  assert.ok(calls.some((c) => c[0] === 'repoOwnerOrg' && c[1] === 'dsh-relay/dsh-chat'), 'asks which org owns the repo')
+  assert.ok(calls.some((c) => c[0] === 'inviteOrgMemberByEmail' && c[1] === 'dsh-relay' && c[2] === 'new@example.com'), 'POSTs the org invitation with the org login')
+  assert.equal(r.org, 'dsh-relay'); assert.equal(r.inChannel, false, 'not yet a channel member — they must accept the org invite first')
+  assert.equal(r.orgInvite.pending, true)
+  const personal = new ChatService({ github: makeStub({ org: null }).github, config: { repos: ['octocat/x'] } })
+  await assert.rejects(() => personal.inviteToChannel({ repo: 'octocat/x', number: 1, email: 'a@b.c' }), /organization|个人|username/)
+  await assert.rejects(() => svc.inviteToChannel({ repo: 'dsh-relay/dsh-chat', number: 21, email: 'a@b.c', login: 'alice' }), /not both/)
+})
+
 console.log(`chat service: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

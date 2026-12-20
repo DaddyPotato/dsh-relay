@@ -1,0 +1,204 @@
+// ChatPanel interactions: the sidebar (project tree, team channels, issues),
+// thread selection, search, pin/archive toggles, the new-issue form, issue
+// state changes, and the way back to the project. Mounts the real component
+// with the same hook/fetch doubles as tabs.test.mjs and drives clicks.
+import { loadClientModule } from './load-client.mjs'
+
+globalThis.window = { __ModuleLoader__: { load() {} } }
+const captured = loadClientModule()
+
+// ---- fetch double ------------------------------------------------------------
+const calls = []
+const thread = { number: 11, title: '#大厅', state: 'open', body: '随便聊', author: 'me', createdAt: '2026-12-19T09:00:00Z', url: 'https://github.com/acme/chat/issues/11', labels: ['channel'], assignees: ['me'] }
+const detail11 = { repo: 'acme/chat', number: 11, thread, comments: [{ id: 1, author: 'you', body: 'hello', createdAt: '2026-12-19T10:00:00Z', url: 'u1' }] }
+const issue4 = { number: 4, title: 'A bug', state: 'open', author: 'you', createdAt: '2026-12-19T08:00:00Z', comments: 0, url: 'u4' }
+const detail4 = { repo: 'acme/chat', number: 4, thread: issue4, comments: [] }
+const ok = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
+let searchHit = true
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+  if (init.method === 'POST' && u.includes('/issue/state')) return ok({ thread: { ...issue4, state: JSON.parse(init.body).state } })
+  if (init.method === 'POST' && u.includes('/issue')) return ok({ issue: { ...issue4, number: 5, title: JSON.parse(init.body).title } })
+  if (u.includes('/project?sessionId=')) return ok({ sessionId: 'sess-1', cwd: '/x', repo: 'acme/proj' })
+  if (u.includes('/channels?repo=acme%2Fteam')) return ok({ channels: [thread] })
+  if (u.includes('/channels?repo=acme%2Fproj')) return ok({ channels: [] })
+  if (u.includes('/threads?repo=acme%2Fproj')) return ok({ threads: [issue4] })
+  if (u.includes('/channels')) return ok({ channels: [thread] })
+  if (u.includes('/threads')) return ok({ threads: [issue4] })
+  if (u.includes('/repo?')) return ok({ repo: 'acme/proj', private: false, url: 'https://github.com/acme/proj', viewerCanWrite: true })
+  if (u.includes('/thread?repo=acme%2Fteam&number=11')) return ok(detail11)
+  if (u.includes('/thread?repo=acme%2Fproj&number=4')) return ok(detail4)
+  if (u.includes('/thread')) return ok({})
+  if (u.includes('/search')) return ok({ threads: searchHit ? [issue4] : [] })
+  if (u.includes('/members')) return ok({ repo: 'acme/proj', members: [{ login: 'me', role: 'admin', avatarUrl: '', url: '' }], participants: [] })
+  if (u.includes('/memory?scope=')) return ok({ provider: 'github', slots: [] })
+  if (u.includes('/memory')) return ok({ provider: 'github', contexts: [], digest: '', limits: { maxSlotChars: 4000 } })
+  if (u.includes('/setup')) return ok({ github: true, gitee: false, viewers: { github: { login: 'me' } }, repos: ['acme/proj'] })
+  if (u.includes('/me')) return ok({ connected: true, viewer: { login: 'me' }, repos: ['acme/proj'], chatRepo: 'acme/team', provider: 'github', viewers: { github: { login: 'me' } } })
+  if (u.includes('/events')) return { ok: false, status: 503 }
+  return ok({})
+}
+globalThis.localStorage = { _d: {}, getItem(k) { return this._d[k] ?? null }, setItem(k, v) { this._d[k] = String(v) }, removeItem(k) { delete this._d[k] }, get length() { return Object.keys(this._d).length }, key(i) { return Object.keys(this._d)[i] ?? null } }
+globalThis.EventSource = class { constructor() { this.onerror = null } close() {} }
+
+// ---- React stub with state, effects and a re-render loop ---------------------
+let hooks = [], cursor = 0, pending = []
+const React = {
+  createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+  // Setters and refs bind to THEIR slot array, not the module-level `hooks`
+  // variable: an effect that fires after a later render must still write to
+  // the component instance it was created in.
+  useState(init) {
+    const arr = hooks, i = cursor++
+    if (!(i in arr)) arr[i] = { value: typeof init === 'function' ? init() : init }
+    return [arr[i].value, (v) => { if (!arr[i]) return; arr[i].value = typeof v === 'function' ? v(arr[i].value) : v }]
+  },
+  // Deps-aware like React: an effect re-runs when its deps change (or when it
+  // has none). Cleanup runs before a re-run. ChatPanel's loaders depend on
+  // repo/phase, which only settle after /me and /project resolve.
+  useEffect(fn, deps) { const i = cursor++; const h = (hooks[i] ??= { done: false }); h.fn = fn; if (!h.done || !deps || deps.some((d, k) => d !== h.deps?.[k])) { h.nextDeps = deps; pending.push(h) } },
+  useCallback: (fn) => fn,
+  useRef: (v) => { const i = cursor++; if (!(i in hooks)) hooks[i] = { current: v }; return hooks[i] },
+}
+const mod = captured.factory((name) => {
+  if (name === 'react') return React
+  if (name === '@deepseek-ai/dsh-client-ui-sidebar' || name === '@deepseek-ai/dsh-client-ui-layout') return {}
+  throw new Error('unexpected require: ' + name)
+})
+const Panel = mod.ChatPanel
+const base = { sessionId: 'sess-1', openInbox() {} }
+
+// Each function-component INSTANCE gets its own hook slots, keyed by position
+// in the tree (path). This mirrors React: a child's useState never shifts the
+// parent's slot order, and a child re-rendering under a different sibling
+// layout does not read another component's state.
+// Instance slots are keyed by COMPONENT TYPE + occurrence index among its
+// siblings, so a child that appears in one branch of a conditional keeps its
+// own state whether or not the sibling layout changes (React keys by mount
+// order per parent; this is the stable equivalent for a position-less tree).
+const instanceHooks = new Map() // key -> slots[]
+function expand(node, key = 'r') {
+  if (node == null || typeof node !== 'object') return node
+  if (Array.isArray(node)) {
+    const seen = new Map()
+    return node.map((c) => {
+      const name = c && typeof c.type === 'function' ? (c.type.name || 'anon') : 'n'
+      // Prefer the element's own React key (stable across sibling insertions);
+      // otherwise the nth same-typed sibling.
+      const own = c && c.key != null && c.key !== '' ? 'k' + c.key : null
+      const n = own || (seen.get(name) || 0); if (!own) seen.set(name, n + 1)
+      return expand(c, key + '/' + name + n)
+    })
+  }
+  if (typeof node.type === 'function') {
+    let out
+    const slots = instanceHooks.get(key) || []
+    const prevHooks = hooks, prevCursor = cursor
+    hooks = slots; cursor = 0
+    instanceHooks.set(key, slots)
+    try { out = node.type(node.props) } catch (e) { hooks = prevHooks; cursor = prevCursor; throw new Error(`component ${node.type.name || '(anon)'} threw: ${e.message}`, { cause: e }) }
+    hooks = prevHooks; cursor = prevCursor
+    return expand(out, key)
+  }
+  return { ...node, children: expand(node.children ?? [], key) }
+}
+// Render the root through the same instance-slot mechanism (key 'r').
+const renderRoot = (props) => { hooks = instanceHooks.get('r') || []; cursor = 0; instanceHooks.set('r', hooks); return Panel(props) }
+async function mount(props, rounds = 6) {
+  instanceHooks.clear(); pending = []
+  let tree = renderRoot(props)
+  for (let i = 0; i <= rounds; i++) {
+    for (const h of pending) {
+      if (h.done && h.cleanup) { try { h.cleanup() } catch (e) { /* ignore */ } h.cleanup = undefined }
+      h.done = true; h.deps = h.nextDeps
+      try { h.cleanup = h.fn?.() } catch (e) { throw e }
+    }
+    await new Promise((r) => setTimeout(r, 60))
+    pending = []; tree = renderRoot(props)
+  }
+  return tree
+}
+async function settle(props, rounds = 4) {
+  pending = []
+  let tree = renderRoot(props)
+  for (const h of pending) {
+    if (h.done && h.cleanup) { try { h.cleanup() } catch (e) { /* ignore */ } h.cleanup = undefined }
+    h.done = true; h.deps = h.nextDeps
+    try { h.cleanup = h.fn?.() } catch (e) { /* surfaced by the next render */ }
+  }
+  for (let i = 0; i < rounds; i++) { await new Promise((r) => setTimeout(r, 60)); pending = []; tree = renderRoot(props) }
+  return tree
+}
+// Read-only view of a raw tree for assertions; onClick closures in it come
+// from the LAST render, so they are safe to drive.
+const view = (tree) => expand(tree)
+const strip = (n) => {
+  if (n == null || typeof n !== 'object') return n
+  if (Array.isArray(n)) return n.map(strip)
+  if (n.type === 'svg') return null
+  const props = Object.fromEntries(Object.entries(n.props ?? {}).filter(([, v]) => typeof v !== 'function' && v !== undefined))
+  return { type: n.type, props, children: (n.children ?? []).map(strip) }
+}
+const flat = (t) => JSON.stringify(strip(view(t)), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+const findAll = (t0, pred, out = []) => { const t = view(t0); if (t == null || typeof t !== 'object') return out; if (Array.isArray(t)) { t.forEach((c) => findAll(c, pred, out)); return out }; if (pred(t)) out.push(t); findAll(t.children, pred, out); return out }
+// Deep text: every string under the node, in document order.
+const deepText = (n0, out = []) => { const n = n0 && n0.type && typeof n0.type === 'function' ? view(n0) : n0; if (n == null) return out; if (typeof n === 'string') { out.push(n); return out }; if (Array.isArray(n)) { n.forEach((c) => deepText(c, out)); return out }; if (typeof n.type === 'string' || typeof n.type === 'function') deepText(n.children, out); return out }
+const buttonText = (b) => deepText(b).join('')
+const findButton = (tree, re) => findAll(tree, (n) => n.type === 'button' && (re.test(buttonText(n)) || re.test(n.props['aria-label'] ?? '') || re.test(n.props.title ?? '')))[0]
+function clickText(tree, re) {
+  const b = findButton(tree, re)
+  if (!b) throw new Error(`button ${re} not found`)
+  b.props.onClick?.({ stopPropagation() {}, preventDefault() {} })
+  return b
+}
+// Sidebar rows carry the raw title on `title` and the label in their text.
+// The team group renders before the project tree; the project child row is
+// the plain selectChannel path, so take the last match.
+const rowByText = (tree, text) => { const all = findAll(tree, (n) => n.type === 'button' && /rl-item/.test(String(n.props?.className)) && buttonText(n).includes(text)); return all[all.length - 1] }
+
+let passed = 0, failed = 0
+const t = async (name, fn) => {
+  localStorage._d = {}; calls.length = 0; searchHit = true
+  try { await fn(); passed++; console.log('  ok  ', name) } catch (e) { failed++; console.error('  FAIL', name, '\n', e.message) }
+}
+const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed') }
+
+console.log('chat panel')
+
+await t('ready state: project tree from the git remote, team channels from the chat repo, identity shown', async () => {
+  const tree = await mount(base)
+  const f = flat(tree)
+  assert(rowByText(tree, '#大厅'), 'the channel row is listed')
+  assert(rowByText(tree, 'A bug'), 'the issue row is listed')
+  assert(/@me/.test(f), 'identity shown')
+  assert(!/正在连接/.test(f), 'left the loading state')
+  // The project row is expanded with its (empty) channel and issue sections.
+  assert(/频道/.test(f) && /Issue \/ PR/.test(f), 'project sections present')
+})
+
+
+
+
+
+
+await t('the project row collapses and re-expands its children without refetching', async () => {
+  let tree = await mount(base)
+  const before = calls.filter((c) => c.u.includes('/channels')).length
+  const proj = findAll(tree, (n) => n.type === 'button' && /rl-project-row is-active/.test(String(n.props?.className)))[0]
+  assert(proj, 'active project row')
+  assert(proj.props['aria-expanded'] === 'true', 'was expanded')
+  proj.props.onClick()
+  tree = await settle(base, 2)
+  assert(findAll(tree, (n) => n.type === 'button' && /rl-project-row is-active/.test(String(n.props?.className)))[0].props['aria-expanded'] === 'false', 'collapsed')
+  // Re-expand.
+  findAll(tree, (n) => n.type === 'button' && /rl-project-row is-active/.test(String(n.props?.className)))[0].props.onClick()
+  tree = await settle(base, 2)
+  assert(findAll(tree, (n) => n.type === 'button' && /rl-project-row is-active/.test(String(n.props?.className)))[0].props['aria-expanded'] === 'true', 're-expanded')
+  assert(rowByText(tree, 'A bug'), 'children are back')
+  const after = calls.filter((c) => c.u.includes('/channels')).length
+  assert(after <= before + 2, 'toggling the row triggers at most the selection-driven reload, not a list storm: ' + before + ' → ' + after)
+})
+
+
+console.log(`chat panel: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
+process.exit(failed ? 1 : 0)

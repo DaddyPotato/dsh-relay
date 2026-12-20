@@ -206,6 +206,19 @@ await t('renderMarkdown: without a mention renderer, @names stay the plain span 
   const tree = mod.renderMarkdown('hi @alice', 'k')
   assert.ok(JSON.stringify(tree).includes('rl-mention'))
 })
+await t('spacesOf: prefers the server list; falls back to [chatRepo]; never null', () => {
+  assert.deepEqual(mod.spacesOf({ spaces: ['a/chat', 'b/chat'] }), ['a/chat', 'b/chat'])
+  assert.deepEqual(mod.spacesOf({ chatRepo: 'a/chat' }), ['a/chat'], 'older Host without spaces → one')
+  assert.deepEqual(mod.spacesOf({ spaces: [' ', 'a/chat', ''] }), ['a/chat'], 'blanks dropped')
+  assert.deepEqual(mod.spacesOf({}), [], 'nothing configured → empty array, not null')
+  assert.deepEqual(mod.spacesOf(null), [])
+})
+await t('spaceLabel: strips the provider prefix only', () => {
+  assert.equal(mod.spaceLabel('dsh-relay/dsh-chat'), 'dsh-relay/dsh-chat')
+  assert.equal(mod.spaceLabel('gitee:example-org/project'), 'example-org/project')
+  assert.equal(mod.spaceLabel('github:a/b'), 'a/b')
+})
+
 await t('agentMention: @login followed by an Agent mark is one token; the renderer gets agent:true and the mark never renders', () => {
   const made = []
   // renderInline calls mention(login, key, agent).
@@ -727,6 +740,21 @@ await t('repoStatus: the team is an anchor in its own right, not a deviation, wi
   // In a Session without a project, the team is simply the anchor — no back.
   const s2 = mod.repoStatus({ repo: 'acme/team', repoSource: 'team', projectRepo: '', chatRepo: 'acme/team' })
   assert.equal(s2.tone, 'anchor'); assert.equal(s2.showBack, false)
+})
+
+await t('isChannelUnread: unread when never read or updated after the last read; no updatedAt = read', () => {
+  const upd = '2026-12-19T10:00:00Z'
+  assert.equal(mod.isChannelUnread({ number: 1, updatedAt: upd }, 'r#1', {}), true, 'never read → unread')
+  assert.equal(mod.isChannelUnread({ number: 1, updatedAt: upd }, 'r#1', { 'r#1': Date.parse(upd) }), false, 'read exactly at updatedAt → read')
+  assert.equal(mod.isChannelUnread({ number: 1, updatedAt: upd }, 'r#1', { 'r#1': Date.parse(upd) - 1 }), true, 'updated after last read → unread')
+  assert.equal(mod.isChannelUnread({ number: 1, updatedAt: '' }, 'r#1', {}), false, 'no updatedAt → never unread')
+})
+await t('teamUnreadCount: counts unread team channels by their repo-scoped key', () => {
+  const upd = '2026-12-19T10:00:00Z'
+  const list = [{ number: 1, updatedAt: upd }, { number: 2, updatedAt: upd }, { number: 3, updatedAt: '' }]
+  assert.equal(mod.teamUnreadCount(list, 'acme/chat', { 'acme/chat#1': Date.parse(upd) }), 1, 'only #2 is unread; #3 has no updatedAt')
+  assert.equal(mod.teamUnreadCount(list, 'acme/chat', {}), 2)
+  assert.equal(mod.teamUnreadCount([], 'acme/chat', {}), 0)
 })
 
 await t('chooseRepo: a team pick is a deliberate choice that outranks project and default, and sticks', () => {
