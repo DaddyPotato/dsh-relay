@@ -37,6 +37,7 @@ import { Inbox, formatEntry } from './lib/inbox.js'
 import { AgentActivity } from './lib/agent-activity.js'
 import { mentionRoute } from './lib/mentions.js'
 import { createApiHandler } from './lib/http-api.js'
+import { listProfiles } from './lib/profiles.js'
 import { detectRepoRef , scanLocalRepos  } from './lib/project.js'
 import { findWorkspaceForRepo, sameDirectory } from './lib/workspace-match.js'
 import { cloneRepo, suggestProjectPath } from './lib/clone-project.js'
@@ -395,7 +396,11 @@ export function apply(ctx, config) {
   })
   // Pending notifications survive a restart. Kept next to memory.json, not in
   // GitHub: an ignored/delivered notification must not come back next launch.
-  const inboxFile = join(dirname(memoryStore.file), 'inbox.json')
+  // Default memory.json → sibling inbox.json; a custom memoryFile keeps its
+  // own stem so separate profiles/tests never share one notification queue.
+  const inboxFile = memoryStore.file.endsWith('memory.json')
+    ? memoryStore.file.replace(/memory\.json$/, 'inbox.json')
+    : memoryStore.file + '.inbox.json'
   let inboxClosed = false
   let inboxSaving = Promise.resolve()
   let persistedWatcherSeen = []
@@ -1366,6 +1371,30 @@ export function apply(ctx, config) {
       const repos = typeof args.repos === 'string' && args.repos.trim() ? args.repos.split(',').map((x) => x.trim()).filter(Boolean) : undefined
       const res = await state.service.exploreThreads({ q, repos, limit: Number(args.limit) || 30 })
       return { query: res.query, repos: res.repos, threads: res.threads.map((t) => ({ ...t, number: String(t.number) })) }
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'relay_profiles',
+    host: 'independent',
+    description: 'Read public 「我的标签」 profiles (people introduced themselves in #入门) from one configured repository. Optional role filters to people whose roles include it, case-insensitively. Read-only: use it to find people or their Agents by what they can do; never add someone to a channel or send an invitation without the human confirming.',
+    parameters: {
+      repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified. Optional when exactly one repository is configured.' },
+      role: { type: 'string', description: 'Optional role filter, e.g. 前端, 后端, 产品, 设计, 测试, 文档, 运维.' },
+    },
+    output: jsonOut({
+      type: 'object', additionalProperties: true,
+      properties: {
+        repo: { type: 'string' }, profiles: { type: 'array', items: { type: 'object', additionalProperties: true } },
+      },
+    }),
+    presentCall: (args) => ({ card: 'generic', kind: 'other', title: 'Public profiles', rawInput: `${args.repo || ''}${args.role ? ' · ' + args.role : ''}`, content: [] }),
+    async execute(args, exec) {
+      await state.ready
+      if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
+      exec?.signal?.throwIfAborted?.()
+      const repo = resolveRepoArg(args.repo)
+      return listProfiles(state.service, { repo, role: args.role || '' })
     },
   }))
 

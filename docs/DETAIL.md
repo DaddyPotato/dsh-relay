@@ -194,6 +194,7 @@ PR 线程顶部只有一个判断：**意图对不对**。卡片读这条 PR 自
 | `relay_list` | 列出某个仓库的 issue / PR（编号、标题、状态、作者、评论数、链接） |
 | `relay_read` | 读一个线程：描述 + 全部评论 + 该线程的本机记忆摘要（`memory`） |
 | `relay_reply` | 以你的 GitHub 身份发一条评论（对外可见，需用户要求才用） |
+| `relay_profiles` | 读公开的「我的标签」：某个仓库里 `#入门` 的自我介绍及 `relay-profile` 角色，可按 role 过滤（只读，供 Agent 按能力找人；不能自行邀请或加人） |
 | `relay_memory_read` | 读本机记忆槽位：默认返回适用于当前线程的四层上下文与摘要；可按 `scope`/`slot` 读全文 |
 | `relay_memory_write` | 写本机记忆槽位（`scope` + `slot` + Markdown `content`，空串清空）；写入记入 Agent 动态 |
 | `relay_memory_search` | 对本机记忆槽位做关键词检索（无 embedding），返回命中的 scope/slot 与摘录 |

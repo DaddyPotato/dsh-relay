@@ -159,7 +159,7 @@ async function startHost({ token, repo, trackerUrl, sessions, config = {} }) {
   for (const s of sessions) world.agentMap.set(s.agent.id, s.agent)
   apply(world.ctx, {
     repos: [repo], token, apiBase: trackerUrl, pollSeconds: 3600, watchSeconds: 3600,
-    inbound: 'inbox', httpApi: true, memoryFile: `/tmp/relay-e2e-${token}-memory.json`,
+    inbound: 'inbox', httpApi: true, memoryFile: `/tmp/relay-e2e-${token}-${process.pid}-memory.json`,
     followupFile: `/tmp/relay-e2e-${token}-followups.json`, usageFile: `/tmp/relay-e2e-${token}-usage.json`,
     followupProjects: [{ name: 'login', repos: ['acme/frontend', 'acme/api'] }], ...config,
   })
