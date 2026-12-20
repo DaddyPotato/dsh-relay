@@ -50,7 +50,7 @@ followupProjects:
    对话和输入框始终在旁边。打开后：选仓库 → 左栏是 issue / PR 列表 → 点一条看评论串 →
    底部输入框写评论，⌘/Ctrl + Enter 或点「发送」，会以你的 GitHub 账号发一条真实的评论。
    **开新话题**：点左栏顶部的「＋ 新建 Issue」，填标题和正文（可选），创建成功后会自动选中这条新 issue。
-4. 有人 @ 你、请求你评审（review requested）或把你指派（assigned）时，
+4. 有人 @ 你、请求你评审（review requested）、把你指派（assigned），或者**回了你参与过的帖子**（GitHub 通知 reason `comment`）时，
    通知会进入插件的「跟进」（默认不直接塞给模型）：
 
    - 在任意 DSH 会话里 `/relay-inbox` 查看待处理通知
@@ -227,6 +227,7 @@ PR 线程顶部只有一个判断：**意图对不对**。卡片读这条 PR 自
   config:
     repos: []              # 默认/常用仓库；可写 owner/name，也可写 github:owner/name / gitee:owner/name 混排
     pollSeconds: 15        # 轮询 GitHub 通知的间隔
+    notifyReasons: []      # 哪些 GitHub 通知 reason 进收件箱；留空 = 默认 mention/team_mention/review_requested/assigned/comment。想收「关注仓库的一切」可加 subscribed
     watchSeconds: 2        # 当前打开的线程的轮询间隔（SSE 推送，ETag 条件请求，未变化时 304 不耗配额）
     cacheSeconds: 30       # 读缓存 TTL：线程/频道列表、线程详情在 Host 内存里复用这么久；写操作和检测到的变更立即失效。0 关闭
     chatRepo: octocat/team-chat   # 没有当前项目 remote 的会话的兜底默认仓库；任何仓库都可以有自己的频道

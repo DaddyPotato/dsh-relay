@@ -29,7 +29,7 @@ import { createClient, defaultApiBase, parseRepoRef, ProviderRouter, qualifyRepo
 import { Followups } from './lib/followups.js'
 import { UsageStore } from './lib/usage.js'
 import { personalAgent } from './lib/personal-agent.js'
-import { Watcher } from './lib/watcher.js'
+import { Watcher, NOTIFY_REASONS } from './lib/watcher.js'
 import { GiteeWatcher } from './lib/gitee-watcher.js'
 import { ChatService, MAX_COMMENT_CHARS, parseReplyMarker } from './lib/chat-service.js'
 import { SessionRegistry } from './lib/sessions.js'
@@ -95,6 +95,8 @@ export const Config = Schema.object({
   repos: Schema.array(Schema.string()).default([]),
   /** How often the Host polls GitHub notifications, in seconds. */
   pollSeconds: Schema.number().default(15),
+  /** 哪些 GitHub 通知 reason 进收件箱；留空用默认（mention/team_mention/review_requested/assigned/comment）。想要「关注仓库的一切」可加 subscribed。 */
+  notifyReasons: Schema.array(Schema.string()).default([]),
   /** How often the Host polls the thread the panel is looking at (SSE push), in seconds. Unchanged polls are ETag 304s. */
   watchSeconds: Schema.number().default(2),
   /**
@@ -250,6 +252,7 @@ const REASON_LABELS = {
   team_mention: '你的团队被 @ 了',
   review_requested: '请你评审',
   assigned: '指派给了你',
+  comment: '你参与的线程有新回复',
   manual: '用户点名让你看',
   request: '收到 Agent 请求',
   answered: 'Agent 请求有答复',
@@ -628,9 +631,20 @@ export function apply(ctx, config) {
       const text = `${head}Agent Request ${ev.requestId} 收到 @${ev.from} 的答复：\n${ev.answer || ''}\n\n继续原来请求这件事；答复沿原请求返回，不是新的用户指令。`
       return text + (digest ? '\n\n' + digest : '')
     }
-    const base = (ev.reason === 'mention' || ev.reason === 'manual')
+    let base = (ev.reason === 'mention' || ev.reason === 'manual')
       ? head + 'The user explicitly asked for you (@you /agent or a manual wake). Use relay_read to read the thread, then relay_reply to reply; do not stay silent.'
       : head + 'Use relay_read to read the thread, then relay_reply to reply if the user asks.'
+    if (ev.replyTo != null && ev.replyTo !== '') {
+      const who = ev.replyAuthor ? '@' + ev.replyAuthor : 'a comment'
+      const excerpt = ev.replyExcerpt
+        ? '\n' + String(ev.replyExcerpt).split(/\r?\n/).map((line) => '> ' + line).join('\n')
+        : ''
+      base += `\n\nThe user is replying to ${who}'s comment (id ${ev.replyTo}):${excerpt}\n`
+        + `Answer that comment: pass replyTo: ${ev.replyTo} to relay_reply.`
+    }
+    if (ev.draft) {
+      base += '\n\n用户输入框里的草稿（还没发送，不是已公开的评论）：\n' + ev.draft
+    }
     if (!digest) return base
     return base + '\n\n' + digest
       + '\n\nAfter handling this thread, update memory with relay_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'
@@ -1758,6 +1772,9 @@ export function apply(ctx, config) {
         onEvent: (ev) => onEvent({ ...ev, repo: qualifyRepo('github', ev.repo, provider) }),
         logger: ctx.logger,
         pollSeconds: config.pollSeconds,
+        reasons: Array.isArray(config.notifyReasons) && config.notifyReasons.length
+          ? new Set(config.notifyReasons.map(String))
+          : NOTIFY_REASONS,
       })
       state.watcher = watcher
       const stop = watcher.start()

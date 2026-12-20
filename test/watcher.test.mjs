@@ -27,6 +27,8 @@ await t('toNotifyEvent: reasons, issue and PR URLs, repo/title fields', () => {
 
   assert.equal(toNotifyEvent(notif({ reason: 'subscribed' })), null)
   assert.equal(toNotifyEvent(notif({ reason: 'state_change' })), null)
+  // A reply on a thread you took part in arrives as reason 'comment'.
+  assert.equal(toNotifyEvent(notif({ reason: 'comment' })).reason, 'comment')
 
   const pr = toNotifyEvent(notif({
     reason: 'review_requested',
@@ -38,29 +40,45 @@ await t('toNotifyEvent: reasons, issue and PR URLs, repo/title fields', () => {
   assert.equal(toNotifyEvent(notif({ subject: { title: 'x', url: 'https://api.github.com/repos/acme/x/milestones/1' } })), null)
   assert.equal(NOTIFY_REASONS.has('team_mention'), true)
   assert.equal(NOTIFY_REASONS.has('assigned'), true)
+  assert.equal(NOTIFY_REASONS.has('comment'), true)
 })
 
-await t('emits only mention-type reasons, once per notification+updated_at', async () => {
+await t('emits the inbox reasons (mention / team / review / assigned / comment), once per notification+updated_at', async () => {
   const items = [
     notif({ id: 'a', reason: 'mention' }),
     notif({ id: 'b', reason: 'subscribed' }),
     notif({ id: 'c', reason: 'assigned' }),
     notif({ id: 'd', reason: 'review_requested' }),
     notif({ id: 'e', reason: 'team_mention' }),
+    notif({ id: 'f', reason: 'comment' }),
   ]
   const events = []
   let calls = 0
   const github = { async notifications() { calls++; return { notModified: false, etag: '"e1"', items } } }
   const w = new Watcher({ github, onEvent: (ev) => events.push(ev), pollSeconds: 3600 })
   const r1 = await w.pollOnce()
-  assert.equal(r1.emitted, 4)
-  assert.equal(events.length, 4)
-  assert.deepEqual(events.map((e) => e.notificationId).sort(), ['a', 'c', 'd', 'e'])
+  assert.equal(r1.emitted, 5)
+  assert.equal(events.length, 5)
+  assert.deepEqual(events.map((e) => e.notificationId).sort(), ['a', 'c', 'd', 'e', 'f'])
+  assert.equal(events.find((e) => e.notificationId === 'f').reason, 'comment')
 
   const r2 = await w.pollOnce()
   assert.equal(r2.emitted, 0)
-  assert.equal(events.length, 4)
+  assert.equal(events.length, 5)
   assert.equal(calls, 2)
+})
+
+await t('a custom reasons set replaces the default: e.g. subscribed-only or comment-only', async () => {
+  const items = [notif({ id: 'x', reason: 'subscribed' }), notif({ id: 'y', reason: 'comment' })]
+  const events = []
+  const github = { async notifications() { return { notModified: false, etag: null, items } } }
+  const w1 = new Watcher({ github, onEvent: (ev) => events.push(ev), pollSeconds: 3600, reasons: new Set(['subscribed']) })
+  await w1.pollOnce()
+  assert.deepEqual(events.map((e) => e.notificationId), ['x'])
+  const events2 = []
+  const w2 = new Watcher({ github, onEvent: (ev) => events2.push(ev), pollSeconds: 3600, reasons: new Set(['comment']) })
+  await w2.pollOnce()
+  assert.deepEqual(events2.map((e) => e.notificationId), ['y'])
 })
 
 await t('new updated_at on the same notification is a fresh event', async () => {
