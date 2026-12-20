@@ -1930,6 +1930,26 @@ a.rl-btn { cursor: pointer; }
 .rl-view-pane { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .rl-view-pane[hidden] { display: none; }
 .rl-view-pane > .rl-root { flex: 1; min-height: 0; min-width: 0; }
+.rl-workbench { display: flex; flex: 1; min-height: 0; flex-direction: column; background: var(--rl-bg); }
+.rl-wb-top { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 13px; border-bottom: 1px solid var(--rl-rule-strong); background: var(--rl-surface); }
+.rl-wb-mark { display: grid; width: 23px; height: 23px; place-items: center; border-radius: 6px; color: #fff; background: var(--rl-accent); font-size: 12px; font-weight: 800; }
+.rl-wb-title { min-width: 0; flex: 1; font-size: 14px; font-weight: 700; }
+.rl-wb-sub { display: block; overflow: hidden; color: var(--rl-muted); font-size: 10px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.rl-wb-icon { display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--rl-muted); font-size: 16px; cursor: pointer; }
+.rl-wb-icon:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-wb-project { display: flex; align-items: center; gap: 8px; min-height: 39px; padding: 0 13px; border-bottom: 1px solid var(--rl-rule); font-size: 12px; }
+.rl-wb-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.rl-wb-project-meta { color: var(--rl-muted); font-size: 10px; }
+.rl-wb-count { margin-left: auto; padding: 2px 7px; border-radius: 10px; color: var(--rl-accent-ink); background: var(--rl-tint); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.rl-wb-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 6px 9px; border-bottom: 1px solid var(--rl-rule-strong); background: var(--rl-surface); }
+.rl-wb-tab { min-height: 27px; padding: 3px 5px; border: 0; border-radius: 5px; background: transparent; color: var(--rl-muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+.rl-wb-tab:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-wb-tab.is-active { color: var(--rl-accent-ink); background: var(--rl-tint); }
+.rl-wb-tab b { margin-left: 3px; font-size: 10px; }
+.rl-wb-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.rl-wb-body > .rl-root { flex: 1; min-height: 0; min-width: 0; }
+.rl-root.rl-compact .rl-sidebar { display: none; }
+.rl-root.rl-compact .rl-main-slot { flex: 1; }
 .rl-shell-foot { display: flex; align-items: center; flex: 0 0 auto; height: 40px; padding: 0 10px; }
 .rl-shell-foot .rl-settings-gear.is-active { background: var(--rl-tint); color: var(--rl-accent-ink); }
 .rl-page-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 48px; padding: 4px var(--rl-gutter); }
@@ -5329,6 +5349,63 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
+    /** Compact, single-column workbench over the real chat views. */
+    function WorkbenchPanel({ sessionId, inputActions, openSettings, openRecruit, go }) {
+      const [tab, setTab] = useState('chat')
+      const [info, setInfo] = useState({ repo: '', attention: 0, tasks: 0 })
+      const [nonce, setNonce] = useState(0)
+      const [nameTick, setNameTick] = useState(0)
+      const refresh = () => {
+        setNameTick((n) => n + 1)
+        api('/project?sessionId=' + encodeURIComponent(sessionId || '')).then((d) => {
+          const repo = (d && d.repo) || ''
+          setInfo((prev) => ({ ...prev, repo }))
+          return Promise.all([
+            api('/inbox').catch(() => ({ entries: [], followups: [] })),
+            repo ? api('/tasks?repo=' + encodeURIComponent(repo)).catch(() => ({ tasks: [], proposals: [] })) : Promise.resolve({ tasks: [], proposals: [] }),
+          ]).then(([inbox, tasks]) => {
+            const attention = ((inbox && inbox.entries) || []).length + ((inbox && inbox.followups) || []).filter((f) => f && f.attention).length
+            const taskCount = ((tasks && tasks.tasks) || []).filter((t) => t && t.status !== 'done').length + ((tasks && tasks.proposals) || []).length
+            setInfo((prev) => ({ ...prev, attention, tasks: taskCount }))
+          })
+        }).catch(() => {})
+      }
+      useEffect(() => { refresh() }, [sessionId])
+      const openThread = (t) => {
+        if (t && t.repo) inboxJumpStore.set({ repo: t.repo, number: t.number })
+        setTab('chat')
+      }
+      const openView = (v) => { if (v === 'tasks' || v === 'members' || v === 'inbox') setTab(v); else if (typeof go === 'function') go(v) }
+      const tabBtn = (id, label, count) => h('button', {
+        key: id, type: 'button', className: 'rl-wb-tab' + (tab === id ? ' is-active' : ''),
+        'aria-pressed': tab === id ? 'true' : 'false', onClick: () => setTab(id),
+      }, label, count ? h('b', null, String(count)) : null)
+      return h('div', { className: 'rl-root rl-workbench' },
+        h('header', { className: 'rl-wb-top' },
+          h('span', { className: 'rl-wb-mark', 'aria-hidden': 'true' }, 'R'),
+          h('div', { className: 'rl-wb-title' }, '接力', h('span', { className: 'rl-wb-sub' }, '和当前 DSH 对话并排工作的协作插件')),
+          h('button', { type: 'button', className: 'rl-wb-icon', title: '刷新', 'aria-label': '刷新', onClick: refresh }, '↻'),
+          openSettings ? h('button', { type: 'button', className: 'rl-wb-icon rl-settings-gear', title: '更多', 'aria-label': '更多', onClick: openSettings }, '⋯') : null,
+        ),
+        h('div', { className: 'rl-wb-project' },
+          h('span', { className: 'rl-wb-project-name' }, (info.repo || '未选择项目').replace(/^(?:github|gitee):/i, '').split('/').pop()),
+          info.repo ? h('span', { className: 'rl-wb-project-meta' }, '· 当前项目') : null,
+          info.attention ? h('span', { className: 'rl-wb-count' }, info.attention + ' 件待处理') : null,
+        ),
+        h('nav', { className: 'rl-wb-tabs', 'aria-label': '接力视图' },
+          tabBtn('chat', '聊天'), tabBtn('inbox', '待处理', info.attention), tabBtn('tasks', '任务', info.tasks), tabBtn('members', '成员')),
+        h('div', { className: 'rl-wb-body' },
+          tab === 'chat'
+            ? h(ChatPanel, { key: (sessionId || '') + '|' + nonce, sessionId, inputActions, openSettings, openInbox: () => setTab('inbox'), openRecruit, compact: true })
+            : tab === 'inbox'
+              ? h(InboxPanel, { sessionId, onOpenView: openView, onBack: () => setTab('chat'), openThread })
+              : tab === 'tasks'
+                ? h(TasksView, { onBack: () => setTab('chat'), openThread })
+                : h(MembersPanel, { onBack: () => setTab('chat') }),
+        ),
+      )
+    }
+
     function RelayShell(props) {
       const [view, setView] = useState(() => {
         try { const v = localStorage.getItem(RELAY_VIEW_STORAGE); return RELAY_VIEWS[v] ? v : 'chat' } catch { return 'chat' }
@@ -5362,7 +5439,7 @@ a.rl-btn-mini { text-decoration: none; }
         go('chat')
       }
       const viewPane = (v) => v === 'chat'
-        ? h(ChatPanel, { key: props?.sessionId, sessionId: props?.sessionId, inputActions: props?.inputActions, openSettings: () => go('settings'), openInbox: () => go('inbox'), openRecruit: () => go('recruit') })
+        ? h(WorkbenchPanel, { key: props?.sessionId, sessionId: props?.sessionId, inputActions: props?.inputActions, openSettings: () => go('settings'), openRecruit: () => go('recruit'), go })
         : v === 'branches' ? h(BranchesPanel, { onBack: back })
           : v === 'members' ? h(MembersPanel, { onBack: back })
             : v === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, onOpenView: go, onBack: back, openThread })
@@ -6748,7 +6825,7 @@ a.rl-btn-mini { text-decoration: none; }
         spaceInviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, spaceInviteNote) : null,
       ) : null
 
-      return h('div', { className: 'rl-root' },
+      return h('div', { className: 'rl-root' + (props && props.compact ? ' rl-compact' : '') },
         h(ProjectContextLine, { context, activeRepo: repo, number: selected, provider: status.provider }),
         h('div', { className: 'rl-body' + (hasMain ? ' has-selection' : '') },
           h('div', { className: 'rl-sidebar' },

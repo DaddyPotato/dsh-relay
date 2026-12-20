@@ -187,6 +187,8 @@ await t('RelayShell: starts on the stored view, back returns to chat, settings o
   tree = await settle(mod.RelayShell, { sessionId: 's1' })
   assert(back(tree).length === 0, 'back in chat: no back button')
   assert.equal(store['dsh-relay/view'], 'chat', 'view choice persisted')
+  assert(findAll(tree, byClass(/\brl-workbench\b/)).length === 1, 'chat is the compact workbench shell')
+  assert(/聊天/.test(s = show(tree)) && /待处理/.test(s) && /任务/.test(s), 'workbench tabs are present')
   // the gear opens settings; the gear is marked current there
   const fab = findAll(tree, (n) => n.type === 'button' && /rl-settings-gear/.test(String(n.props?.className ?? '')))[0]
   assert(fab, 'settings gear')
