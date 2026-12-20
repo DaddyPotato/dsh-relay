@@ -97,6 +97,35 @@ export async function checkRelayUpdate() {
   relayUpdateCheckedAt = Date.now()
   return relayUpdateResult
 }
+let relayUpdateApplying = false
+/** Install the latest npm release into the DSH profile that depends on this plugin. */
+const applyRelayUpdate = async () => {
+  if (relayUpdateApplying) return { ok: false, error: 'an update is already running' }
+  relayUpdateApplying = true
+  try {
+    const { readdir } = await import('node:fs/promises')
+    const { execFile: run } = await import('node:child_process')
+    const { promisify: pm } = await import('node:util')
+    const execFileP = pm(run)
+    const base = join(homedir(), '.dsh', 'profiles')
+    let dir = ''
+    try {
+      for (const name of await readdir(base)) {
+        try {
+          const pkg = JSON.parse(await readFile(join(base, name, 'package.json'), 'utf8'))
+          const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }
+          const spec = String(deps['@dsh-relay/relay'] || '')
+          if (spec && !spec.startsWith('link:')) { dir = join(base, name); break }
+        } catch { /* next profile */ }
+      }
+    } catch { /* no profiles dir */ }
+    if (!dir) return { ok: false, error: '没有找到通过 npm 安装的 DSH profile（本地 link 安装请在插件管理里更新）' }
+    const { stdout, stderr } = await execFileP('npm', ['install', '@dsh-relay/relay@latest', '--no-audit', '--no-fund'], { cwd: dir, timeout: 180000, maxBuffer: 1024 * 1024 })
+    return { ok: true, output: String(stdout || stderr || '').trim().split('\n').slice(-2).join(' '), restartRequired: true }
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) }
+  } finally { relayUpdateApplying = false }
+}
 export const inject = ['tools', 'agents']
 
 /**
@@ -1806,6 +1835,7 @@ export function apply(ctx, config) {
       scanLocalProjects,
       watchHub,
       updateCheck: checkRelayUpdate,
+      updateApply: applyRelayUpdate,
       // Setup wizard: store a token (credential store, never config) and
       // reconnect; append a repo to config.repos via the config editor
       // (which restarts the plugin with the new list).

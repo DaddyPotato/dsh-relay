@@ -3851,7 +3851,7 @@ a.rl-btn-mini { text-decoration: none; }
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
           profiles === null ? h(SkeletonList, { rows: 2 })
             : rows.length === 0
-              ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有人贴标签。发一条「……的标签」的帖，正文末尾附上 relay-profile 块即可出现在这里。'))
+              ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有人贴标签。去 #入门 回复一条「……的标签」，末尾附上 relay-profile 块（或让 Agent 帮你填）。'))
               : [
                   h('p', { key: 'lede', className: 'rl-tags-lede' }, '谁在这里，会什么。点一个角色，看谁能做这件事。'),
                   h('div', { key: 'filter', className: 'rl-tag-filter', role: 'group', 'aria-label': '按角色筛选' }, [
@@ -4727,6 +4727,24 @@ a.rl-btn-mini { text-decoration: none; }
       const [note, setNote] = useState('')
       const [error, setError] = useState('')
       const [usageOpen, setUsageOpen] = useState(false)
+      const [updateInfo, setUpdateInfo] = useState(null)
+      const [updateBusy, setUpdateBusy] = useState(false)
+      const [updateNote, setUpdateNote] = useState('')
+      useEffect(() => {
+        let cancelled = false
+        api('/update').then((d) => { if (!cancelled && d && d.hasUpdate) setUpdateInfo(d) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [])
+      const applyUpdate = async () => {
+        if (updateBusy) return
+        setUpdateBusy(true); setUpdateNote('')
+        try {
+          const d = await api('/update/apply', { method: 'POST', body: {} })
+          if (d && d.ok) { setUpdateNote('已更新到 v' + (updateInfo && updateInfo.latest) + '，重启 DSH 生效'); setUpdateInfo(null) }
+          else setUpdateNote('更新失败：' + String((d && d.error) || '未知原因'))
+        } catch (e) { setUpdateNote('更新失败：' + String((e && e.message) || e)) }
+        finally { setUpdateBusy(false) }
+      }
       const loadStatus = () => api('/setup/status').then((d) => { setStatus(d); return d }).catch((e) => { setError(String((e && e.message) || e)) })
       const loadUsage = () => api('/usage').then((d) => setUsage(d)).catch(() => {})
       useEffect(() => {
@@ -4798,6 +4816,11 @@ a.rl-btn-mini { text-decoration: none; }
         h('div', { className: 'rl-page-body' },
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
           note ? h('div', { className: 'rl-notice', role: 'status' }, note) : null,
+          updateInfo ? h('div', { className: 'rl-notice rl-update-notice', role: 'status' },
+            h('span', { className: 'rl-update-text' }, '有新版本 v' + updateInfo.latest + ' · 当前 v' + updateInfo.current),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: updateBusy, onClick: applyUpdate }, updateBusy ? '更新中…' : '更新'),
+          ) : null,
+          updateNote ? h('div', { className: 'rl-notice', role: 'status' }, updateNote) : null,
           h('section', { className: 'rl-settings-section' },
             h('h3', { className: 'rl-section-title' }, '语言'),
             h('div', { className: 'rl-group' },
