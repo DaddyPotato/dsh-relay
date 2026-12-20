@@ -4052,6 +4052,8 @@ a.rl-btn-mini { text-decoration: none; }
               ),
             ),
             p.intro ? h('p', { className: 'rl-profile-intro' }, p.intro) : null,
+            p.availability ? h('p', { className: 'rl-inbox-meta' }, '可投入：' + p.availability) : null,
+            (p.interests || []).length ? h('div', { className: 'rl-tag-chips' }, h('span', { className: 'rl-inbox-meta' }, '感兴趣：'), p.interests.map((x) => h('span', { key: x, className: 'rl-tag-chip' }, x))) : null,
             h('div', { className: 'rl-profile-source' },
               h('span', null, '来自「' + (p.title || (p.login + ' 的标签')) + '」'),
               p.url ? h('a', { className: 'rl-md-link', href: p.url, target: '_blank', rel: 'noreferrer' }, '在 GitHub 看原帖') : null,

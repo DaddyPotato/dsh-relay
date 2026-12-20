@@ -1377,7 +1377,7 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'relay_profiles',
     host: 'independent',
-    description: 'Read public 「我的标签」 profiles (people introduced themselves in #入门) from one configured repository. Optional role filters to people whose roles include it, case-insensitively. Read-only: use it to find people or their Agents by what they can do; never add someone to a channel or send an invitation without the human confirming.',
+    description: 'Read public 「我的标签」 profiles (people introduced themselves in #入门) from one configured repository: roles, primary, interests, availability ("这周能花多少时间") and intro. Optional role filters to people whose roles include it, case-insensitively. Read-only: use it to find people or their Agents by what they can do and whether they are available; never add someone to a channel or send an invitation without the human confirming.',
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified. Optional when exactly one repository is configured.' },
       role: { type: 'string', description: 'Optional role filter, e.g. 前端, 后端, 产品, 设计, 测试, 文档, 运维.' },

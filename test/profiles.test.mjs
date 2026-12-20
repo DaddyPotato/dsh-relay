@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import { parseProfileBlock, profileIntro, listProfiles } from '../lib/profiles.js'
 
-assert.deepEqual(parseProfileBlock('我是小王\n<!-- relay-profile {"roles":[" 后端 ","后端","产品"],"primary":"后端"} -->'), { roles: ['后端', '产品'], primary: '后端' })
+assert.deepEqual(parseProfileBlock('我是小王\n<!-- relay-profile {"roles":[" 后端 ","后端","产品"],"primary":"后端"} -->'), { roles: ['后端', '产品'], primary: '后端', interests: [], availability: '' })
+assert.deepEqual(parseProfileBlock('<!-- relay-profile {"roles":["前端"],"primary":"前端","interests":["开源","设计"],"availability":"这周 3 小时"} -->'), { roles: ['前端'], primary: '前端', interests: ['开源', '设计'], availability: '这周 3 小时' })
 assert.equal(parseProfileBlock('普通帖子'), null)
 assert.equal(parseProfileBlock('<!-- relay-profile {bad json} -->'), null)
 assert.equal(parseProfileBlock('<!-- relay-profile ["x"] -->'), null)
@@ -29,6 +30,8 @@ let out = await listProfiles(svc, { repo: 'dsh-relay/community' })
 assert.equal(out.profiles.length, 3)
 assert.equal(out.profiles[0].login, 'alice')
 assert.equal(out.profiles[0].primary, '前端')
+assert.deepEqual(out.profiles[0].interests, [])
+assert.equal(out.profiles[0].availability, '')
 assert.equal(out.profiles[0].intro, '我写前端和后端。')
 assert.equal(out.profiles.find((p) => p.login === 'legacy').intro, '老帖自我介绍')
 out = await listProfiles(svc, { repo: 'dsh-relay/community', role: 'backend' })
