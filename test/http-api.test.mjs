@@ -463,6 +463,24 @@ test('POST /wake anchors a manual wake to the comment being replied to and carri
   assert.equal(wakes.length, before, 'a bad reply target wakes nobody')
 })
 
+test('POST /wake carries an explicit instruction note (trimmed, capped) separately from the draft', async () => {
+  const svc = fakeService({ getThread: { repo: 'acme/a', number: 3, thread: { title: 'T', isPull: true, url: 'u', updatedAt: 't' }, comments: [] } })
+  const wakes = []
+  const deps = base({ getService: () => svc, deliverEvent: async (ev) => { wakes.push(ev); return { messageId: 'm' } } })
+  let r = await drive(deps, '/wake', { method: 'POST', body: { repo: 'acme/a', number: 3, note: '  PR #3 与 base 分支有冲突  ' } })
+  assert.equal(r.status, 200)
+  assert.equal(wakes[0].reason, 'manual')
+  assert.equal(wakes[0].type, 'PullRequest')
+  assert.equal(wakes[0].note, 'PR #3 与 base 分支有冲突')
+  assert.equal('draft' in wakes[0], false, 'a note is not a draft')
+  r = await drive(deps, '/wake', { method: 'POST', body: { repo: 'acme/a', number: 3, note: 'x'.repeat(3000) } })
+  assert.equal(wakes[1].note.length, 2000, 'notes are capped at 2000 chars')
+  r = await drive(deps, '/wake', { method: 'POST', body: { repo: 'acme/a', number: 3 } })
+  assert.equal('note' in wakes[2], false, 'no note field without one')
+  r = await drive(deps, '/wake', { method: 'POST', body: { repo: 'acme/a', number: 3, note: '   ' } })
+  assert.equal('note' in wakes[3], false, 'blank notes are dropped')
+})
+
 test('GET /events: 503 without a watch hub; otherwise an SSE stream that forwards a thread event and cleans up on close', async () => {
   assert.equal((await drive(base(), '/events?repo=a&number=1')).status, 503)
   const svc = fakeService({ getThread: { repo: 'acme/a', number: '3', thread: {} } })

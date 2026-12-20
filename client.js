@@ -374,6 +374,8 @@ window.__ModuleLoader__.load({
       " 的一次进度询问。": "’s one-time check-in only.",
       "更多": "More",
       "默认项目": "Default projects",
+      "唤醒当前会话的 Agent，让它在本地解决冲突并把结果推回 PR 分支": "Wake this Session’s Agent to resolve the conflict locally and push the result back to the PR branch",
+      "让 Agent 处理冲突": "Let the Agent resolve the conflict",
       "条待处理": " pending",
       "收件箱": "Inbox",
       "移除项目": "Remove project",
@@ -1587,13 +1589,29 @@ window.__ModuleLoader__.load({
      * (not sent yet), are the Agent's context — without them it reads the whole
      * thread but cannot tell whom it was answering.
      */
-    function wakeBody(repo, number, sessionId, replyTarget, draft) {
+    function wakeBody(repo, number, sessionId, replyTarget, draft, note) {
       const body = { repo, number }
       if (sessionId) body.sessionId = sessionId
       if (replyTarget && replyTarget.id != null) body.replyTo = replyTarget.id
       const text = String(draft ?? '').trim()
       if (text) body.draft = text
+      const prompt = String(note ?? '').trim()
+      if (prompt) body.note = prompt
       return body
+    }
+
+    /**
+     * The instruction attached when the human clicks "让 Agent 处理冲突" on a
+     * PR whose branch conflicts with its base. Deliberately says what, not how:
+     * the Agent picks merge vs rebase and works in its own local checkout.
+     */
+    function conflictWakeNote(pr) {
+      if (!pr) return ''
+      const base = pr.baseRef || 'base'
+      const head = pr.headRef || 'PR 分支'
+      return `PR #${pr.number || ''} 与 base 分支有冲突（base: ${base}，head: ${head}）。` +
+        `请先读线程了解这次改动的意图，然后在本地仓库把 ${base} 合并进 ${head} 分支（或 rebase 到 ${base}），解决冲突，运行相关测试，并把结果 push 回 PR 分支。` +
+        `完成后在本 PR 线程回复说明；不要直接合并 PR。`
     }
 
     /**
@@ -2715,10 +2733,34 @@ a.rl-btn-mini { text-decoration: none; }
       useEffect(() => {
         if (prNumber == null) { setPrInfo(null); setPrOpen(false); setPrNote(''); return undefined }
         let cancelled = false
-        api('/pr?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(prNumber))
-          .then((d) => { if (!cancelled) setPrInfo(d) })
-          .catch(() => { if (!cancelled) setPrInfo(null) })
-        return () => { cancelled = true }
+        let timer = null
+        const stop = () => { if (timer) { clearInterval(timer); timer = null } }
+        const done = (d) => {
+          const p = d && d.pr
+          return Boolean(p && (p.merged || p.state === 'merged' || p.state === 'closed'))
+        }
+        const load = async (initial) => {
+          try {
+            const d = await api('/pr?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(prNumber))
+            if (cancelled) return false
+            setPrInfo(d)
+            // GitHub recomputes mergeable after a push: keep polling while the
+            // PR is open so "有冲突" / the disabled merge button clear on their
+            // own. Stop once it is merged or closed.
+            if (done(d)) stop()
+            return true
+          } catch {
+            if (!cancelled && initial) setPrInfo(null)
+            return false
+          }
+        }
+        load(true).then((ok) => {
+          if (!cancelled && ok && !timer) {
+            timer = setInterval(() => { void load(false) }, 10000)
+            if (timer && typeof timer.unref === 'function') timer.unref()
+          }
+        })
+        return () => { cancelled = true; stop() }
       }, [repo, prNumber])
       // The one human decision: the intent is right → merge. Code details are the Agent's job.
       const mergePr = async () => {
@@ -3126,6 +3168,13 @@ a.rl-btn-mini { text-decoration: none; }
                   h('span', { key: 'size', className: 'rl-pr-size' }, pr.changedFiles + ' 个文件 · +' + pr.additions + ' −' + pr.deletions),
                   pr.state === 'open' && pr.mergeable === false ? h('span', { key: 'conflict', className: 'rl-pr-warn' }, '有冲突') : null,
                   h('span', { key: 'g', className: 'rl-grow' }),
+                  pr.state === 'open' && !pr.draft && pr.mergeable === false && typeof onWake === 'function'
+                    ? h('button', {
+                        key: 'resolve-conflict', type: 'button', className: 'rl-btn rl-btn-mini rl-pr-resolve', disabled: prMerging,
+                        title: '唤醒当前会话的 Agent，让它在本地解决冲突并把结果推回 PR 分支',
+                        onClick: () => onWake(null, { note: conflictWakeNote(pr) }),
+                      }, '让 Agent 处理冲突')
+                    : null,
                   files.length
                     ? h('button', { key: 'files', type: 'button', className: 'rl-pr-more', 'aria-expanded': prOpen ? 'true' : 'false', onClick: () => setPrOpen((v) => !v) },
                         prOpen ? '收起细节' : '看细节')
@@ -5409,7 +5458,7 @@ a.rl-btn-mini { text-decoration: none; }
         track('agent.wake')
         setWakeNote('')
         try {
-          const body = wakeBody(repo, detail.number, props && props.sessionId, replyTarget, draft)
+          const body = wakeBody(repo, detail.number, props && props.sessionId, replyTarget, draft, opts && opts.note)
           if (opts && opts.ungrouped) body.ungrouped = true
           const r = await api('/wake', { method: 'POST', body })
           if (r && r.needsProject) {
@@ -7052,6 +7101,7 @@ a.rl-btn-mini { text-decoration: none; }
       replyBannerLabel,
       replyBody,
       wakeBody,
+      conflictWakeNote,
       openLinkTitle,
       migrateStoragePrefix,
       threadActions,

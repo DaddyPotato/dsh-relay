@@ -13,6 +13,10 @@ let pr = {
   additions: 10, deletions: 3, changedFiles: 2, mergeable: true, mergeableState: 'clean', author: 'mira', headRef: 'feat/x', baseRef: 'main',
 }
 const calls = []
+const wakeCalls = []
+const intervals = []
+globalThis.setInterval = (fn, ms) => { const h = { fn, ms, cleared: false }; intervals.push(h); return h }
+globalThis.clearInterval = (h) => { if (h && typeof h === 'object') h.cleared = true }
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url)
   const j = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
@@ -51,7 +55,8 @@ const detail = {
   comments: [],
 }
 const props = {
-  detail, loading: false, error: null, draft: '', setDraft() {}, sending: false, onSend: async () => {}, onWake: null, wakeNote: '',
+  detail, loading: false, error: null, draft: '', setDraft() {}, sending: false, onSend: async () => {},
+  onWake: (target, opts) => wakeCalls.push({ target, opts }), wakeNote: '',
   channelActions: null, issueActions: null, onBack: null, repo: 'acme/chat', repoInfo: null, reactionsEnabled: false, viewerLogin: 'octocat',
   onRefresh: () => {}, members: [], providerBase: 'https://github.com',
 }
@@ -115,5 +120,45 @@ tree = await settle()
 const blocked = find(tree, '合并')
 assert.ok(blocked && blocked.props.disabled === true, 'a conflicting PR cannot be merged from the card')
 assert.ok(text(tree).includes('有冲突'), 'and the card says why')
+
+// A conflicting PR offers one escalation: let the current Session's Agent
+// resolve it. The instruction names base/head and leaves merge-vs-rebase open.
+const resolve = find(tree, '让 Agent 处理冲突')
+assert.ok(resolve && typeof resolve.props.onClick === 'function', 'a conflicting PR offers 让 Agent 处理冲突')
+resolve.props.onClick()
+assert.equal(wakeCalls.length, 1, 'the conflict button wakes the Agent')
+assert.equal(wakeCalls[0].target, null, 'no reply target — it is not an answer to a comment')
+assert.ok(wakeCalls[0].opts && typeof wakeCalls[0].opts.note === 'string', 'the wake carries a note')
+const note = wakeCalls[0].opts.note
+assert.ok(note.includes('PR #7'), 'note names the PR')
+assert.ok(note.includes('base: main') && note.includes('head: feat/x'), 'note names base and head branches')
+assert.ok(note.includes('解决冲突') && note.includes('push') && note.includes('不要直接合并'), 'note says what to do and not to merge')
+// a non-conflicting PR does not offer it
+pr = { ...pr, mergeable: true, mergeableState: 'clean' }
+hooks = []; cursor = 0; pending = []
+tree = await settle()
+assert.ok(!find(tree, '让 Agent 处理冲突'), 'no conflict button once mergeable')
+
+// Polling: while the PR is open a 10s interval re-reads /pr. After the Agent
+// pushes a fix, the next poll clears 有冲突 and re-enables 合并.
+pr = { ...pr, mergeable: false, mergeableState: 'dirty' }
+hooks = []; cursor = 0; pending = []
+tree = await settle()
+assert.ok(find(tree, '让 Agent 处理冲突') && text(tree).includes('有冲突'), 'conflict shown after remount')
+const poll = intervals[intervals.length - 1]
+assert.ok(poll && poll.ms === 10000, 'a 10s poll is scheduled for the open PR')
+pr = { ...pr, mergeable: true, mergeableState: 'clean' }
+poll.fn()
+await new Promise((r) => setTimeout(r, 0))
+tree = await settle()
+assert.ok(!text(tree).includes('有冲突'), 'the conflict clears after a poll')
+const mergeNow = find(tree, '合并')
+assert.ok(mergeNow && !mergeNow.props.disabled, '合并 is enabled again')
+assert.ok(!find(tree, '让 Agent 处理冲突'), 'the conflict button is gone too')
+// merged/closed PRs stop polling
+pr = { ...pr, state: 'merged', merged: true }
+poll.fn()
+await new Promise((r) => setTimeout(r, 0))
+assert.equal(poll.cleared, true, 'polling stops once the PR is merged')
 
 console.log('pr card: ok')

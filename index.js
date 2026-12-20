@@ -682,6 +682,9 @@ export function apply(ctx, config) {
     if (ev.draft) {
       base += '\n\n用户输入框里的草稿（还没发送，不是已公开的评论）：\n' + ev.draft
     }
+    if (ev.note) {
+      base += '\n\n用户对这次唤醒的说明（按要求处理；这不是已公开的评论）：\n' + ev.note
+    }
     if (!digest) return base
     return base + '\n\n' + digest
       + '\n\nAfter handling this thread, update memory with relay_memory_write: at least the thread slots status / open_questions / next_steps; you may update channel / workspace / personal memory when something stable is worth remembering.'

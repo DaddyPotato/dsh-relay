@@ -941,6 +941,12 @@ await t('POST /wake tells the Agent which comment the user is replying to, and c
   assert.match(text, /replyTo: 501/)
   assert.match(text, /欢迎，先说说你做什么的/)
   assert.match(text, /还没发送/)
+  // an explicit instruction for this wake rides separately from the draft
+  const r2 = await postJson('/wake', { repo: 'acme/pair-mesh', number: 12, note: '请解决 PR #12 与 base 的冲突' })
+  assert.equal(r2.status, 200, JSON.stringify(r2.body))
+  const text2 = steered[steered.length - 1].content[1].text
+  assert.match(text2, /用户对这次唤醒的说明/)
+  assert.match(text2, /请解决 PR #12 与 base 的冲突/)
 })
 
 await t('POST /comment with a reply + self-mention also anchors the wake to the replied comment', async () => {

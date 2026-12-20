@@ -625,6 +625,20 @@ await t('wakeBody: a reply target and unsent draft ride along; an ordinary wake 
     { repo: 'acme/a', number: 1, sessionId: 's1' })
 })
 
+await t('wakeBody carries an explicit note; conflictWakeNote names the PR, base and head without prescribing merge vs rebase', () => {
+  assert.deepEqual(mod.wakeBody('acme/a', 1, 's1', null, '', '  fix the conflict  '),
+    { repo: 'acme/a', number: 1, sessionId: 's1', note: 'fix the conflict' })
+  const note = mod.conflictWakeNote({ number: 7, baseRef: 'main', headRef: 'feat/x' })
+  assert.match(note, /PR #7/)
+  assert.match(note, /base: main/)
+  assert.match(note, /head: feat\/x/)
+  assert.match(note, /解决冲突/)
+  assert.match(note, /不要直接合并 PR/)
+  // missing branch names fall back to words a human can still act on
+  assert.match(mod.conflictWakeNote({ number: 1 }), /base: base/)
+  assert.equal(mod.conflictWakeNote(null), '')
+})
+
 await t('sameSelection: repeated clicks on the selected issue are detected (string/number tolerated)', () => {
   assert.equal(mod.sameSelection(12, 12), true)
   assert.equal(mod.sameSelection('12', 12), true)
