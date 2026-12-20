@@ -317,6 +317,12 @@ await t('agentMentionBody: the text we POST uses the slash route — never a rob
   assert.equal(mod.agentMentionBody('octocat').includes('🤖'), false, 'no emoji in what we write')
 })
 
+await t('renderMarkdown: a Gitee upload (.relay/attachments) is proxied with the gitee: repo prefix', () => {
+  const tree = mod.renderMarkdown('![image.png](https://gitee.com/o/r/raw/master/.relay/attachments/abc-123.png)', 'k')
+  const json = JSON.stringify(tree)
+  assert.ok(json.includes('/image?repo=gitee%3Ao%2Fr&path='), 'proxied as gitee:o/r, not a bare repo (which would route to GitHub): ' + json.slice(0, 300))
+  assert.ok(json.includes(encodeURIComponent('.relay/attachments/abc-123.png')))
+})
 await t('renderMarkdown: GitHub user-attachments load through the authenticated Host image proxy', () => {
   const tree = mod.renderMarkdown('![image.png](https://github.com/user-attachments/assets/021d90ac-dd69-445d-895b-60b6cf2f8d81)', 'k')
   const json = JSON.stringify(tree)

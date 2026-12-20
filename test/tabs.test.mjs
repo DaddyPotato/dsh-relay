@@ -684,7 +684,7 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
   const badImg = R('![x](javascript:alert(1))')
   assert.ok(!/javascript:/.test(badImg), 'a javascript: image src is not emitted')
   const gimg = R('![shot](https://gitee.com/o/r/raw/main/.relay/attachments/abc-12345678.png)')
-  assert.ok(/"src":"\/api\/relay\/image\?repo=o%2Fr&path=\.relay%2Fattachments%2Fabc-12345678\.png"/.test(gimg), 'a Gitee attachment loads through the same-origin host proxy')
+  assert.ok(/"src":"\/api\/relay\/image\?repo=gitee%3Ao%2Fr&path=\.relay%2Fattachments%2Fabc-12345678\.png"/.test(gimg), 'a Gitee attachment loads through the same-origin host proxy, with the gitee: provider prefix')
   assert.ok(/"href":"https:\/\/gitee\.com\/o\/r\/raw\/main\/\.relay\/attachments\/abc-12345678\.png"/.test(gimg), 'clicking still opens the original URL')
   const q = R('> quoted\n> more')
   assert.ok(/blockquote/.test(q), 'blockquote rendered')
