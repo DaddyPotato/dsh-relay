@@ -1806,7 +1806,9 @@ a.rl-btn { cursor: pointer; }
 /* Badges (radius 8) and pills (999). Numbers are tabular. */
 .rl-badge { display: inline-flex; align-items: center; flex: 0 0 auto; height: 18px; padding: 0 6px; border-radius: var(--rl-r-action); background: var(--rl-surface-2); color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rl-badge-accent { background: var(--rl-tint); color: var(--rl-accent-ink); }
-.rl-dot { display: inline-block; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rl-accent); }
+.rl-item.is-unread .rl-channel-name { font-weight: 700; color: var(--rl-ink); }
+/* Unread = a quiet accent tick at the left edge + a bolder name — not a second dot. */
+.rl-item.is-unread { box-shadow: inset 2px 0 0 var(--rl-accent); }
 /* Avatars: a pastel disc decided by the name, plus the initial. */
 .rl-avatar { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; object-fit: cover; font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1; }
 /* Checkbox as a switch (radius 999 is on the scale; the native box is not styled). */
@@ -1842,7 +1844,7 @@ a.rl-btn { cursor: pointer; }
 .rl-shell-foot { display: flex; align-items: center; flex: 0 0 auto; height: 40px; padding: 0 10px; }
 .rl-shell-foot .rl-settings-gear.is-active { background: var(--rl-tint); color: var(--rl-accent-ink); }
 .rl-page-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 48px; padding: 4px var(--rl-gutter); }
-.rl-page-bar .rl-shell-back { flex: 0 0 auto; min-height: 28px; padding: 0 8px 0 2px; gap: 2px; color: var(--rl-muted); }
+.rl-page-bar .rl-shell-back { flex: 0 0 auto; width: 28px; height: 28px; min-height: 0; padding: 0; gap: 0; color: var(--rl-muted); }
 .rl-page-bar .rl-shell-back:hover:not(:disabled) { color: var(--rl-ink); }
 .rl-page-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
 .rl-page-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
@@ -2301,6 +2303,13 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-tag-filter-chip { appearance: none; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border: 1px solid var(--rl-rule); border-radius: var(--rl-pill); background: transparent; color: var(--rl-muted); font: inherit; font-size: var(--rl-fs-11-5); font-weight: 500; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease), color var(--rl-dur) var(--rl-ease); }
 .rl-tag-filter-chip:hover { background: var(--rl-hover); color: var(--rl-ink); }
 .rl-tag-filter-chip.is-on { background: var(--rl-tint); border-color: transparent; color: var(--rl-accent-ink); font-weight: 600; }
+.rl-profile-head { display: flex; align-items: center; gap: 12px; }
+.rl-profile-id { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rl-profile-name { font-size: var(--rl-fs-18); font-weight: 700; }
+.rl-profile-intro { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.rl-profile-source { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
+.rl-tag-card { text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.rl-tag-card:hover { border-color: var(--rl-rule-strong); }
 .rl-tag-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
 .rl-tag-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--rl-rule); border-radius: var(--rl-r-lg); background: var(--rl-surface); min-width: 0; }
 .rl-tag-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2578,7 +2587,9 @@ a.rl-btn-mini { text-decoration: none; }
      */
     function PageBar({ title, count, badge, meta, onBack, actions }) {
       return h('div', { className: 'rl-page-bar' },
-        onBack ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-shell-back', title: '回到聊天', 'aria-label': '回到聊天', onClick: onBack }, h(ArrowLeftIcon, { size: 15 }), '聊天') : null,
+        // Icon-only: the old "← 聊天" text sat on the same baseline as the big
+        // page title and read like "Chat Settings" (two titles glued together).
+        onBack ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn rl-shell-back', title: '回到聊天', 'aria-label': '回到聊天', onClick: onBack }, h(ArrowLeftIcon, { size: 15 })) : null,
         h('h2', { className: 'rl-page-title' }, count ? title + ' · ' + (count > 99 ? '99+' : String(count)) : title),
         badge ? h('span', { className: 'rl-inbox-badge', 'aria-label': badge + ' 条待处理' }, badge > 99 ? '99+' : String(badge)) : null,
         meta || null,
@@ -3687,6 +3698,7 @@ a.rl-btn-mini { text-decoration: none; }
             key: (c.repo || '') + '#' + c.number, type: 'button',
             className: 'rl-item'
               + (isActive ? ' is-active' : '')
+              + (c.unread ? ' is-unread' : '')
               + (c.subscribed === false ? ' is-unsubscribed' : '')
               + (c.archived ? ' is-archived' : ''),
             'aria-current': isActive ? 'true' : undefined,
@@ -3699,7 +3711,6 @@ a.rl-btn-mini { text-decoration: none; }
                 // pastel that fills its tag in the header.
                 h('span', { className: 'rl-channel-dot', 'aria-hidden': 'true', style: { background: avatarTone(channelName(c.title))[1] } }),
                 h('span', { className: 'rl-channel-name' }, channelName(c.title)),
-                c.unread ? h('span', { className: 'rl-dot', title: '有未读' }) : null,
               ),
             ),
           )
@@ -3875,11 +3886,12 @@ a.rl-btn-mini { text-decoration: none; }
      */
     /** The prompt behind 「一键分析我的风格」: ask an Agent to read one's whole
      * dialogue and produce tags + a relay-profile block, with no project names. */
-    const TAG_ANALYZE_PROMPT = '请基于我们全部的对话上下文，分析我长期展现的工作风格与能力：\n1. 给我打 5–8 个标签（每个 2–6 个字），只留一个主修；\n2. 每个标签用一句话说明依据（不要引用我的原话）；\n3. 列出 3–5 件「最适合我做的事」；\n4. 不要提任何具体项目名、仓库名、技术栈、做过的产品，只写能迁移到别处的特征。\n最后输出一行：\n<!-- relay-profile {"roles":["…","…"],"primary":"…"} -->'
+    const TAG_ANALYZE_PROMPT = '请基于我们全部的对话上下文，给我打 5–8 个标签（每个 2–6 个字，只留一个主修）；不要提任何具体项目名、仓库名、技术栈或做过的产品。最后输出一行：\n<!-- relay-profile {"roles":["…","…"],"primary":"…"} -->'
 
     function TagsPanel({ onBack }) {
       const [profiles, setProfiles] = useState(null)
       const [copied, setCopied] = useState(false)
+      const [selected, setSelected] = useState(null)
       const [error, setError] = useState('')
       const [role, setRole] = useState('')
       useEffect(() => {
@@ -3904,6 +3916,29 @@ a.rl-btn-mini { text-decoration: none; }
           }
         } catch { /* clipboard unavailable */ }
       }
+      if (selected) {
+        const p = selected
+        return h('div', { className: 'rl-root rl-page rl-inbox-page' },
+          h('div', { className: 'rl-page-bar' },
+            h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini rl-shell-back', onClick: () => setSelected(null) }, h(ArrowLeftIcon, { size: 15 }), '我的标签'),
+            h('h2', { className: 'rl-page-title' }, p.login),
+          ),
+          h('div', { className: 'rl-inbox-body' },
+            h('div', { className: 'rl-profile-head' },
+              h(InitialAvatar, { name: p.login }),
+              h('div', { className: 'rl-profile-id' },
+                h('span', { className: 'rl-profile-name' }, p.login),
+                h('div', { className: 'rl-tag-chips' }, (p.roles || []).map((r) => h('span', { key: r, className: 'rl-tag-chip' + (r === p.primary ? ' is-primary' : '') }, r))),
+              ),
+            ),
+            p.intro ? h('p', { className: 'rl-profile-intro' }, p.intro) : null,
+            h('div', { className: 'rl-profile-source' },
+              h('span', null, '来自「' + (p.title || (p.login + ' 的标签')) + '」'),
+              p.url ? h('a', { className: 'rl-md-link', href: p.url, target: '_blank', rel: 'noreferrer' }, '在 GitHub 看原帖') : null,
+            ),
+          ),
+        )
+      }
       return h('div', { className: 'rl-root rl-page rl-inbox-page' },
         h(PageBar, { title: '我的标签', badge: rows.length || null, onBack }),
         h('div', { className: 'rl-inbox-body' },
@@ -3924,7 +3959,7 @@ a.rl-btn-mini { text-decoration: none; }
                       onClick: () => setRole(role === r.name ? '' : r.name),
                     }, r.name + ' · ' + r.n)),
                   ]),
-                  h('div', { key: 'list', className: 'rl-tag-list' }, shown.map((p) => h('article', { key: p.login + ':' + p.number, className: 'rl-tag-card' },
+                  h('div', { key: 'list', className: 'rl-tag-list' }, shown.map((p) => h('button', { key: p.login + ':' + p.number, type: 'button', className: 'rl-tag-card', onClick: () => setSelected(p) },
                     h('div', { className: 'rl-tag-head' },
                       h(InitialAvatar, { name: p.login }),
                       h('span', { className: 'rl-tag-name' }, p.login),
