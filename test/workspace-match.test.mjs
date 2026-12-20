@@ -50,4 +50,29 @@ await t('sameDirectory compares trailing slashes but not unrelated paths', () =>
   assert.equal(sameDirectory('/a/b', ''), false)
 })
 
+await t('findWorkspaceForRepo: skips malformed workspace rows, tolerates every scan failing, and fills a missing title/path from the workspace', async () => {
+  const scans = []
+  const scanRepo = async (dir) => {
+    scans.push(dir)
+    if (dir === '/bad') throw new Error('EACCES')
+    if (dir === '/empty') return null // a scanner that returns garbage is treated as no result
+    if (dir === '/hit') return [{ repo: 'acme/chat', path: '' }] // no checkout path → the workspace path is used
+    return []
+  }
+  const workspaces = [null, { id: 'no-path' }, { id: 'bad', path: '/bad' }, { path: '/empty' }, { path: '/hit' }]
+  const hit = await findWorkspaceForRepo('acme/chat', { workspaces, scanRepo })
+  assert.equal(hit.id, null, 'a workspace without an id yields null')
+  assert.equal(hit.title, '', 'a workspace without a title yields an empty one')
+  assert.equal(hit.path, '/hit')
+  assert.equal(hit.checkout, '/hit', 'no checkout path → the workspace path')
+  assert.ok(!scans.includes(undefined), 'rows without a path are skipped without scanning')
+  // qualifyRepoRef on a missing ref / the default provider flag
+  assert.equal(qualifyRepoRef(undefined), '')
+  assert.equal(qualifyRepoRef(null), '')
+  assert.equal(qualifyRepoRef('  github:/acme/x/ '), 'github:acme/x')
+  // sameDirectory on missing / only-slashes inputs
+  assert.equal(sameDirectory('/', '/'), true)
+  assert.equal(sameDirectory(undefined, '/a'), false)
+})
+
 console.log(`workspace match: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

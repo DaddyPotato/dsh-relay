@@ -530,4 +530,44 @@ await t('collaborators: invite by login (201 pending / 204 already), org email i
   assert.equal(await client.isCollaborator('acme/chat', 'ghost'), false)
 })
 
+await t('org membership: isOrgMember 204/404 + malformed inputs, listOrgMembers maps login/avatar/url, inviteOrgMemberByLogin posts invitee_login', async () => {
+  const { client, calls } = makeClient((url, init) => {
+    const u = new URL(url)
+    if (u.pathname === '/orgs/dsh-relay/members/alice' && init.method === 'GET') return new Response(null, { status: 204 })
+    if (u.pathname === '/orgs/dsh-relay/members/ghost') return json({ message: 'Not Found' }, { status: 404 })
+    if (u.pathname === '/orgs/dsh-relay/members/broken') return json({ message: 'boom' }, { status: 500 })
+    if (u.pathname === '/orgs/dsh-relay/members') {
+      assert.equal(u.searchParams.get('per_page'), '100')
+      return json([
+        { login: 'alice', avatar_url: 'https://a/a.png', html_url: 'https://github.com/alice' },
+        { login: '', avatar_url: '', html_url: '' }, // dropped: no login
+      ])
+    }
+    if (u.pathname === '/orgs/dsh-relay/invitations' && init.method === 'POST') {
+      assert.deepEqual(JSON.parse(init.body), { invitee_login: 'bob', role: 'direct_member' })
+      return json({ id: 1 }, { status: 201 })
+    }
+    if (u.pathname === '/orgs/dsh-relay2/invitations' && init.method === 'POST') return new Response(null, { status: 204 })
+    if (u.pathname === '/orgs/ghost-org/invitations') return json({ message: 'Not Found' }, { status: 404 })
+    if (u.pathname === '/orgs/dsh-relay3/invitations') return json({ message: 'Must be an admin' }, { status: 403 })
+    return json({ message: 'unexpected ' + url }, { status: 500 })
+  })
+  assert.equal(await client.isOrgMember('@dsh-relay', '@alice'), true, '204 → member')
+  assert.equal(await client.isOrgMember('dsh-relay', 'ghost'), false, '404 → not a member')
+  assert.equal(await client.isOrgMember('bad org', 'alice'), false, 'malformed org never reaches the network')
+  assert.equal(await client.isOrgMember('dsh-relay', 'bad login!'), false, 'malformed login never reaches the network')
+  await assert.rejects(() => client.isOrgMember('dsh-relay', 'broken'), /boom/, 'other statuses surface as GitHubError')
+
+  assert.deepEqual(await client.listOrgMembers('@dsh-relay'), [{ login: 'alice', avatarUrl: 'https://a/a.png', url: 'https://github.com/alice' }])
+  await assert.rejects(() => client.listOrgMembers('bad org'), /organization login is required/)
+
+  assert.deepEqual(await client.inviteOrgMemberByLogin('dsh-relay', '@bob'), { login: 'bob', invited: true, pending: true })
+  assert.deepEqual(await client.inviteOrgMemberByLogin('dsh-relay2', 'bob'), { login: 'bob', invited: false, pending: false })
+  await assert.rejects(() => client.inviteOrgMemberByLogin('ghost-org', 'bob'), /not found|admin/i)
+  await assert.rejects(() => client.inviteOrgMemberByLogin('dsh-relay3', 'bob'), /Must be an admin/)
+  await assert.rejects(() => client.inviteOrgMemberByLogin('bad org', 'bob'), /organization login is required/)
+  await assert.rejects(() => client.inviteOrgMemberByLogin('dsh-relay', 'bad login!'), /GitHub username is required/)
+  assert.ok(calls.some((c) => new URL(c.url).pathname === '/orgs/dsh-relay/invitations'), 'invited by login')
+})
+
 console.log(`github client: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

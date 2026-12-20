@@ -128,4 +128,54 @@ await t('the thread map is bounded: the stalest half is evicted past 2000 entrie
   assert.ok(w.seenCount <= 1100, 'seen bounded: ' + w.seenCount)
 })
 
+await t('mentionsLogin tolerates an empty login/body; start() called twice keeps one timer and its stop is idempotent', async () => {
+  assert.equal(mentionsLogin('@me', ''), false)
+  assert.equal(mentionsLogin(null, 'me'), false)
+  const { gitee, state } = makeGitee()
+  state.threads = [{ number: 'IL1', title: 'T', updatedAt: 'a', url: 'u' }]
+  let polls = 0
+  const probe = { listThreads: async (...a) => { polls++; return gitee.listThreads(...a) }, listComments: gitee.listComments }
+  const w = new GiteeWatcher({ gitee: probe, repos: ['o/r'], viewerLogin: 'me', pollSeconds: 0.02, onEvent() {} })
+  const stop1 = w.start()
+  const stop2 = w.start() // already started → returns a stop for the same timer, no second timer
+  assert.equal(typeof stop2, 'function')
+  await new Promise((r) => setTimeout(r, 70))
+  stop2(); stop1()
+  const at = polls
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(polls, at, 'no timer survives either stop')
+})
+
+await t('a comment-fetch failure is recorded and other threads continue; a throwing event handler is logged, not fatal', async () => {
+  const logs = []
+  const { gitee, state } = makeGitee()
+  state.threads = [
+    { number: 'IL1', title: 'T1', updatedAt: 'a', url: 'u' },
+    { number: 'IL2', title: 'T2', updatedAt: 'b', url: 'u' },
+  ]
+  state.comments.IL1 = [{ id: 1, author: 'alice', body: 'x', createdAt: 'a' }]
+  state.comments.IL2 = [{ id: 2, author: 'alice', body: 'y', createdAt: 'b' }]
+  const flaky = {
+    async listThreads(repo, opts) { return gitee.listThreads(repo, opts) },
+    async listComments(repo, n, o) { if (n === 'IL2') throw new Error('comments down'); return gitee.listComments(repo, n, o) },
+  }
+  const w = new GiteeWatcher({ gitee: flaky, repos: ['o/r'], viewerLogin: 'me', onEvent() {}, logger: { warn: (m) => logs.push(m) } })
+  const first = await w.pollOnce()
+  assert.equal(first.errors.length, 1)
+  assert.match(first.errors[0], /comments down/)
+  assert.equal(w.seenCount, 1, 'the healthy thread got its baseline')
+
+  // Now a new mention appears and the handler throws: the poll still finishes.
+  let stamp = 'a'
+  let comments = [{ id: 1, author: 'alice', body: 'x', createdAt: 'a' }]
+  const bad = { async listThreads() { return [{ number: 'IL1', title: 'T1', updatedAt: stamp, url: 'u' }] }, async listComments() { return comments } }
+  const w2 = new GiteeWatcher({ gitee: bad, repos: ['o/r'], viewerLogin: 'me', onEvent: () => { throw new Error('handler blew up') }, logger: { warn: (m) => logs.push(m) } })
+  await w2.pollOnce() // baseline
+  stamp = 'c'
+  comments = [...comments, { id: 3, author: 'alice', body: '@me look', createdAt: 'c' }]
+  const res = await w2.pollOnce()
+  assert.equal(res.emitted, 1)
+  assert.ok(logs.some((m) => /event handler failed/.test(m)), 'the failing handler is logged')
+})
+
 console.log(`gitee watcher: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
