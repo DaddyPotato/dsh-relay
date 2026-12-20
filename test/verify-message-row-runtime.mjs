@@ -196,10 +196,10 @@ assert.ok(mj.includes('M12 3l1.9 5.1L19 10'), 'a spark marks the agent mention')
   const replies = rows
   assert.equal(replies.length, 3, 'three replies')
   assert.equal(replies[0].cls.includes('is-grouped'), false, 'first agent reply carries the head')
-  assert.equal(replies[0].label, 'octocat', 'an Agent reply keeps its owner login as the name — the spark-marked avatar says Agent')
+  assert.equal(replies[0].label, 'octocat 的 Agent', 'an Agent reply names its owner and says Agent explicitly')
   assert.equal(replies[1].cls.includes('is-grouped'), true, '7 minutes later by the same agent still groups')
   assert.equal(replies[1].label, undefined, 'the grouped agent reply repeats no name — one Agent head covers both')
-  assert.equal(replies[2].label, 'mira', "someone else's agent also shows its owner login + spark-marked avatar")
+  assert.equal(replies[2].label, 'mira 的 Agent', "someone else's agent also names its owner and says Agent explicitly")
   assert.equal(replies.filter((r) => !r.cls.includes('is-grouped')).length, 2, 'only two heads: my agent and mira\'s')
   // An agent mention in prose names its owner the same way a message head does.
   const mentionView = mod.ThreadView({
