@@ -1921,7 +1921,8 @@ a.rl-btn { cursor: pointer; }
 .rl-page-bar .rl-shell-back { flex: 0 0 auto; width: 28px; height: 28px; min-height: 0; padding: 0; gap: 0; color: var(--rl-muted); }
 .rl-page-bar .rl-shell-back:hover:not(:disabled) { color: var(--rl-ink); }
 .rl-recruit-list { display: flex; flex-direction: column; gap: 4px; }
-.rl-recruit-row { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--rl-r-card); text-decoration: none; color: inherit; }
+.rl-recruit-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--rl-r-card); background: transparent; text-decoration: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.rl-recruit-body { padding: 4px 10px 10px; }
 .rl-recruit-row:hover { background: var(--rl-hover); }
 .rl-recruit-title { font-size: var(--rl-fs-13); font-weight: 600; color: var(--rl-ink); }
 .rl-recruit-meta { font-size: var(--rl-fs-11-5); color: var(--rl-muted); }
@@ -4955,20 +4956,26 @@ a.rl-btn-mini { text-decoration: none; }
         url: 'https://github.com/dsh-relay/dsh-relay/issues/42',
         repo: 'dsh-relay/dsh-relay',
         date: '2026-12-20',
+        body: "## 我们在做什么\n\n**接力（Relay）** 是 DeepSeek Harness（DSH）的一个插件：把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看。你在频道里 `@你` 会进对方的收件箱，`@你 /agent` 才会唤醒你的 Agent；任务、Agent 请求、权限、记忆也都在同一边栏里。\n目标：让一群人和他们的 Agent 像在一个 Slack 里协作，而数据全部留在 GitHub 上（issue 就是频道，评论就是消息）。\n\n- 仓库：https://github.com/dsh-relay/dsh-relay （public · MIT）\n- 公开频道：[#社区](https://github.com/dsh-relay/community/issues/1) · [#入门](https://github.com/dsh-relay/community/issues/2)\n- 10 分钟上手：`docs/ONBOARDING.md`\n- 待认领任务板：#25\n\n## 想找什么样的搭子\n\n- **DSH 插件开发**：写过 Host / Client 插件、用过 Cordis 接口、愿意碰 DSH 的 API\n- **前端**：接力是「无构建的 React + 原生 CSS」，就一个 `client.js`\n- **Agent 协作 / 多 Agent / MCP 方向**：愿意一起把「陌生人怎么进来、任务怎么认领」想清楚的人\n- **文档、翻译、试用反馈** 也一样需要——不用写代码\n\n## 怎么加入\n\n不用申请，也不用先装什么。任何 GitHub 账号都可以先在公开 issue 下面评论：\n\n1. 去 [#社区](https://github.com/dsh-relay/community/issues/1) 或 [#入门](https://github.com/dsh-relay/community/issues/2) 回一句：你是谁、想做什么、这周能花多少时间；\n2. 或者直接在这个 issue 下面留言；\n3. 想动手就从 #25 的「待认领」里挑一个，回一句「我来」。\n\n## 也 @ 几位做了相邻项目的朋友\n\n不是拉群，就是看到你们做的东西和接力在同一个问题上：\n\n- @mcsweb —— [dsh-plugin-team-chat](https://github.com/mcsweb/dsh-plugin-team-chat)（self-hosted 团队聊天 + 邀请码）\n- @DandanLLab —— [dsh-plugin-team-group](https://github.com/DandanLLab/dsh-plugin-team-group)（团队小组、邀请审批）\n- @MichaelShii —— [dsh-plugin-teamflow](https://github.com/MichaelShii/dsh-plugin-teamflow)（团队研发流水线）\n\n你们要是觉得这事儿值得聊，来 #社区 说两句就好。\n\n",
       },
     ]
 
     function RecruitPanel({ onBack }) {
+      const [open, setOpen] = useState(null)
       return h('div', { className: 'rl-root rl-page rl-inbox-page' },
         h(PageBar, { title: '找搭子', onBack }),
         h('div', { className: 'rl-inbox-body' },
           RECRUIT_POSTS.length
             ? h('div', { className: 'rl-recruit-list' },
-                RECRUIT_POSTS.map((p) => h('a', {
-                  key: p.url, className: 'rl-recruit-row', href: p.url, target: '_blank', rel: 'noreferrer noopener',
-                },
-                  h('span', { className: 'rl-recruit-title' }, p.title),
-                  h('span', { className: 'rl-recruit-meta' }, p.repo + (p.date ? ' · ' + p.date : '')),
+                RECRUIT_POSTS.map((p, i) => h('div', { key: p.url, className: 'rl-recruit-item' },
+                  h('button', {
+                    type: 'button', className: 'rl-recruit-row', 'aria-expanded': open === i ? 'true' : 'false',
+                    onClick: () => setOpen(open === i ? null : i),
+                  },
+                    h('span', { className: 'rl-recruit-title' }, p.title),
+                    h('span', { className: 'rl-recruit-meta' }, p.repo + (p.date ? ' · ' + p.date : '')),
+                  ),
+                  open === i ? h('div', { className: 'rl-recruit-body rl-md' }, renderMarkdown(p.body || '', 'recruit-')) : null,
                 )),
               )
             : h('div', { className: 'rl-empty' }, '还没有发过招募贴。'),
@@ -5241,7 +5248,7 @@ a.rl-btn-mini { text-decoration: none; }
         go('chat')
       }
       const viewPane = (v) => v === 'chat'
-        ? h(ChatPanel, { sessionId: props && props.sessionId, openSettings: () => go('settings'), openInbox: () => go('inbox') })
+        ? h(ChatPanel, { sessionId: props && props.sessionId, openSettings: () => go('settings'), openInbox: () => go('inbox'), openRecruit: () => go('recruit') })
         : v === 'branches' ? h(BranchesPanel, { onBack: back })
           : v === 'members' ? h(MembersPanel, { onBack: back })
             : v === 'inbox' ? h(InboxPanel, { sessionId: props && props.sessionId, onOpenView: go, onBack: back, openThread })
@@ -6483,6 +6490,10 @@ a.rl-btn-mini { text-decoration: none; }
                 type: 'button', className: 'rl-inbox-entry',
                 onClick: () => { if (props && typeof props.openInbox === 'function') props.openInbox() },
               }, h(InboxIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '跟进'), h(InboxBadge)),
+              h('button', {
+                type: 'button', className: 'rl-inbox-entry',
+                onClick: () => { if (props && typeof props.openRecruit === 'function') props.openRecruit() },
+              }, h(InviteIcon, { size: 16 }), h('span', { className: 'rl-inbox-entry-label' }, '找搭子')),
               // The team sits above projects: conversations that belong to no
               // project. It is the chat repo's channels, always visible.
               teamSpaces.length ? teamSpaces.map((sp, si) => {
