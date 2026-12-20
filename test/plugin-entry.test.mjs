@@ -1205,6 +1205,45 @@ await t('POST /setup/repo appends to config.repos through the config editor', as
   assert.match(String(r3.error), /owner\/name/)
 })
 
+await t('POST /setup/repo/remove removes one entry from config.repos; validates, protects team repo and unknown entries', async () => {
+  // The plugin's `config` closure is what a second removal would read, so each
+  // scenario gets its own applied world (a real configEditor edit restarts the
+  // plugin with the new repos; this double just records the next config).
+  const world = async (repos) => {
+    const edits = []
+    const configEditor = { edit: async (entry, fn) => { edits.push({ entry, next: fn({ repos, token: '' }) }); return {} } }
+    const w = makeCtx({ configEditor, fiberEntry: 'entry-1' })
+    apply(w.ctx, { repos, chatRepo: 'acme/team', token: 'test-token', apiBase: mock.url, pollSeconds: 60 })
+    const route = w.routes.find((r) => r.path === '/api/relay')
+    const call = async (p, init) => { const { req, res } = mockReqRes(p, init); await route.handler(req, res); return res.__body }
+    return { edits, call }
+  }
+  // remove an exact github entry
+  const { edits, call } = await world(['a/b', 'acme/new', 'gitee:acme/room'])
+  const r = await call('/setup/repo/remove', { method: 'POST', body: { repo: 'acme/new' } })
+  assert.deepEqual(r.repos, ['a/b', 'gitee:acme/room'])
+  assert.equal(edits[0].entry, 'entry-1')
+  assert.deepEqual(edits[0].next.repos, ['a/b', 'gitee:acme/room'])
+  // gitee entry: the provider prefix is part of the identity; a bare ref is github by default and does not match
+  const bare = await world(['a/b', 'gitee:acme/room'])
+  const rBare = await bare.call('/setup/repo/remove', { method: 'POST', body: { repo: 'acme/room' } })
+  assert.match(String(rBare.error), /不在项目列表/)
+  assert.equal(bare.edits.length, 0, 'unknown ref does not reach the editor')
+  const prefixed = await world(['a/b', 'gitee:acme/room'])
+  const rPrefix = await prefixed.call('/setup/repo/remove', { method: 'POST', body: { repo: 'gitee:acme/room' } })
+  assert.deepEqual(rPrefix.repos, ['a/b'])
+  // bad shape rejected before touching the editor
+  const invalid = await world(['a/b'])
+  const rBad = await invalid.call('/setup/repo/remove', { method: 'POST', body: { repo: 'not a repo' } })
+  assert.match(String(rBad.error), /owner\/name/)
+  assert.equal(invalid.edits.length, 0, 'no editor call for invalid input')
+  // the team (chatRepo) repo cannot be removed from the project list
+  const team = await world(['a/b'])
+  const rTeam = await team.call('/setup/repo/remove', { method: 'POST', body: { repo: 'acme/team' } })
+  assert.match(String(rTeam.error), /团队仓库不能从项目中移除/)
+  assert.equal(team.edits.length, 0, 'no editor call for the team repo')
+})
+
 await t('GET /setup/repos returns the viewer repositories newest-first with refs', async () => {
   const w = makeCtx()
   apply(w.ctx, { repos: ['tester/hot'], token: 'test-token', apiBase: mock.url, pollSeconds: 60 })

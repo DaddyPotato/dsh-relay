@@ -531,5 +531,32 @@ await t('Welcome: both actions fire; ThreadList empty/error/loading states', asy
   assert(/还没有 issue 或 PR/.test(show(tree)), 'thread list empty')
 })
 
+await t('SettingsPanel: each configured project chip has a remove control; removing posts /setup/repo/remove and updates the list', async () => {
+  let repoList = ['acme/chat', 'x/y']
+  routes = {
+    '/setup/status': () => ok({ viewers: { github: { login: 'me' } }, connected: true, repos: repoList, github: true, gitee: false }),
+    '/usage': { actions: [], total: 0, days: {} },
+    '/setup/repo/remove': (u, init) => { const b = JSON.parse(init.body); repoList = repoList.filter((x) => x !== b.repo); return ok({ repos: repoList }) },
+  }
+  let tree = await mount(mod.SettingsPanel, { langPref: 'zh', lang: 'zh', onOpenView() {} })
+  let s = show(tree)
+  assert(/acme\/chat/.test(s) && /x\/y/.test(s), 'both configured repos shown')
+  const buttons = findAll(tree, (n) => n.type === 'button' && n.props.title === '移除项目')
+  assert.equal(buttons.length, 2, 'one remove control per configured repo')
+  buttons[1].props.onClick()
+  tree = await settle(mod.SettingsPanel, { langPref: 'zh', lang: 'zh', onOpenView() {} })
+  const post = calls.find((c) => c.method === 'POST' && c.u.includes('/setup/repo/remove'))
+  assert(post && post.body.repo === 'x/y', 'remove posted for the clicked chip')
+  assert(/已移除项目/.test(show(tree)), 'success note')
+  assert(!/x\/y/.test(show(tree)), 'removed chip is gone')
+  // a failed removal surfaces the server message and leaves the list alone
+  routes['/setup/repo/remove'] = fail(400, '团队仓库不能从项目中移除')
+  tree = await mount(mod.SettingsPanel, { langPref: 'zh', lang: 'zh', onOpenView() {} })
+  findAll(tree, (n) => n.type === 'button' && n.props.title === '移除项目')[0].props.onClick()
+  tree = await settle(mod.SettingsPanel, { langPref: 'zh', lang: 'zh', onOpenView() {} })
+  assert(/团队仓库不能从项目中移除/.test(show(tree)), 'failure shown: ' + show(tree).slice(-200))
+  assert(/acme\/chat/.test(show(tree)), 'list unchanged on failure')
+})
+
 console.log(`panels: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)

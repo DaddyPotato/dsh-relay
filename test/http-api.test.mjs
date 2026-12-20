@@ -192,6 +192,18 @@ test('setup routes: token/repo need their dependency, repos degrade on error, st
   assert.equal(st0.__body.connected, false)
 })
 
+test('setup repo remove: needs its dependency, forwards the repo and maps a domain error to 400', async () => {
+  assert.equal((await drive(base(), '/setup/repo/remove', { method: 'POST', body: { repo: 'a/b' } })).status, 503)
+  const seen = []
+  const okRes = await drive(base({ removeRepo: async (repo) => { seen.push(repo); return { repos: ['x/y'] } } }), '/setup/repo/remove', { method: 'POST', body: { repo: 'a/b' } })
+  assert.equal(okRes.status, 200)
+  assert.deepEqual(okRes.__body, { repos: ['x/y'] })
+  assert.deepEqual(seen, ['a/b'])
+  const bad = await drive(base({ removeRepo: async () => { throw new Error('这个仓库不在项目列表中') } }), '/setup/repo/remove', { method: 'POST', body: { repo: 'a/b' } })
+  assert.equal(bad.status, 400)
+  assert.match(bad.__body.error, /不在项目列表/)
+})
+
 test('invitations: list, accept repo, accept org, decline, and errors become 400', async () => {
   const svc = fakeService({ invitations: { repository: [{ id: 1 }], organization: [] } })
   const r = await drive(base({ getService: () => svc }), '/invitations')

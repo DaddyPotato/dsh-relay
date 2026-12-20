@@ -1577,6 +1577,30 @@ export function apply(ctx, config) {
         await editor.edit(entry, (current) => ({ ...current, repos: list }))
         return { repos: list }
       },
+      // Human-initiated removal from the Projects list: only edits config.repos
+      // (the repo, its issues, and memory stay untouched). The provider prefix
+      // is part of the identity, so `gitee:a/b` and `a/b` under a GitHub default
+      // are different entries; a bare ref matches an unprefixed stored entry.
+      removeRepo: async (repo) => {
+        const r = String(repo ?? '').trim()
+        if (!/^(?:(?:github|gitee):)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) throw new Error('仓库格式应为 owner/name')
+        const entry = ctx.fiber?.entry
+        const editor = ctx.get?.('configEditor')
+        if (entry === undefined || editor === undefined) throw new Error('Configuration cannot be saved in this profile')
+        const defaultProvider = state.provider || config.provider || 'github'
+        const keyOf = (x) => {
+          const raw = String(x ?? '').trim()
+          const m = /^(github|gitee):(.*)$/i.exec(raw)
+          return m ? m[1].toLowerCase() + ':' + m[2].toLowerCase() : defaultProvider + ':' + raw.toLowerCase()
+        }
+        const chat = String(config.chatRepo ?? '').trim()
+        if (chat && keyOf(chat) === keyOf(r)) throw new Error('团队仓库不能从项目中移除')
+        const list = [...(config.repos ?? [])]
+        const next = list.filter((x) => keyOf(x) !== keyOf(r))
+        if (next.length === list.length) throw new Error('这个仓库不在项目列表中')
+        await editor.edit(entry, (current) => ({ ...current, repos: next }))
+        return { repos: next }
+      },
       getChatConfig: () => ({
         chatRepo: String(config.chatRepo ?? '').trim(),
         // Ordered, de-duplicated, chatRepo first; blank entries dropped.

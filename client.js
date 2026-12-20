@@ -373,6 +373,11 @@ window.__ModuleLoader__.load({
       " 的一次进度询问。": "’s one-time check-in only.",
       "更多": "More",
       "默认项目": "Default projects",
+      "移除项目": "Remove project",
+      "移除项目「{name}」？只会从 Relay 列表移除，不会删除仓库或记忆。": "Remove project \"{name}\"? This only removes it from Relay — the repository and memory are untouched.",
+      "已移除项目": "Project removed",
+      "这个仓库不在项目列表中": "This repository is not in the project list",
+      "团队仓库不能从项目中移除": "A team repository cannot be removed from Projects",
       "在 GitHub 管理组织邀请": "Manage organization invitations on GitHub",
       "组织": "Organization",
       "打开 GitHub 组织邀请": "Open GitHub organization invitations",
@@ -864,6 +869,18 @@ window.__ModuleLoader__.load({
      * List order: pinned first, then subscribed, then everything else, then
      * archived last (when the archive is shown at all). Stable within a tier.
      */
+    /**
+     * Channel lists (project + Space) share one order: pinned first, then by
+     * most recent activity. No unread/subscribed tiers — those are state, not position.
+     */
+    function sortChannels(rows, isPinned, isArchived) {
+      const tier = (r) => (isArchived(r.number) ? 2 : isPinned(r.number) ? 0 : 1)
+      const when = (r) => Date.parse(r.updatedAt) || 0
+      return rows.map((r, i) => [r, i])
+        .sort((a, b) => tier(a[0]) - tier(b[0]) || when(b[0]) - when(a[0]) || a[1] - b[1])
+        .map(([r]) => r)
+    }
+
     function sortForList(rows, isPinned, isArchived) {
       const tier = (r) => (isArchived(r.number) ? 3 : isPinned(r.number) ? 0 : r.subscribed ? 1 : 2)
       return rows.map((r, i) => [r, i]).sort((a, b) => tier(a[0]) - tier(b[0]) || a[1] - b[1]).map(([r]) => r)
@@ -1774,6 +1791,8 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-team + .rl-projects { margin-top: 8px; }
 .rl-team-head { padding-bottom: 2px; gap: 4px; }
 .rl-team-head .rl-section-toggle { flex: 0 0 auto; gap: 4px; }
+/* With the identity/invite gone the one + is the right edge of the head; its menu anchors there. */
+.rl-team-head > .rl-menu-wrap { margin-left: auto; display: flex; }
 .rl-team-head .rl-projects-title { min-width: 0; }
 .rl-projects-head { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; }
 .rl-section-toggle { appearance: none; display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--rl-r-action); }
@@ -1796,6 +1815,19 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-project-row.is-drop-target { background: var(--rl-tint-strong); box-shadow: inset 0 2px 0 var(--rl-accent); }
 .rl-project-row.is-active { background: var(--rl-tint); font-weight: 600; }
 .rl-project-row.is-active .rl-project-caret { color: var(--rl-accent-ink); }
+.rl-project-row-wrap { position: relative; display: flex; align-items: center; }
+.rl-project-row-wrap .rl-project-row { flex: 1; min-width: 0; }
+.rl-project-row.has-remove { padding-right: 30px; }
+.rl-project-remove { appearance: none; position: absolute; right: 5px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--rl-muted); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity var(--rl-dur) var(--rl-ease), background-color var(--rl-dur) var(--rl-ease), color var(--rl-dur) var(--rl-ease); }
+.rl-project-row-wrap:hover .rl-project-remove, .rl-project-row-wrap:focus-within .rl-project-remove { opacity: 1; pointer-events: auto; }
+.rl-project-remove:hover { background: var(--rl-hover); color: var(--rl-danger-ink); }
+.rl-project-remove:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+@media (hover: none) { .rl-project-remove { opacity: 1; pointer-events: auto; } }
+.rl-settings-repo { gap: 2px; padding-right: 4px; }
+.rl-settings-repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-settings-repo-remove { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; margin-right: -2px; border: 0; border-radius: 50%; background: transparent; color: var(--rl-muted); cursor: pointer; flex: 0 0 auto; }
+.rl-settings-repo-remove:hover:not(:disabled) { background: var(--rl-hover); color: var(--rl-danger-ink); }
+.rl-settings-repo-remove:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
 /* Space → organization → channels: the org is a quiet group label (only when
    there is more than one), and its channels sit one step in under it. */
 .rl-space-group { display: flex; flex-direction: column; }
@@ -1842,7 +1874,7 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-team-empty:hover { background: var(--rl-hover); color: var(--rl-ink); }
 /* hover-revealed row action (pin) */
 .rl-row-act { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); cursor: pointer; opacity: 0; transition: opacity var(--rl-dur) var(--rl-ease), background-color var(--rl-dur) var(--rl-ease); }
-.rl-item:hover .rl-row-act, .rl-item:focus-within .rl-row-act, .rl-row-act.is-on, .rl-row-act:focus-visible { opacity: 1; }
+.rl-item:hover .rl-row-act, .rl-item:focus-within .rl-row-act, .rl-row-act:focus-visible { opacity: 1; }
 .rl-row-act:hover { background: var(--rl-bg); color: var(--rl-accent-ink); }
 .rl-row-act.is-on { color: var(--rl-accent-ink); }
 .rl-show-closed { appearance: none; align-self: flex-start; margin: 2px 6px; padding: 2px 8px; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color var(--rl-dur) var(--rl-ease); }
@@ -3308,19 +3340,11 @@ a.rl-btn-mini { text-decoration: none; }
         },
           h('div', { className: 'rl-item-title' },
             h('span', { className: 'rl-grow' },
-              c.pinned ? h('span', { className: 'rl-badge' }, '置顶') : null,
               // A channel's identity is its colour and its name — no # glyph (that belongs
               // to issue numbers like #48). The dot is the channel's own colour, the same
               // pastel that fills its tag in the header.
               h('span', { className: 'rl-channel-dot', 'aria-hidden': 'true', style: { background: avatarTone(channelName(c.title))[1] } }),
               h('span', { className: 'rl-channel-name' }, channelName(c.title)),
-              // Visibility belongs to the repository, not the channel. In the list only the
-              // exception — a private channel — earns a quiet lock; 公开 is the unmarked default.
-              // The word itself is said once, in the channel header.
-              c.private === true ? h('span', { className: 'rl-privacy-lock', title: '私有频道：只有这个仓库的成员能看到', 'aria-label': '私有频道' }, h(LockIcon, { size: 12 })) : null,
-              // A closed channel issue is the repo owner's doing, not this
-              // viewer's archive; name it plainly and keep the two apart.
-              c.state && c.state !== 'open' ? h('span', { className: 'rl-badge' }, '已关闭') : null,
               c.unread ? h('span', { className: 'rl-dot', title: '有未读' }) : null,
             ),
             // Subscription shortcut on the row; the same action also lives in
@@ -4304,6 +4328,19 @@ a.rl-btn-mini { text-decoration: none; }
           setRepo(''); await loadStatus(); setNote('已添加默认仓库')
         } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy(false) }
       }
+      const removeRepo = async (r) => {
+        if (!r || busy) return
+        const label = String(r).replace(/^(?:github|gitee):/i, '')
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' &&
+          !window.confirm(tr('移除项目「{name}」？只会从 Relay 列表移除，不会删除仓库或记忆。', { name: label }))) return
+        setBusy(true); setError(''); setNote('')
+        try {
+          const d = await api('/setup/repo/remove', { method: 'POST', body: { repo: r } })
+          const list = (d && Array.isArray(d.repos)) ? d.repos : []
+          setStatus((st) => (st ? { ...st, repos: list } : st))
+          setNote('已移除项目')
+        } catch (e) { setError(String((e && e.message) || e)) } finally { setBusy(false) }
+      }
       const providerRow = (id, label) => {
         const ok = Boolean(status && status[id])
         const viewer = status && status.viewers && status.viewers[id]
@@ -4373,7 +4410,16 @@ a.rl-btn-mini { text-decoration: none; }
             h('h3', { className: 'rl-section-title' }, '默认项目'),
             h('div', { className: 'rl-group' },
               repoList.length
-                ? h('div', { className: 'rl-settings-repos' }, repoList.map((r) => h('span', { key: r, className: 'rl-settings-repo', title: r }, String(r).replace(/^(?:github|gitee):/i, ''))))
+                ? h('div', { className: 'rl-settings-repos' }, repoList.map((r) => {
+                  const label = String(r).replace(/^(?:github|gitee):/i, '')
+                  return h('span', { key: r, className: 'rl-settings-repo', title: r },
+                    h('span', { className: 'rl-settings-repo-name' }, label),
+                    h('button', {
+                      type: 'button', className: 'rl-settings-repo-remove', disabled: busy,
+                      title: tr('移除项目'), 'aria-label': tr('移除项目') + ' ' + label, onClick: () => removeRepo(r),
+                    }, h(XIcon, { size: 11 })),
+                  )
+                }))
                 : h('div', { className: 'rl-setting-row' }, h('div', { className: 'rl-setting-main' }, h('span', { className: 'rl-setting-label' }, '还没有默认仓库')))
                 ,
               h('div', { className: 'rl-settings-add-repo' },
@@ -4565,6 +4611,8 @@ a.rl-btn-mini { text-decoration: none; }
       })
       const [draggingProject, setDraggingProject] = useState('')
       const [dropTarget, setDropTarget] = useState('')
+      const [removingProject, setRemovingProject] = useState('')
+      const [removeProjectError, setRemoveProjectError] = useState('')
       const [teamOpen, setTeamOpen] = useState(() => { try { return localStorage.getItem('dsh-relay/team-open') !== '0' } catch { return true } })
       // Which Spaces are unfolded. With a single Space this is irrelevant:
       // the 团队 group itself folds (teamOpen) and the one Space is always
@@ -5151,6 +5199,17 @@ a.rl-btn-mini { text-decoration: none; }
       const [spaceInviteDraft, setSpaceInviteDraft] = useState('')
       const [spaceInviteNote, setSpaceInviteNote] = useState('')
       const [spaceInviting, setSpaceInviting] = useState(false)
+      // One quiet "+" on the Space head: new channel / invite into Space.
+      const [spaceMenuOpen, setSpaceMenuOpen] = useState(false)
+      const spaceMenuRef = useRef(null)
+      useEffect(() => {
+        if (!spaceMenuOpen) return undefined
+        const onDown = (e) => { if (spaceMenuRef.current && !spaceMenuRef.current.contains(e.target)) setSpaceMenuOpen(false) }
+        const onKey = (e) => { if (e.key === 'Escape') setSpaceMenuOpen(false) }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+      }, [spaceMenuOpen])
       const openSpaceInvite = () => {
         if (spaceInviteOpen) { setSpaceInviteOpen(false); setSpaceInviteNote(''); return }
         setSpaceInviteOpen(true); setSpaceInviteDraft(''); setSpaceInviteNote('')
@@ -5224,9 +5283,7 @@ a.rl-btn-mini { text-decoration: none; }
             subscribed: isSubscribed(c),
           }
         })
-        // Pinned first, then subscribed, then the rest; unread within each group.
-        .sort((a, b) => ((b.unread ? 1 : 0) - (a.unread ? 1 : 0)))
-      const sortedChannels = sortForList(channelView, isPinnedKey, isArchivedKey)
+      const sortedChannels = sortChannels(channelView, isPinnedKey, isArchivedKey)
 
       // Per-org view: an org's channels come from every configured repo that
       // it owns — the active one reads `channels`, the rest `spaceChannels`.
@@ -5239,8 +5296,18 @@ a.rl-btn-mini { text-decoration: none; }
           const viewer = (status.viewers && status.viewers[provider]) || (provider === (status.provider || 'github') ? status.viewer : null)
           const login = (viewer && viewer.login) || ''
           unread += teamUnreadCount(list || [], r, readMap)
-          for (const c of (list || [])) rows.push({ ...c, repo: r, private: repoPrivate[r], subscribed: !login || !Array.isArray(c.assignees) || c.assignees.includes(login) })
+          for (const c of (list || [])) {
+            const key = r + '#' + c.number
+            rows.push({
+              ...c, repo: r, private: repoPrivate[r],
+              subscribed: !login || !Array.isArray(c.assignees) || c.assignees.includes(login),
+              // The Space list reads the same flags as a project's channel list.
+              pinned: pinned.includes(key), unread: isChannelUnread(c, key, readMap),
+            })
+          }
         }
+        rows.sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+          || ((Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)))
         return { rows, unread }
       }
       const teamUnread = teamOrgs.reduce((n, o) => n + orgView(o).unread, 0)
@@ -5317,6 +5384,30 @@ a.rl-btn-mini { text-decoration: none; }
         if (next.join('\n') === orderedWorkspaceList.join('\n')) return
         setProjectOrder(next)
         try { localStorage.setItem('dsh-relay/project-order', JSON.stringify(next)) } catch { /* private mode */ }
+      }
+      // Remove a configured project. Only edits config.repos on the Host;
+      // the repo, its issues, and Relay memory are left untouched. The active
+      // row falls back to the session's project (or the configured default).
+      const removeProject = (nr) => {
+        if (!nr || removingProject) return
+        const label = projectLabel(nr)
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' &&
+          !window.confirm(tr('移除项目「{name}」？只会从 Relay 列表移除，不会删除仓库或记忆。', { name: label }))) return
+        setRemovingProject(nr); setRemoveProjectError('')
+        const key = repoRefKey(nr)
+        api('/setup/repo/remove', { method: 'POST', body: { repo: nr } })
+          .then((d) => {
+            const list = (d && Array.isArray(d.repos)) ? d.repos : repos.filter((x) => repoRefKey(x) !== key)
+            setStatus((st) => ({ ...st, repos: list }))
+            setProjectOrder((prev) => {
+              const next = prev.filter((x) => repoRefKey(x) !== key)
+              try { localStorage.setItem('dsh-relay/project-order', JSON.stringify(next)) } catch { /* private mode */ }
+              return next
+            })
+            if (repoRefKey(repo) === key) backToProject()
+          })
+          .catch((e) => setRemoveProjectError(String((e && e.message) || e)))
+          .finally(() => setRemovingProject(''))
       }
       const switchRepo = (nr) => {
         if (!nr) return
@@ -5424,11 +5515,21 @@ a.rl-btn-mini { text-decoration: none; }
                     // The numeric badge is for a folded Space; opened, the unread dots on its channels say it already.
                     teamUnread && !teamOpen ? h('span', { className: 'rl-team-unread', 'aria-label': teamUnread + ' 个未读', title: teamUnread + ' 个频道有新消息' }, teamUnread) : null,
                   ),
-                  connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
-                  h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '邀请进 Space', title: '邀请进 Space',
-                    onClick: openSpaceInvite }, h(InviteIcon, { size: 15 })),
-                  h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
-                    onClick: () => openTeamChannel(null) }, h(PlusIcon)),
+                  // The head carries only the Space's name + fold; its two
+                  // actions live behind one "+" so the row stays quiet.
+                  h('div', { className: 'rl-menu-wrap', ref: spaceMenuRef },
+                    h('button', {
+                      type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-haspopup': 'menu',
+                      'aria-expanded': spaceMenuOpen ? 'true' : 'false', 'aria-label': 'Space 操作', title: 'Space 操作',
+                      onClick: () => setSpaceMenuOpen((v) => !v),
+                    }, h(PlusIcon)),
+                    spaceMenuOpen ? h('div', { className: 'rl-menu rl-space-menu', role: 'menu' },
+                      h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
+                        onClick: () => { setSpaceMenuOpen(false); openTeamChannel(null) } }, h(PlusIcon, { size: 15 }), '新建频道'),
+                      h('button', { type: 'button', role: 'menuitem', className: 'rl-menu-item rl-menu-item-rich',
+                        onClick: () => { setSpaceMenuOpen(false); openSpaceInvite() } }, h(InviteIcon, { size: 15 }), '邀请进 Space'),
+                    ) : null,
+                  ),
                 ),
                 spaceInviteForm(),
                 // Space → GitHub organizations → their channels. The org row
@@ -5484,41 +5585,52 @@ a.rl-btn-mini { text-decoration: none; }
                   }, h(PlusIcon)),
                 ),
                 projectsOpen ? [
+                removeProjectError ? h('div', { key: 'remove-error', className: 'rl-notice', role: 'alert' }, removeProjectError) : null,
                 orderedWorkspaceList.map((r) => {
                   const active = r === repo
                   const open = active && collapsedProject !== r
                   const dragging = draggingProject === r
                   const dropping = dropTarget === r && Boolean(draggingProject) && draggingProject !== r
+                  // A row backed by the Session's own git remote is not a config
+                  // entry: removing it would be undone by the remote, so no ×.
+                  const removable = repos.some((x) => repoRefKey(x) === repoRefKey(r)) && repoRefKey(r) !== repoRefKey(projectRepo || '')
                   return [
-                    h('button', {
-                      key: 'project:' + r, type: 'button',
-                      className: 'rl-project-row' + (active ? ' is-active' : '') + (dragging ? ' is-dragging' : '') + (dropping ? ' is-drop-target' : ''),
-                      'aria-expanded': active ? (open ? 'true' : 'false') : 'false',
-                      title: r.replace(/^(?:github|gitee):/i, ''),
-                      draggable: true,
-                      onDragStart: (e) => {
-                        setDraggingProject(r)
-                        try { if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r) } } catch { /* ignore */ }
+                    h('div', { key: 'project-wrap:' + r, className: 'rl-project-row-wrap' },
+                      h('button', {
+                        key: 'project:' + r, type: 'button',
+                        className: 'rl-project-row' + (active ? ' is-active' : '') + (dragging ? ' is-dragging' : '') + (dropping ? ' is-drop-target' : '') + (removable ? ' has-remove' : ''),
+                        'aria-expanded': active ? (open ? 'true' : 'false') : 'false',
+                        title: r.replace(/^(?:github|gitee):/i, ''),
+                        draggable: true,
+                        onDragStart: (e) => {
+                          setDraggingProject(r)
+                          try { if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r) } } catch { /* ignore */ }
+                        },
+                        onDragEnd: () => { setDraggingProject(''); setDropTarget('') },
+                        onDragOver: (e) => {
+                          if (!draggingProject || draggingProject === r) return
+                          try { e.preventDefault() } catch { /* ignore */ }
+                          try { if (e.dataTransfer) e.dataTransfer.dropEffect = 'move' } catch { /* ignore */ }
+                          if (dropTarget !== r) setDropTarget(r)
+                        },
+                        onDragLeave: (e) => { const rt = e.relatedTarget; if (rt && e.currentTarget && typeof e.currentTarget.contains === 'function' && e.currentTarget.contains(rt)) return; if (dropTarget === r) setDropTarget('') },
+                        onDrop: (e) => {
+                          try { e.preventDefault() } catch { /* ignore */ }
+                          let from = draggingProject
+                          if (!from) { try { from = e.dataTransfer && e.dataTransfer.getData ? e.dataTransfer.getData('text/plain') : '' } catch { from = '' } }
+                          if (from && from !== r) moveProject(from, r)
+                          setDraggingProject(''); setDropTarget('')
+                        },
+                        onClick: () => { if (active) setCollapsedProject(open ? r : ''); else switchRepo(r) },
                       },
-                      onDragEnd: () => { setDraggingProject(''); setDropTarget('') },
-                      onDragOver: (e) => {
-                        if (!draggingProject || draggingProject === r) return
-                        try { e.preventDefault() } catch { /* ignore */ }
-                        try { if (e.dataTransfer) e.dataTransfer.dropEffect = 'move' } catch { /* ignore */ }
-                        if (dropTarget !== r) setDropTarget(r)
-                      },
-                      onDragLeave: (e) => { const rt = e.relatedTarget; if (rt && e.currentTarget && typeof e.currentTarget.contains === 'function' && e.currentTarget.contains(rt)) return; if (dropTarget === r) setDropTarget('') },
-                      onDrop: (e) => {
-                        try { e.preventDefault() } catch { /* ignore */ }
-                        let from = draggingProject
-                        if (!from) { try { from = e.dataTransfer && e.dataTransfer.getData ? e.dataTransfer.getData('text/plain') : '' } catch { from = '' } }
-                        if (from && from !== r) moveProject(from, r)
-                        setDraggingProject(''); setDropTarget('')
-                      },
-                      onClick: () => { if (active) setCollapsedProject(open ? r : ''); else switchRepo(r) },
-                    },
-                      h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
-                      h('span', { className: 'rl-project-name' }, projectLabel(r)),
+                        h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
+                        h('span', { className: 'rl-project-name' }, projectLabel(r)),
+                      ),
+                      removable ? h('button', {
+                        type: 'button', className: 'rl-project-remove', disabled: removingProject === r,
+                        title: tr('移除项目'), 'aria-label': tr('移除项目') + ' ' + projectLabel(r),
+                        onClick: (e) => { try { e.stopPropagation(); e.preventDefault() } catch { /* ignore */ } removeProject(r) },
+                      }, removingProject === r ? '…' : h(XIcon, { size: 12 })) : null,
                     ),
                     active && open ? h('div', { key: 'children:' + r, className: 'rl-project-children' }, channelSection, issueSection) : null,
                   ]

@@ -166,12 +166,12 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed') }
 
 console.log('chat panel')
 
-await t('ready state: project tree from the git remote, team channels from the chat repo, identity shown', async () => {
+await t('ready state: project tree from the git remote, team channels from the chat repo', async () => {
   const tree = await mount(base)
   const f = flat(tree)
   assert(rowByText(tree, '大厅'), 'the channel row is listed')
   assert(rowByText(tree, 'A bug'), 'the issue row is listed')
-  assert(/@me/.test(f), 'identity shown')
+  assert(!/@me/.test(f.slice(0, f.indexOf('rl-projects'))), 'the sidebar header no longer repeats the signed-in identity')
   assert(!/正在连接/.test(f), 'left the loading state')
   // The project row is expanded with its (empty) channel and issue sections.
   assert(/频道/.test(f) && /Issue \/ PR/.test(f), 'project sections present')
@@ -182,19 +182,15 @@ await t('ready state: project tree from the git remote, team channels from the c
 
 
 
-await t('channel visibility: the list marks only private channels with a quiet lock — 公开 is the unmarked default', async () => {
+await t('channel rows are just names: no per-repo privacy locked in the list anymore', async () => {
   let tree = await mount(base)
   let row = rowByText(tree, '大厅')
-  assert(flat(row).includes('rl-privacy-lock'), 'acme/team is private: a quiet lock is shown')
-  assert(flat(row).includes('私有频道：只有这个仓库的成员能看到'), 'the lock explains itself on hover')
-  assert(!/私有/.test(buttonText(row)) && !/公开/.test(buttonText(row)), 'no visibility words in the list row')
-
+  assert(!flat(row).includes('rl-privacy-lock'), 'a private repo channel carries no lock in the list')
   teamPrivate = false
   try {
     tree = await mount(base)
     row = rowByText(tree, '大厅')
-    assert(!flat(row).includes('rl-privacy-lock'), 'a public channel has no mark in the list')
-    assert(!/私有|公开/.test(flat(tree)), 'public is the unmarked default — no 公开 or 私有 in the list')
+    assert(!flat(row).includes('rl-privacy-lock'), 'a public channel has no mark in the list either')
   } finally { teamPrivate = true }
 })
 
@@ -216,6 +212,51 @@ await t('the project row collapses and re-expands its children without refetchin
   assert(after <= before + 2, 'toggling the row triggers at most the selection-driven reload, not a list storm: ' + before + ' → ' + after)
 })
 
+
+await t('a configured project row has a remove control (the Session remote one does not); remove confirms, posts and drops it', async () => {
+  const realFetch = globalThis.fetch
+  let repos = ['proj/app', 'extra/repo']
+  let confirms = []
+  let confirmAnswer = false
+  globalThis.window.confirm = (msg) => { confirms.push(String(msg)); return confirmAnswer }
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url)
+    // the suite's fetch double records calls itself; the wrapper must too
+    calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
+    if (init.method === 'POST' && u.includes('/setup/repo/remove')) {
+      const b = JSON.parse(init.body); repos = repos.filter((r) => r !== b.repo)
+      return ok({ repos })
+    }
+    if (u.endsWith('/api/relay/me')) return ok({ connected: true, viewer: { login: 'me' }, repos, chatRepo: 'acme/team', provider: 'github', viewers: { github: { login: 'me' } } })
+    if (u.includes('/channels?repo=extra%2Frepo')) return ok({ channels: [] })
+    if (u.includes('/threads?repo=extra%2Frepo')) return ok({ threads: [] })
+    return realFetch(url, init)
+  }
+  try {
+    let tree = await mount(base)
+    const removeButtons = () => findAll(tree, (n) => n.type === 'button' && /rl-project-remove/.test(String(n.props?.className)))
+    assert(removeButtons().length === 1, 'exactly the configured non-remote project has a ×')
+    assert(/extra\/repo/.test(removeButtons()[0].props['aria-label'] || '') || /移除项目/.test(removeButtons()[0].props.title || ''), 'the × names the project')
+    // cancelling the confirm does nothing
+    confirmAnswer = false
+    removeButtons()[0].props.onClick({ stopPropagation() {}, preventDefault() {} })
+    tree = await settle(base)
+    assert(confirms.length === 1 && !calls.some((c) => c.u.includes('/setup/repo/remove')), 'declined confirm posts nothing')
+    // accepting posts the exact repo and the row disappears
+    confirmAnswer = true
+    removeButtons()[0].props.onClick({ stopPropagation() {}, preventDefault() {} })
+    tree = await settle(base)
+    const post = calls.find((c) => c.method === 'POST' && c.u.includes('/setup/repo/remove'))
+    assert(post && post.body.repo === 'extra/repo', 'remove posted the clicked project')
+    assert(!/extra\/repo/.test(flat(tree)), 'row is gone after removal')
+    assert(/acme\/team|大厅/.test(flat(tree)), 'the team section is untouched')
+    // the current Session project remains: it follows the git remote, not config.repos
+    assert(/proj\/app/.test(flat(tree)), 'the Session project row is still there')
+  } finally {
+    globalThis.fetch = realFetch
+    delete globalThis.window.confirm
+  }
+})
 
 console.log(`chat panel: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)
