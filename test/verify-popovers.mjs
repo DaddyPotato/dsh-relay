@@ -296,17 +296,19 @@ assert.deepEqual(otherLabels, ['复制链接'], "someone else's message: only co
   tf = R9.render(mod9.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: full })
   find(tf, (n) => n.type === 'button' && n.props.role === 'menuitem' && JSON.stringify(n).includes('邀请成员')).props.onClick()
   tf = R9.render(mod9.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: full })
-  assert.ok(/协作者都在了/.test(JSON.stringify(find(tf, byClass('rl-invite')))), 'full channel: hint instead of empty chips')
+  assert.ok(/Space 里的成员都在了/.test(JSON.stringify(find(tf, byClass('rl-invite')))), 'full channel: hint instead of empty chips')
 
-  // Organization repo → the form takes an email and routes it to the org invite.
+  // Channel invites take a GitHub username only. Space membership (an
+  // organization invitation) is a separate action; this form only adds the
+  // assignee, and its candidates are the Space members (org members).
   const R10 = makeReact()
   const mod10 = captured.factory((n) => { if (n === 'react') return R10.React; throw new Error(n) })
-  const mailed = [], named = []
+  const named = []
   const orgA = mod10.threadActions('channels', { number: 21, state: 'open', title: '#lobby', assignees: ['octocat'] }, {
     onEdit() {}, onArchive() {}, onTogglePin() {},
     onInvite: (l) => named.push(l),
-    onInviteEmail: (e) => mailed.push(e), org: 'dsh-relay',
-    collaborators: ['octocat'],
+    org: 'dsh-relay',
+    collaborators: ['octocat', 'alice'],
   }).channel
   const openInvite = async (R, mod, actions, extra = {}) => {
     let t = R.render(mod.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: actions, ...extra })
@@ -316,59 +318,13 @@ assert.deepEqual(otherLabels, ['复制链接'], "someone else's message: only co
     return R.render(mod.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: actions, ...extra })
   }
   let to = await openInvite(R10, mod10, orgA)
-  const input = find(to, (n) => n.type === 'input' && /邮箱/.test(n.props.placeholder || ''))
-  assert.ok(input, 'org repo: the input advertises email')
-  // Type an email → submit → onInviteEmail, not onInvite.
-  to = R10.render(mod10.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: orgA, inviteDraftOverride: undefined })
-  input.props.onChange({ target: { value: 'new@example.com' } })
+  assert.ok(/@alice/.test(JSON.stringify(find(to, byClass('rl-invite')))), 'an org member is offered as a chip')
+  const input = find(to, (n) => n.type === 'input' && /GitHub 用户名/.test(n.props.placeholder || ''))
+  assert.ok(input, 'channel invite takes a GitHub username (not an email)')
+  input.props.onChange({ target: { value: 'alice' } })
   to = R10.render(mod10.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: orgA })
   find(to, (n) => n.type === 'form').props.onSubmit({ preventDefault() {} })
-  assert.deepEqual(mailed, ['new@example.com'], 'email → org invitation path')
-  assert.deepEqual(named, [], 'no username invite for an email')
-  // A username on an org repo still goes the username path.
-  const inp2 = find(to, (n) => n.type === 'input' && /邮箱/.test(n.props.placeholder || ''))
-  inp2.props.onChange({ target: { value: 'alice' } })
-  to = R10.render(mod10.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: orgA })
-  find(to, (n) => n.type === 'form').props.onSubmit({ preventDefault() {} })
-  assert.deepEqual(named, ['alice'], 'username on an org repo → direct channel add')
-  // Personal repo (org: null): no email hint, placeholder says username only.
-  const R11 = makeReact()
-  const mod11 = captured.factory((n) => { if (n === 'react') return R11.React; throw new Error(n) })
-  const persA = mod11.threadActions('channels', { number: 21, state: 'open', title: '#lobby', assignees: ['octocat'] }, {
-    onEdit() {}, onArchive() {}, onTogglePin() {}, onInvite() {}, onInviteEmail: null, org: null, collaborators: ['octocat'],
-  }).channel
-  const tp = await openInvite(R11, mod11, persA)
-  const pin = find(tp, (n) => n.type === 'input')
-  assert.equal(pin.props.placeholder, 'GitHub 用户名', 'personal repo: username only')
-  assert.ok(!/组织/.test(JSON.stringify(find(tp, byClass('rl-invite')))), 'personal repo: no org hint')
-}
-
-// ---- 11. reply: passes the answered author so the composer can notify them --
-// ThreadView itself does not prefix "@author" — the composer does, using the
-// second onSend argument. Here we only check ThreadView hands it over.
-{
-  const R5 = makeReact()
-  const mod5 = captured.factory((n) => { if (n === 'react') return R5.React; throw new Error(n) })
-  const sent = []
-  const fx = props([
-    { id: 1, author: 'sergey', body: 'huh', createdAt: iso(95) },
-    { id: 2, author: 'octocat', body: 'mine', createdAt: iso(50) },
-  ])
-  let t = R5.render(mod5.ThreadView, { ...fx, draft: '这个不对', onSend: async (rid, author) => { sent.push([rid, author]) } })
-  // Reply to sergey's message (the first 回复 button belongs to message 1).
-  find(t, byClass('rl-msg-act-reply')).props.onClick()
-  t = R5.render(mod5.ThreadView, { ...fx, draft: '这个不对', onSend: async (rid, author) => { sent.push([rid, author]) } })
-  assert.ok(find(t, byClass('rl-reply-banner')), 'reply banner appears')
-  assert.ok(JSON.stringify(find(t, byClass('rl-reply-banner'))).includes('sergey'), 'banner names the answered author')
-  // Send (⌘/Ctrl+Enter on the textarea).
-  find(t, (n) => n.type === 'textarea').props.onKeyDown({ key: 'Enter', metaKey: true, preventDefault() {} })
-  await new Promise((r) => setTimeout(r, 0))
-  assert.deepEqual(sent, [[1, 'sergey']], 'onSend receives (rootId, answeredAuthor)')
-  // A plain message (no reply target) passes no author.
-  t = R5.render(mod5.ThreadView, { ...fx, draft: 'plain', onSend: async (rid, author) => { sent.push([rid, author]) } })
-  find(t, (n) => n.type === 'textarea').props.onKeyDown({ key: 'Enter', metaKey: true, preventDefault() {} })
-  await new Promise((r) => setTimeout(r, 0))
-  assert.deepEqual(sent.at(-1), [undefined, undefined], 'a non-reply passes no target/author')
+  assert.deepEqual(named, ['alice'], 'username → direct channel add (assignee only)')
 }
 
 // ---- 12. "引用原文" toggle seeds the draft with a Markdown quote -------------

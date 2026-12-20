@@ -57,11 +57,33 @@ const execFileAsync = promisify(execFile)
 export const name = 'relay'
 export const inject = ['tools', 'agents']
 
-/** Chat repos shown as Spaces: chatRepo first, then any extra spaces; unique, non-blank. */
+/**
+ * Spaces from config: `[{ name, orgs: [...] }]`.
+ *
+ * The object form is `{ name, orgs }` — a Space is a named group of GitHub
+ * organizations. The older repo-list form (`'owner/repo'`) is folded into
+ * an unnamed Space whose org is the repo's owner. chatRepo's owner is always
+ * included (default Space), so older configs keep showing their channels.
+ */
 export function normalizeSpaces(chatRepo, spaces) {
-  const first = String(chatRepo ?? '').trim()
-  const rest = Array.isArray(spaces) ? spaces.map((s) => String(s ?? '').trim()) : []
-  return [...new Set([first, ...rest].filter(Boolean))]
+  const ownerOf = (ref) => String(ref ?? '').trim().replace(/^(?:github|gitee):/i, '').split('/')[0] || ''
+  const out = []
+  const seen = new Set()
+  const add = (name, orgs) => {
+    const uniq = [...new Set(orgs.map((x) => String(x ?? '').trim()).filter(Boolean))]
+    if (!uniq.length) return
+    const key = String(name ?? '') + '\u0000' + uniq.join(',')
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ name: String(name ?? ''), orgs: uniq })
+  }
+  const named = Array.isArray(spaces) ? spaces.filter((s) => s && typeof s === 'object') : []
+  const legacy = Array.isArray(spaces) ? spaces.filter((s) => typeof s === 'string' && s.trim()) : []
+  for (const s of named) add(s.name, Array.isArray(s.orgs) ? s.orgs : [])
+  if (named.length) return out
+  const all = [ownerOf(chatRepo), ...legacy.map(ownerOf)].filter(Boolean)
+  if (all.length) add('', all)
+  return out
 }
 
 export const Config = Schema.object({
@@ -86,11 +108,17 @@ export const Config = Schema.object({
   /** Dedicated chat repo for Slack-like channels (issues carrying channelLabel). Empty disables channels. */
   chatRepo: Schema.string().default(''),
   /**
-   * Chat repos shown side by side as Spaces in the sidebar. Each is a full
-   * channel workspace with its own channels. `chatRepo` stays the default
-   * (first) Space so older configs keep working; it is always included.
+   * Spaces shown at the top of the sidebar. A Space is a named group of
+   * GitHub organizations: `{ name: '团队', orgs: ['dsh-relay', 'Levinthal'] }`.
+   * Each organization's channels come from the configured repos whose owner
+   * it is. The legacy repo list (`'owner/repo'`) is still read — each repo's
+   * owner becomes an org in an unnamed Space — and chatRepo's owner is
+   * always included.
    */
-  spaces: Schema.array(Schema.string()).default([]),
+  spaces: Schema.array(Schema.union([
+    Schema.string(),
+    Schema.object({ name: Schema.string().default(''), orgs: Schema.array(Schema.string()).default([]) }),
+  ])).default([]),
   /** Label that marks a channel issue in chatRepo. */
   channelLabel: Schema.string().default('channel'),
   /**

@@ -1,0 +1,22 @@
+/* Host aliases — the real DSH theme values (design-platform.css), shared by the
+   preview pages in docs/preview. The two pages switch themes differently:
+   views.html → body[data-ds-dark-theme]; message-row.html → :root.dark.
+   Do not copy these values into a page — load this file. */
+:root {
+  --dsw-alias-bg-base: #ffffff; --dsw-alias-bg-layer-1: #ffffff; --dsw-alias-bg-layer-2: #ffffff;
+  --dsw-alias-label-primary: rgb(15, 17, 21); --dsw-alias-label-secondary: rgb(97, 102, 107);
+  --dsw-alias-border-l1: rgba(0, 0, 0, 0.04); --dsw-alias-border-l2: rgba(0, 0, 0, 0.1);
+  --dsw-alias-interactive-bg-hover: rgba(38, 49, 72, 0.06); --dsw-alias-interactive-bg-active: rgba(38, 49, 72, 0.1);
+  --dsw-alias-state-error-primary: rgb(236, 19, 19); --dsw-alias-bg-skeleton: rgba(0, 0, 0, 0.04);
+  --dsw-alias-markdown-code-block: rgb(249, 250, 251); --dsw-alias-markdown-inline-code: rgb(250, 250, 250);
+  --dsw-alias-label-primary-foreground: #ffffff;
+}
+:root.dark, body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: rgb(21, 21, 23); --dsw-alias-bg-layer-1: rgb(35, 35, 36); --dsw-alias-bg-layer-2: rgb(44, 44, 46);
+  --dsw-alias-label-primary: rgb(249, 250, 251); --dsw-alias-label-secondary: rgb(207, 211, 214);
+  --dsw-alias-border-l1: rgba(255, 255, 255, 0.06); --dsw-alias-border-l2: rgba(255, 255, 255, 0.12);
+  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08); --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
+  --dsw-alias-state-error-primary: rgb(242, 90, 90); --dsw-alias-bg-skeleton: rgba(255, 255, 255, 0.08);
+  --dsw-alias-markdown-code-block: rgb(27, 27, 28); --dsw-alias-markdown-inline-code: rgb(41, 41, 41);
+  --dsw-alias-label-primary-foreground: rgb(15, 17, 21);
+}

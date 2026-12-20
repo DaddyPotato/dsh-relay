@@ -327,14 +327,14 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
   }
   const P = (over) => mod.ThreadView({ ...base, ...over })
 
-  await t('ThreadView: renders roots, groups, a reply thread and the AGENT badge', async () => {
+  await t('ThreadView: renders roots, groups, a reply thread and the Agent identity', async () => {
     const tree = await mount(P, {})
     const s = show(tree)
     assert(/bold/.test(s) && /@you/.test(s), 'root body rendered through markdown (bold, mention)')
     assert(/条回复/.test(s), 'reply thread has a toggle')
     assert(/reply here/.test(s), 'the reply is visible by default')
     // The badge is a pill that reads "Agent" (DESIGN.md: no all-caps labels).
-    assert(/rl-agent-badge/.test(flat(tree)) && /Agent 起草/.test(flat(tree)), 'agent badge shown')
+    assert(/rl-author is-agent/.test(flat(tree)) && /rl-msg-avatar-agent/.test(flat(tree)), 'an agent reply is labelled Agent (spark avatar), not under the human login')
     assert(/later/.test(s), 'a same-author follow-up renders')
     const toggle = findButton(tree, /条回复/)
     toggle.props.onClick()

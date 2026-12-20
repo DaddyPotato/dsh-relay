@@ -76,8 +76,11 @@ async function startMockGitHub() {
     // An org-owned repo: email invites go to the organization.
     if (req.method === 'GET' && p === '/repos/dsh-relay/dsh-chat') return send(200, { full_name: 'dsh-relay/dsh-chat', owner: { login: 'dsh-relay', type: 'Organization' }, private: true })
     if (req.method === 'POST' && p === '/orgs/dsh-relay/invitations') {
-      return readBodyLater((b) => { state.writes.push({ kind: 'org:invite', ...b }); send(201, { id: 9, email: b.email, role: b.role, state: 'pending' }) })
+      return readBodyLater((b) => { state.writes.push({ kind: 'org:invite', ...b }); send(201, { id: 9, ...(b.email ? { email: b.email } : {}), ...(b.invitee_login ? { login: b.invitee_login } : {}), role: b.role, state: 'pending' }) })
     }
+    if (req.method === 'GET' && p === '/orgs/dsh-relay/members') return send(200, [{ login: 'alice' }, { login: 'bob' }])
+    const orgMember = /^\/orgs\/dsh-relay\/members\/([^/]+)$/.exec(p)
+    if (req.method === 'GET' && orgMember) return (orgMember[1] === 'alice' || orgMember[1] === 'bob') ? send(204, null) : send(404, { message: 'Not Found' })
     // Collaborators: who can see the repo at all. alice is in; anyone else is
     // not (404 on /permission), and PUT invites them (201) unless already in (204).
     const perm = /^\/repos\/acme\/chat\/collaborators\/([^/]+)\/permission$/.exec(p)
@@ -931,53 +934,38 @@ await t('POST /inbox/accept with an unknown seq is a 404 and touches nothing', a
   assert.equal(r.status, 404)
 })
 
-await t('POST /channel/invite: existing collaborator → channel only; newcomer → repo invite + channel; email → 400; unknown user → 502', async () => {
-  const writes = () => mock.state.writes.filter((w) => w.kind === 'collaborator:invite' || w.kind === 'issue')
-  // Existing collaborator (alice): no repo invitation, just added to #21.
-  let before = writes().length
+await t('POST /channel/invite: adds an assignee only — no repo invitation; email is not a login → 400', async () => {
+  const before = mock.state.writes.length
   let r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, login: 'alice' }) })
   assert.equal(r.status, 200, JSON.stringify(r.body))
-  assert.equal(r.body.repoInvite, null, 'no repo invite for an existing collaborator')
   assert.equal(r.body.inChannel, true)
-  assert.ok(r.body.thread.assignees.includes('alice'), 'added to the channel: ' + JSON.stringify(r.body.thread.assignees))
-  assert.equal(writes().slice(before).some((w) => w.kind === 'collaborator:invite'), false)
-  // Newcomer: repo invitation (recorded by the mock) + channel membership, pending reported.
-  before = writes().length
-  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, login: 'newbie' }) })
-  assert.equal(r.status, 200, JSON.stringify(r.body))
-  assert.deepEqual(r.body.repoInvite, { login: 'newbie', invited: true, pending: true })
-  assert.ok(writes().slice(before).some((w) => w.kind === 'collaborator:invite' && w.login === 'newbie'), 'PUT /collaborators/newbie happened')
-  assert.ok(r.body.thread.assignees.includes('newbie'))
-  // Email is not a login → 400 before any upstream call.
-  before = writes().length
+  assert.ok(r.body.thread.assignees.includes('alice'), 'added to the channel')
+  assert.ok(!mock.state.writes.slice(before).some((w) => w.kind === 'collaborator:invite'), 'channel invite never invites to the repo')
   r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, login: 'someone@example.com' }) })
   assert.equal(r.status, 400)
   assert.ok(/login/i.test(r.body.error))
-  assert.equal(writes().length, before, 'nothing called GitHub for an email')
-  // Unknown GitHub user (or caller not admin): GitHub says 404 → 502 with GitHub's reason.
-  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, login: 'ghost-user-xyz' }) })
-  assert.equal(r.status, 502)
-  assert.ok(/not found|admin/i.test(r.body.error), r.body.error)
 })
 
-await t('POST /channel/invite with an email: org repo → organization invitation; personal repo → 400 with the alternative; invalid email → 400', async () => {
+await t('POST /space/invite: an organization invitation by username or email; nothing touches a channel', async () => {
   let before = mock.state.writes.length
-  let r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'dsh-relay/dsh-chat', number: 21, email: 'new@example.com' }) })
+  let r = await getJson('/space/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ org: 'dsh-relay', login: 'newbie' }) })
   assert.equal(r.status, 200, JSON.stringify(r.body))
-  assert.equal(r.body.org, 'dsh-relay')
-  assert.deepEqual(r.body.orgInvite, { email: 'new@example.com', invited: true, pending: true })
-  assert.equal(r.body.inChannel, false, 'must accept the org invite before joining the channel')
-  const w = mock.state.writes.slice(before).find((x) => x.kind === 'org:invite')
-  assert.ok(w && w.email === 'new@example.com' && w.role === 'direct_member', 'POST /orgs/dsh-relay/invitations recorded')
-  // Personal repo (acme/chat is user-owned in the mock): refuse, say why, name the alternative.
+  assert.equal(r.body.org, 'dsh-relay'); assert.equal(r.body.pending, true)
+  assert.ok(mock.state.writes.slice(before).some((w) => w.kind === 'org:invite' && w.invitee_login === 'newbie'), 'org invitation by login')
+  assert.ok(!mock.state.writes.slice(before).some((w) => w.kind === 'issue'), 'no channel touched')
   before = mock.state.writes.length
-  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'acme/chat', number: 21, email: 'a@b.c' }) })
+  r = await getJson('/space/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ org: 'dsh-relay', email: 'new@example.com' }) })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(r.body.email, 'new@example.com')
+  assert.ok(mock.state.writes.slice(before).some((w) => w.kind === 'org:invite' && w.email === 'new@example.com'), 'org invitation by email')
+  r = await getJson('/space/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ org: 'dsh-relay', login: 'someone@example.com' }) })
   assert.equal(r.status, 400)
-  assert.ok(/organization|username/i.test(r.body.error), r.body.error)
-  assert.equal(mock.state.writes.length, before, 'no org invitation attempted for a personal repo')
-  // Garbage email → 400.
-  r = await getJson('/channel/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'dsh-relay/dsh-chat', number: 21, email: 'not-an-email' }) })
-  assert.equal(r.status, 400)
+})
+
+await t('GET /org-members: returns the organization members offered as channel invite candidates', async () => {
+  const r = await getJson('/org-members?org=dsh-relay')
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.body.members.map((m) => m.login), ['alice', 'bob'])
 })
 
 await t('HTTP memory routes read, write, restore and reject bad input', async () => {
@@ -1044,14 +1032,16 @@ await t('commands: /relay-dismiss drops a parked notification; /relay-inbox repo
   assert.equal(world.ctx.relay.inbox.size, before, 'and only that entry is removed')
 })
 
-await t('normalizeSpaces: chatRepo first, extras after, duplicates and blanks dropped; no chatRepo → extras only', () => {
-  assert.deepEqual(normalizeSpaces('a/chat', ['b/chat', 'a/chat', ' ', 'c/chat']), ['a/chat', 'b/chat', 'c/chat'])
-  assert.deepEqual(normalizeSpaces('a/chat', []), ['a/chat'], 'no extras → just the default')
-  assert.deepEqual(normalizeSpaces('a/chat', undefined), ['a/chat'], 'undefined extras (older config)')
-  assert.deepEqual(normalizeSpaces('', ['b/chat']), ['b/chat'], 'no default → extras only, order kept')
+await t('normalizeSpaces: object form is a named group of orgs; legacy repo list folds to its owners with chatRepo first', () => {
+  assert.deepEqual(normalizeSpaces('a/chat', [{ name: '团队', orgs: ['dsh-relay', 'Levinthal'] }]), [{ name: '团队', orgs: ['dsh-relay', 'Levinthal'] }])
+  assert.deepEqual(normalizeSpaces('a/chat', ['b/chat', 'a/chat', ' ', 'c/chat']), [{ name: '', orgs: ['a', 'b', 'c'] }])
+  assert.deepEqual(normalizeSpaces('a/chat', []), [{ name: '', orgs: ['a'] }], 'no extras → the chat repo owner')
+  assert.deepEqual(normalizeSpaces('a/chat', undefined), [{ name: '', orgs: ['a'] }], 'undefined extras (older config)')
+  assert.deepEqual(normalizeSpaces('', ['b/chat']), [{ name: '', orgs: ['b'] }], 'no default → the legacy owner')
   assert.deepEqual(normalizeSpaces('', []), [], 'nothing configured')
-  assert.deepEqual(normalizeSpaces(' a/chat ', [' b/chat ']), ['a/chat', 'b/chat'], 'trimmed')
+  assert.deepEqual(normalizeSpaces(' a/chat ', [' b/chat ']), [{ name: '', orgs: ['a', 'b'] }], 'trimmed')
 })
+
 
 await t('GET /channels lists labeled channel issues; POST /channel creates one with the channel label', async () => {
   const r = await getJson('/channels')
@@ -1078,7 +1068,7 @@ await t('GET /channels lists labeled channel issues; POST /channel creates one w
   // Spaces: the chat repos shown as a group in the sidebar. A config without
   // `spaces` still answers one space — the chatRepo — so the client never
   // has to special-case the single-space layout.
-  assert.deepEqual(me.body.spaces, ['acme/chat'], 'spaces defaults to [chatRepo]')
+  assert.deepEqual(me.body.spaces, [{ name: '', orgs: ['acme'] }], 'spaces: chatRepo owner as the unnamed Space org')
 })
 
 await t('GET /search returns matching issues from the GitHub search API', async () => {

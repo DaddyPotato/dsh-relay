@@ -180,7 +180,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
       const body = init && init.body ? JSON.parse(init.body) : {}
       inviteCalls.push(body)
       const j = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
-      return j({ repo: body.repo, login: body.login, repoInvite: { login: body.login, invited: true, pending: true }, inChannel: Boolean(body.channel), number: body.channel })
+      return j({ org: body.org, login: body.login, pending: true })
     }
     return fetch0(url, init)
   }
@@ -190,7 +190,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
   let f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
   assert(/rl-space-invite/.test(f), 'clicking it opens the Space invite form')
-  assert(/"aria-label":"同时加入的频道"/.test(f) && /"value":"11"/.test(f), 'the form offers channels and preselects 大厅')
+  assert(/"aria-label":"邀请到哪个 organization"/.test(f) && /"value":"acme"/.test(f), 'the form picks an organization of the Space (acme)')
   const input = findNode(expand(tree), (n) => n.type === 'input' && n.props?.['aria-label'] === '邀请进 Space：GitHub 用户名或邮箱')
   assert(!!input, 'the form has a login/email field')
   input.props.onChange({ target: { value: 'newbie' } })
@@ -199,8 +199,8 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   await form.props.onSubmit({ preventDefault() {} })
   for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
   f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
-  assert(inviteCalls.length === 1 && inviteCalls[0].login === 'newbie' && inviteCalls[0].channel === 11, 'submitting POSTs /space/invite with the login and the chosen channel')
-  assert(/已邀请 @newbie 进 acme\/chat/.test(f), 'the note says the invitation went out for the Space')
+  assert(inviteCalls.length === 1 && inviteCalls[0].login === 'newbie' && inviteCalls[0].org === 'acme' && inviteCalls[0].channel === undefined, 'submitting POSTs /space/invite with the org and login — no channel')
+  assert(/已邀请 @newbie 加入 acme/.test(f), 'the note says an organization invitation went out')
   btn = findNode(expand(tree), (n) => n.type === 'button' && n.props?.['aria-label'] === '邀请进 Space')
   btn.props.onClick(); tree = render()
   globalThis.fetch = fetch0
@@ -239,8 +239,9 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   assert(/x\/y/.test(f), 'project Session starts on its own project repo')
   const teamBlock = f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))
   assert(/#大厅/.test(teamBlock) && !/#api-dev/.test(teamBlock), 'the team group shows the chat repo channels, not the project ones')
-  // The team has an unread channel → the toggle shows a count and bolds its name.
-  assert(/rl-team-unread/.test(teamBlock) && /has-unread/.test(teamBlock), 'unread team channels surface on the toggle')
+  // The team has an unread channel. Opened, the channel dot says it already:
+  // the toggle is bolded but carries no count (the count is for a folded Space).
+  assert(/has-unread/.test(teamBlock) && !/rl-team-unread/.test(teamBlock), 'open: unread bolds the toggle, no count badge (channels show dots)')
   // Fold the group: the header (with its count) stays, the rows go.
   { const tb = t; let toggle = null
     ;(function find(n) { if (n == null || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(find); return }
@@ -284,7 +285,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   // one; the project's own row is listed and inactive, one click away.
   {
     const activeRows = []
-    for (const m of f.matchAll(/"className":"(rl-project-row[^"]*)"/g)) if (m[1].includes('is-active')) activeRows.push(m.index)
+    for (const m of f.matchAll(/"className":"(rl-project-row[^"]*)"/g)) if (!/rl-space-row/.test(m[1]) && m[1].includes('is-active')) activeRows.push(m.index)
     assert(activeRows.length === 0, 'the team repo is not duplicated as an active project row')
     assert(/"rl-team is-active"/.test(f), 'the team group is the active one')
     for (const m of f.matchAll(/"className":"(rl-project-row[^"]*)"/g)) assert(!/acme\/chat/.test(f.slice(m.index, m.index + 200)), 'the team repo is not repeated in the project list')
@@ -293,5 +294,47 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   globalThis.fetch = fetch0
   globalThis.localStorage = ls0
 }
+// ---- Scenario: several organizations in one Space ---------------------------
+{
+  const fetch0 = globalThis.fetch
+  const ls0 = globalThis.localStorage
+  const meMulti = { ...me, repos: ['acme/chat', 'dsh-relay/dsh-chat'], chatRepo: 'acme/chat', spaces: [{ name: '团队', orgs: ['acme', 'dsh-relay'] }] }
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    const j = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
+    if (u.includes('/channels?repo=dsh-relay%2Fdsh-chat')) return j({ channels: [{ ...channel, number: 31, title: '#后端', assignees: ['me'], updatedAt: '2026-12-19T12:00:00Z' }] })
+    if (u.includes('/thread?')) { const num = Number((/number=(\d+)/.exec(u) || [])[1]) || 11; return j({ repo: 'acme/chat', number: num, thread: { number: num, title: '#t' + num, state: 'open', author: 'me', comments: 0 }, comments: [] }) }
+    if (u.includes('/me')) return j(meMulti)
+    if (u.includes('/channels')) return j({ channels: [channel] })
+    if (u.includes('/threads')) return j({ threads: [] })
+    if (u.includes('/inbox')) return j({ entries: [] })
+    if (u.includes('/events')) return { ok: false, status: 503 }
+    return j({})
+  }
+  hooks = []; cursor = 0; pending = []; lastHookCount = null
+  let t = render()
+  for (let i = 0; i < 5; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
+  let f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
+  assert(/rl-space-group/.test(f), 'several orgs: one group per organization')
+  assert(!/rl-space-row/.test(f), 'the org is no longer a tab-like project row')
+  assert((f.match(/rl-space-org-toggle/g) || []).length === 2, 'each organization gets a quiet group label')
+  assert(/rl-space-channels/.test(f), 'its channels sit in an indented group under the label')
+  assert(/rl-team-unread/.test(f), 'an unread channel in another org shows on its group label')
+  // Fold the second org: its channels disappear, the label stays.
+  const toggles = []
+  ;(function find(n) { if (!n || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(find); return }
+    if (n.type === 'button' && /rl-space-org-toggle/.test(String(n.props?.className))) toggles.push(n)
+    for (const c of n.children ?? []) find(c) })(expand(t))
+  assert(toggles.length === 2, 'one fold control per org')
+  toggles[1].props.onClick()
+  for (let i = 0; i < 2; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
+  f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
+  assert(/"aria-expanded":"false"/.test(f), 'clicking a group label folds it')
+  assert(!/#后端/.test(f), 'the folded org hides its channels')
+  globalThis.fetch = fetch0
+  globalThis.localStorage = ls0
+  hooks = []; cursor = 0; pending = []; lastHookCount = null
+}
+
 console.log(`client render: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
 process.exit(process.exitCode ?? 0)

@@ -15,26 +15,27 @@ const issue4 = { number: 4, title: 'A bug', state: 'open', author: 'you', create
 const detail4 = { repo: 'acme/chat', number: 4, thread: issue4, comments: [] }
 const ok = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
 let searchHit = true
+let teamPrivate = true
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
   if (init.method === 'POST' && u.includes('/issue/state')) return ok({ thread: { ...issue4, state: JSON.parse(init.body).state } })
   if (init.method === 'POST' && u.includes('/issue')) return ok({ issue: { ...issue4, number: 5, title: JSON.parse(init.body).title } })
-  if (u.includes('/project?sessionId=')) return ok({ sessionId: 'sess-1', cwd: '/x', repo: 'acme/proj' })
+  if (u.includes('/project?sessionId=')) return ok({ sessionId: 'sess-1', cwd: '/x', repo: 'proj/app' })
   if (u.includes('/channels?repo=acme%2Fteam')) return ok({ channels: [thread] })
-  if (u.includes('/channels?repo=acme%2Fproj')) return ok({ channels: [] })
-  if (u.includes('/threads?repo=acme%2Fproj')) return ok({ threads: [issue4] })
+  if (u.includes('/channels?repo=proj%2Fapp')) return ok({ channels: [] })
+  if (u.includes('/threads?repo=proj%2Fapp')) return ok({ threads: [issue4] })
   if (u.includes('/channels')) return ok({ channels: [thread] })
   if (u.includes('/threads')) return ok({ threads: [issue4] })
-  if (u.includes('/repo?')) return ok({ repo: 'acme/proj', private: false, url: 'https://github.com/acme/proj', viewerCanWrite: true })
+  if (u.includes('/repo?')) return ok({ repo: 'proj/app', private: teamPrivate && u.includes('acme%2Fteam'), url: 'https://github.com/proj/app', viewerCanWrite: true })
   if (u.includes('/thread?repo=acme%2Fteam&number=11')) return ok(detail11)
-  if (u.includes('/thread?repo=acme%2Fproj&number=4')) return ok(detail4)
+  if (u.includes('/thread?repo=proj%2Fapp&number=4')) return ok(detail4)
   if (u.includes('/thread')) return ok({})
   if (u.includes('/search')) return ok({ threads: searchHit ? [issue4] : [] })
-  if (u.includes('/members')) return ok({ repo: 'acme/proj', members: [{ login: 'me', role: 'admin', avatarUrl: '', url: '' }], participants: [] })
+  if (u.includes('/members')) return ok({ repo: 'proj/app', members: [{ login: 'me', role: 'admin', avatarUrl: '', url: '' }], participants: [] })
   if (u.includes('/memory?scope=')) return ok({ provider: 'github', slots: [] })
   if (u.includes('/memory')) return ok({ provider: 'github', contexts: [], digest: '', limits: { maxSlotChars: 4000 } })
-  if (u.includes('/setup')) return ok({ github: true, gitee: false, viewers: { github: { login: 'me' } }, repos: ['acme/proj'] })
-  if (u.includes('/me')) return ok({ connected: true, viewer: { login: 'me' }, repos: ['acme/proj'], chatRepo: 'acme/team', provider: 'github', viewers: { github: { login: 'me' } } })
+  if (u.includes('/setup')) return ok({ github: true, gitee: false, viewers: { github: { login: 'me' } }, repos: ['proj/app'] })
+  if (u.includes('/me')) return ok({ connected: true, viewer: { login: 'me' }, repos: ['proj/app'], chatRepo: 'acme/team', provider: 'github', viewers: { github: { login: 'me' } } })
   if (u.includes('/events')) return { ok: false, status: 503 }
   return ok({})
 }
@@ -180,6 +181,19 @@ await t('ready state: project tree from the git remote, team channels from the c
 
 
 
+
+await t('channel visibility follows the repository: a channel in a private repo is marked 私有, in a public repo 公开', async () => {
+  let tree = await mount(base)
+  assert(/私有/.test(buttonText(rowByText(tree, '#大厅'))), 'acme/team is private: its channel is marked 私有')
+  assert(!/公开/.test(flat(tree)), 'no 公开 badge for a private repo channel')
+
+  teamPrivate = false
+  try {
+    tree = await mount(base)
+    assert(/公开/.test(buttonText(rowByText(tree, '#大厅'))), 'a public repo channel is marked 公开')
+    assert(!/私有/.test(flat(tree)), 'no 私有 badge for a public repo channel')
+  } finally { teamPrivate = true }
+})
 
 await t('the project row collapses and re-expands its children without refetching', async () => {
   let tree = await mount(base)

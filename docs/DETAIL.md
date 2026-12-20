@@ -83,6 +83,18 @@ followupProjects:
 
 ## 频道（Slack 式）
 
+
+## Space → organization → 频道
+
+侧栏顶部是 Space：`spaces: [{ name: '团队', orgs: ['dsh-relay', 'Levinthal'] }]`（旧的仓库字符串数组仍兼容，按 owner 折算成 org）。一个 Space 只有一个 organization 时，频道直接缩进排在 Space 标题下面；有多个 organization 时，每个 organization 是一行小字分组标签（点击折叠，只折叠、不切换当前仓库），它的频道缩进列在下面。一个 organization 的频道来自已配置 `repos` 里 owner 是它的仓库中带 `channel` 标签的 issue。`chatRepo` 仍是默认的频道仓库。
+
+邀请分两条，互不影响：
+
+- **Space 邀请**（团队标题行的邀请按钮）：选 Space 里的一个 GitHub organization，发 organization invitation（用户名或邮箱）。
+- **频道邀请**（频道 `⋯` → 邀请成员）：候选来自该频道所在 organization 的 GitHub 成员（`GET /orgs/{org}/members`），只会把 TA 加进这个频道的 assignees；不发仓库邀请，也不接受邮箱。
+
+**公开频道 / 私有频道**：频道的可见性跟随它所在的仓库——公开仓库里的频道是公开频道（所有人可见），私有仓库里的频道是私有频道（仅仓库成员可见）。频道列表的每一行和频道标题栏会标出「公开」或「私有」。同一个 Space 里可以同时有这两类频道：把公开仓库（如 `dsh-relay/community`）和私有仓库（如 `dsh-relay/dsh-chat`）都加进 `repos`，它们在同一个 organization 下并列显示；要公开频道就在公开仓库里新建，要私有频道就在私有仓库里新建。
+
 配置了 `chatRepo` 后，聊天面板默认进入「频道」模式（顶栏可切回「项目线程」）。**频道跟着项目/仓库走**：优先使用当前会话项目 git remote 对应的仓库（GitHub 或 Gitee）；没有 git remote 的会话用 `chatRepo` 兜底。不同项目看到的是各自仓库的频道，互不相同。
 
 - **一个频道 = 当前仓库里一条带 `channelLabel` 标签的常驻 issue**。标题是频道名
@@ -274,6 +286,9 @@ refs:
 ## 面板接口（Host 注册在 DSH 的 web server 上，默认需登录态）
 
 - `GET /api/relay/me` → 当前登录用户 + `viewers`（各 provider 的登录用户）+ 仓库列表（可带前缀）+ provider / chatRepo / channelLabel
+- `POST /api/relay/space/invite` `{org, login?|email?}` → GitHub organization invitation（Space 邀请）
+- `GET /api/relay/org-members?org=…` → 该 organization 的成员（频道邀请的候选）
+- `POST /api/relay/channel/invite` `{repo, number, login}` → 只把该成员加入频道 assignees（须已是该 org 成员）
 - `GET /api/relay/channels[?repo=…]` → `{repo, label, channels:[{number,title,topic,comments,updatedAt,…}]}`（不传 repo 时用 chatRepo）
 - `POST /api/relay/channel` `{repo?, title, topic}` → 在指定仓库（省略则 chatRepo）新建带 channel 标签的 issue，标签不存在时自动创建
 - `POST /api/relay/channel/update` `{repo?, number, title?, topic?, state?}` → 改名 / 改 topic / 关闭底层 issue(closed) / 重开(open)（省略 repo 用 chatRepo）。注意这是 GitHub 状态，不是本地归档。

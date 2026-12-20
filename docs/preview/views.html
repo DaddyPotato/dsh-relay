@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relay views preview</title>
+<link rel="stylesheet" href="./tokens.css">
 <!--
   Visual harness for every view of the Relay pane. It loads the REAL
   client.js (stylesheet, components, state) and renders each view into a
@@ -22,24 +23,6 @@
   /docs/preview/views.html?set=1
 -->
 <style>
-  body {
-    --dsw-alias-bg-base: #ffffff; --dsw-alias-bg-layer-1: #ffffff; --dsw-alias-bg-layer-2: #ffffff;
-    --dsw-alias-label-primary: rgb(15, 17, 21); --dsw-alias-label-secondary: rgb(97, 102, 107);
-    --dsw-alias-border-l1: rgba(0, 0, 0, 0.04); --dsw-alias-border-l2: rgba(0, 0, 0, 0.1);
-    --dsw-alias-interactive-bg-hover: rgba(38, 49, 72, 0.06); --dsw-alias-interactive-bg-active: rgba(38, 49, 72, 0.1);
-    --dsw-alias-state-error-primary: rgb(236, 19, 19); --dsw-alias-bg-skeleton: rgba(0, 0, 0, 0.04);
-    --dsw-alias-markdown-code-block: rgb(249, 250, 251); --dsw-alias-markdown-inline-code: rgb(250, 250, 250);
-    --dsw-alias-label-primary-foreground: #ffffff;
-  }
-  body[data-ds-dark-theme] {
-    --dsw-alias-bg-base: rgb(21, 21, 23); --dsw-alias-bg-layer-1: rgb(35, 35, 36); --dsw-alias-bg-layer-2: rgb(44, 44, 46);
-    --dsw-alias-label-primary: rgb(249, 250, 251); --dsw-alias-label-secondary: rgb(207, 211, 214);
-    --dsw-alias-border-l1: rgba(255, 255, 255, 0.06); --dsw-alias-border-l2: rgba(255, 255, 255, 0.12);
-    --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08); --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
-    --dsw-alias-state-error-primary: rgb(242, 90, 90); --dsw-alias-bg-skeleton: rgba(255, 255, 255, 0.08);
-    --dsw-alias-markdown-code-block: rgb(27, 27, 28); --dsw-alias-markdown-inline-code: rgb(41, 41, 41);
-    --dsw-alias-label-primary-foreground: rgb(15, 17, 21);
-  }
   html, body { margin: 0; background: #8a8f98; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
   .sheet { display: grid; align-items: start; gap: 28px 24px; padding: 20px; width: max-content; }
   .slot { display: flex; flex-direction: column; gap: 6px; }
@@ -53,121 +36,9 @@
 <body>
 <div class="sheet" id="sheet"></div>
 
+<script src="./harness.js"></script>
 <script>
-// ---- a small real-DOM React: the parts of the API client.js uses (state,
-// effects, callbacks, refs), re-rendering a frame from its root on each change. ----
-const React = (() => {
-  const SVG = 'http://www.w3.org/2000/svg', HTML = 'http://www.w3.org/1999/xhtml'
-  const same = (a, b) => (!a || !b || a.length !== b.length) ? false : a.every((x, i) => Object.is(x, b[i]))
-  const kebab = (k) => k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())
-  let cur = null   // the component instance being rendered
-  const typeIds = new WeakMap()
-  let typeCount = 0
-  const typeId = (t) => { if (!typeIds.has(t)) typeIds.set(t, String(typeCount++)); return typeIds.get(t) }
-
-  function el(type, props, ...kids) {
-    const p = props || {}
-    if (kids.length) p.children = kids.length === 1 ? kids[0] : kids
-    return { type, props: p, kids }
-  }
-  const slot = (i) => { if (!(i in cur.hooks)) cur.hooks[i] = {}; return cur.hooks[i] }
-  function useState(init) {
-    const s = slot(cur.cursor++), inst = cur
-    if (!('v' in s)) s.v = typeof init === 'function' ? init() : init
-    return [s.v, (nv) => {
-      const next = typeof nv === 'function' ? nv(s.v) : nv
-      if (inst.root.frozen || Object.is(next, s.v)) return
-      s.v = next
-      schedule(inst.root)
-    }]
-  }
-  function useRef(v) { const s = slot(cur.cursor++); if (!('current' in s)) s.current = v; return s }
-  function useMemo(fn, deps) { const s = slot(cur.cursor++); if (!same(s.deps, deps)) { s.deps = deps; s.v = fn() } return s.v }
-  function useCallback(fn, deps) { return useMemo(() => fn, deps) }
-  function useEffect(fn, deps) {
-    const s = slot(cur.cursor++), inst = cur
-    if (same(s.deps, deps)) return
-    s.deps = deps; s.next = fn
-    inst.root.effects.push(s)
-  }
-  // A macrotask that a hidden webview does not clamp the way it clamps timers.
-  const turn = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0) })
-  function schedule(root) {
-    if (root.queued || root.frozen) return
-    root.queued = true
-    turn().then(() => { root.queued = false; if (!root.frozen) render(root) })
-  }
-  function build(node, path, root, inSvg) {
-    if (node == null || node === false || node === true) return document.createDocumentFragment()
-    if (typeof node === 'string' || typeof node === 'number') return document.createTextNode(String(node))
-    if (Array.isArray(node)) {
-      const f = document.createDocumentFragment()
-      node.flat(Infinity).forEach((c, i) => f.appendChild(build(c, path + '/' + i, root, inSvg)))
-      return f
-    }
-    if (typeof node.type === 'function') {
-      // State belongs to (position, component): a different component taking
-      // the same slot starts fresh, as it does in React (keyed by type).
-      const key = path + '#' + typeId(node.type)
-      let inst = root.instances.get(key)
-      if (!inst) { inst = { hooks: [], cursor: 0, root }; root.instances.set(key, inst) }
-      inst.cursor = 0
-      const prev = cur; cur = inst
-      let out
-      try { out = node.type(node.props) } finally { cur = prev }
-      return build(out, path + '()', root, inSvg)
-    }
-    const svg = inSvg || node.type === 'svg'
-    const dom = document.createElementNS(svg ? SVG : HTML, node.type)
-    for (const [k, v] of Object.entries(node.props)) {
-      if (v == null || (v === false && k.indexOf('aria-') !== 0) || k === 'key' || k === 'children') continue
-      if (k === 'className') { dom.setAttribute('class', v); continue }
-      if (k === 'style' && typeof v === 'object') { Object.assign(dom.style, v); continue }
-      if (k === 'ref') { v.current = dom; continue }
-      if (k[0] === 'o' && k[1] === 'n' && typeof v === 'function') {
-        const ev = k.slice(2).toLowerCase()
-        dom.addEventListener(ev, v)
-        // React's onChange on a text field is the native input event.
-        if (ev === 'change' && (dom.tagName === 'INPUT' || dom.tagName === 'TEXTAREA') && !/^(checkbox|radio)$/.test(dom.type)) dom.addEventListener('input', v)
-        continue
-      }
-      if (k === 'value' || k === 'checked' || k === 'autoFocus') continue   // set after the children, below
-      if (!svg && k in dom && k.indexOf('-') < 0) { dom[k] = v; continue }
-      // SVG keeps a few attributes camel-cased (viewBox); the rest are kebab-cased.
-      const name = svg && k !== 'viewBox' && k !== 'preserveAspectRatio' ? kebab(k) : k
-      dom.setAttribute(name, v === true && k.indexOf('aria-') !== 0 ? '' : String(v))
-    }
-    node.kids.flat(Infinity).forEach((c, i) => dom.appendChild(build(c, path + '>' + i, root, svg)))
-    if (node.props.autoFocus) dom.focus({ preventScroll: true })
-    if ('value' in node.props && node.props.value != null) dom.value = node.props.value
-    if ('checked' in node.props) dom.checked = Boolean(node.props.checked)
-    return dom
-  }
-  function render(root) {
-    // A guard, not a behaviour: an effect whose deps change every render would
-    // spin forever. Past the cap the frame simply stops updating.
-    if (++root.passes > 400) {
-      root.frozen = true
-      const top = [...root.instances.values()].flatMap((i) => i.hooks).filter((s) => s && s.runs).sort((a, b) => b.runs - a.runs).slice(0, 3)
-      window.__previewErrors.push('render cap reached; most-run effects: ' + top.map((s) => s.runs + '× ' + s.label).join(' | '))
-      return
-    }
-    root.effects = []
-    root.container.replaceChildren(build(el(root.Component, root.props), root.path, root, false))
-    for (const s of root.effects) {
-      const fn = s.next; s.next = null
-      s.runs = (s.runs || 0) + 1; s.label = String(fn).replace(/\s+/g, ' ').slice(0, 110)
-      try { if (typeof s.cleanup === 'function') s.cleanup() } catch { /* ignore */ }
-      try { s.cleanup = fn() } catch (e) { window.__previewErrors.push('effect threw: ' + (e && e.message)) }
-    }
-  }
-  function mount(Component, props, container) {
-    const root = { Component, props, container, path: 'r' + Math.random().toString(36).slice(2) + ':', instances: new Map(), effects: [], queued: false, frozen: false, passes: 0 }
-    render(root)
-    return root
-  }
-  return { createElement: el, useState, useEffect, useCallback, useRef, useMemo, mount, turn }
-})()
+const React = window.PreviewHarness.React
 const h = React.createElement
 const turn = React.turn
 
@@ -180,17 +51,30 @@ window.addEventListener('unhandledrejection', (e) => window.__previewErrors.push
 const now = Date.now()
 const iso = (minAgo) => new Date(now - minAgo * 60000).toISOString()
 const inIso = (minAhead) => new Date(now + minAhead * 60000).toISOString()
-// The Session's project is acme/app; the team (chat) repo is acme/chat.
-const P = 'acme/app', T = 'acme/chat'
+// The Session's project is acme/app. The Space holds two GitHub organizations:
+// acme-team (its channel repo is acme-team/chat) and acme-design (acme-design/chat).
+const P = 'acme/app', T = 'acme-team/chat', D = 'acme-design/chat'
 
 // ---- fixtures (shapes as the Host's /api/relay routes return them) ----
-const me = { connected: true, viewer: { login: 'octocat', name: 'alice Wang', avatarUrl: '' }, repos: [P, T], chatRepo: T, provider: 'github', viewers: { github: { login: 'octocat', name: 'alice Wang', avatarUrl: '' } } }
+const me = {
+  connected: true,
+  viewer: { login: 'octocat', name: 'alice Wang', avatarUrl: '' },
+  repos: [P, T, D],
+  chatRepo: T,
+  spaces: [{ name: '团队', orgs: ['acme-team', 'acme-design'] }],
+  provider: 'github',
+  viewers: { github: { login: 'octocat', name: 'alice Wang', avatarUrl: '' } },
+}
 const teamChannels = [
   { number: 11, title: '#大厅', state: 'open', assignees: ['octocat', 'mira', 'octocat'], comments: 42, updatedAt: iso(3), subscribed: true },
   { number: 12, title: '#设计', state: 'open', assignees: ['octocat'], comments: 7, updatedAt: iso(240), subscribed: true },
   { number: 13, title: '#前端', state: 'open', assignees: [], comments: 0, updatedAt: iso(1500), subscribed: false },
 ]
 const appChannels = [{ number: 21, title: '#app-dev', state: 'open', assignees: ['octocat', 'mira'], comments: 9, updatedAt: iso(50), subscribed: true }]
+const designChannels = [
+  { number: 31, title: '#设计评审', state: 'open', assignees: ['mira'], comments: 12, updatedAt: iso(25), subscribed: true },
+  { number: 32, title: '#交付', state: 'open', assignees: [], comments: 4, updatedAt: iso(700), subscribed: false },
+]
 const threads = [
   { number: 48, title: '右侧栏聊天面板的消息行重设计', state: 'open', author: 'octocat', comments: 5, updatedAt: iso(9) },
   { number: 47, title: 'fix: 频道列表在窄栏下换行', state: 'open', author: 'mira', comments: 3, updatedAt: iso(90), isPull: true },
@@ -216,6 +100,14 @@ const channelDetail = {
     { id: 13, author: 'octocat', body: '另外 /agent 帮我记一条：**发版前先跑一遍全量测试**。', createdAt: iso(47) },
   ],
 }
+const hallDetail = {
+  repo: T, number: 11,
+  thread: { number: 11, title: '#大厅', author: 'mira', state: 'open', createdAt: iso(4000), body: '随便聊的地方。' },
+  comments: [
+    { id: 101, author: 'mira', body: '欢迎大家。', createdAt: iso(120) },
+    { id: 102, author: 'octocat', body: '这周的设计评审挪到周四。', createdAt: iso(30) },
+  ],
+}
 const slots = {
   workspace: [
     { slot: 'design_style', label: '设计风格与思路', content: 'Soft Wave：宿主 token 上的一层蓝色主操作，平面色块，不用卡片墙。', updatedAt: iso(300), updatedBy: 'agent', revisions: [{ by: 'agent', at: iso(300), content: '早期版本：蓝色为主。' }] },
@@ -232,9 +124,17 @@ const bodies = {
   '/me': me,
   '/setup/status': { viewers: { github: { login: 'octocat' } }, connected: true, repos: [P, T], github: true, gitee: false },
   '/project': { sessionId: 'sess-1', cwd: '/home/example/work/acme-app', repo: P },
-  '/channels': (url) => ({ channels: url.includes(encodeURIComponent(T)) ? teamChannels : appChannels }),
-  '/threads': (url) => ({ threads: url.includes(encodeURIComponent(T)) ? [] : threads }),
-  '/thread': (url) => (/[?&]number=21(&|$)/.test(url) ? channelDetail : issueDetail),
+  '/channels': (url) => ({
+    channels: url.includes(encodeURIComponent(D)) ? designChannels : url.includes(encodeURIComponent(T)) ? teamChannels : appChannels,
+  }),
+  '/threads': (url) => ({ threads: url.includes(encodeURIComponent(T)) || url.includes(encodeURIComponent(D)) ? [] : threads }),
+  '/thread': (url) => (/[?&]number=21(&|$)/.test(url) ? channelDetail : /[?&]number=11(&|$)/.test(url) ? hallDetail : issueDetail),
+  // Organization members: the candidates for a channel invite (per org).
+  '/org-members': (url) => {
+    const org = decodeURIComponent((/[?&]org=([^&]+)/.exec(url) || [])[1] || '')
+    const byOrg = { 'acme-team': ['octocat', 'mira', 'chen'], 'acme-design': ['mira', 'lina', 'octocat'] }
+    return { org, members: (byOrg[org] || []).map((login) => ({ login, avatarUrl: '', url: '' })) }
+  },
   '/reactions': { supported: true, reactions: { 4: [{ content: '+1', count: 3, me: true }, { content: 'heart', count: 1 }] } },
   '/inbox': {
     entries: [
@@ -389,6 +289,23 @@ const sets = {
     await frame('聊天 · 新建频道', ...chat(), { over: emptyRepo, after: (box) => click(box, '[aria-label="新建频道"]') })
     last(P, 'channels', 21)
     await frame('聊天 · 频道会话', ...chat())
+    // Space invite: a GitHub organization invitation — pick which org of the Space.
+    // Empty channel list → Welcome state, so the sidebar (where the invite button lives) is visible.
+    await frame('聊天 · 团队邀请（选 organization）', ...chat(), {
+      // The project repo has no channels or issues, so nothing auto-opens and the sidebar
+      // stays visible; the two organizations keep their own channels.
+      over: {
+        '/channels': (url) => (url.includes(encodeURIComponent(P)) ? { channels: [] } : bodies['/channels'](url)),
+        '/threads': (url) => (url.includes(encodeURIComponent(P)) ? { threads: [] } : bodies['/threads'](url)),
+      },
+      after: (box) => click(box, '[aria-label="邀请进 Space"]'),
+    })
+    // Channel invite: the candidates are the GitHub members of the org owning the repo.
+    last(T, 'channels', 11)
+    await frame('聊天 · 频道邀请（org 成员）', ...chat(), {
+      over: { '/project': { sessionId: 'sess-1', cwd: '/home/example/work/acme-app', repo: T } },
+      after: async (box) => { click(box, '[aria-label="更多"]'); await settle(); click(box, '[role="menuitem"]', '邀请成员') },
+    })
     localStorage.removeItem('dsh-relay/skip-wizard')
     await frame('聊天 · 首次设置', ...chat(), { over: { '/me': { connected: false }, '/setup/status': { viewers: {}, connected: false, repos: [], github: false, gitee: false } } })
     localStorage.setItem('dsh-relay/skip-wizard', '1')

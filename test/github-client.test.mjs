@@ -571,3 +571,37 @@ await t('org membership: isOrgMember 204/404 + malformed inputs, listOrgMembers 
 })
 
 console.log(`github client: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)
+
+await t('pullRequest: normalizes the intent (description, size, mergeability) — no diff text', async () => {
+  const { client } = makeClient((url) => {
+    assert.equal(new URL(url).pathname, '/repos/acme/pair-mesh/pulls/12')
+    return json({ number: 12, title: 'T', body: '这次做意图卡', state: 'open', draft: false, merged: false,
+      additions: 10, deletions: 3, changed_files: 2, mergeable: true, mergeable_state: 'clean',
+      user: { login: 'mira' }, created_at: 'c', updated_at: 'u', head: { ref: 'feat' }, base: { ref: 'main' }, html_url: 'h' })
+  })
+  const pr = await client.pullRequest('acme/pair-mesh', 12)
+  assert.equal(pr.body, '这次做意图卡')
+  assert.equal(pr.additions, 10); assert.equal(pr.deletions, 3); assert.equal(pr.changedFiles, 2)
+  assert.equal(pr.mergeable, true); assert.equal(pr.merged, false); assert.equal(pr.author, 'mira')
+  assert.equal(pr.headRef, 'feat'); assert.equal(pr.baseRef, 'main')
+  assert.ok(!('patch' in pr), 'no diff text in the intent shape')
+})
+
+await t('pullRequestFiles: name/status/line counts only (patches dropped)', async () => {
+  const { client } = makeClient(() => json([{ filename: 'client.js', status: 'modified', additions: 3, deletions: 1, patch: '@@ secret @@' }]))
+  assert.deepEqual(await client.pullRequestFiles('acme/pair-mesh', 12), [{ filename: 'client.js', status: 'modified', additions: 3, deletions: 1 }])
+})
+
+await t('mergePull: PUT /pulls/{n}/merge {merge_method}; 405/409 become readable errors', async () => {
+  const { client, calls } = makeClient((url, init) => {
+    assert.equal(init.method, 'PUT'); assert.ok(String(url).endsWith('/pulls/12/merge'))
+    assert.equal(JSON.parse(init.body).merge_method, 'merge')
+    return json({ merged: true, message: 'Pull Request successfully merged' })
+  })
+  assert.deepEqual(await client.mergePull('acme/pair-mesh', 12), { merged: true, message: 'Pull Request successfully merged' })
+  assert.equal(calls.length, 1)
+  const conflict = makeClient(() => new Response('{}', { status: 405 })).client
+  await assert.rejects(() => conflict.mergePull('acme/pair-mesh', 12), /cannot be merged|conflict/i)
+  const notMergeable = makeClient(() => new Response('{}', { status: 409 })).client
+  await assert.rejects(() => notMergeable.mergePull('acme/pair-mesh', 12), /not mergeable|conflict/i)
+})

@@ -436,6 +436,10 @@ window.__ModuleLoader__.load({
       " 条待处理": " pending",
       "通知设置": "Notification settings",
       "我的跟进 · ": "Follow-ups · ",
+      "公开": "Public",
+      "私有": "Private",
+      "私有频道：只有这个仓库的成员能看到": "Private channel: visible only to members of this repository",
+      "公开频道：所有人都能看到": "Public channel: visible to everyone",
       "任务": "Tasks",
       "请求": "Requests",
       "权限": "Permissions",
@@ -711,10 +715,26 @@ window.__ModuleLoader__.load({
      * Always returns an array (possibly empty) — callers never guard for null.
      */
     function spacesOf(status) {
+      // Each Space is { name, orgs: [...] } — a named group of GitHub orgs.
+      // Older Hosts returned repo strings; fold those to their owner org.
       const list = status && Array.isArray(status.spaces) ? status.spaces : null
-      if (list) return list.map((s) => String(s ?? '').trim()).filter(Boolean)
-      const one = String((status && status.chatRepo) || '').trim()
-      return one ? [one] : []
+      const out = []
+      const toOrg = (r) => String(r ?? '').trim().replace(/^(?:github|gitee):/i, '').split('/')[0] || ''
+      if (list) {
+        for (const s of list) {
+          if (s && typeof s === 'object') {
+            const orgs = (Array.isArray(s.orgs) ? s.orgs : []).map((o) => String(o ?? '').trim()).filter(Boolean)
+            if (orgs.length) out.push({ name: String(s.name ?? ''), orgs })
+          } else {
+            const org = toOrg(s)
+            if (org) out.push({ name: '', orgs: [org] })
+          }
+        }
+      } else {
+        const org = toOrg(status && status.chatRepo)
+        if (org) out.push({ name: '', orgs: [org] })
+      }
+      return out
     }
 
     /** Sidebar name for a Space: `owner/repo` (org repos read as "org / repo"). */
@@ -1383,6 +1403,31 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Does `cur` group under `prev` (same author → one avatar/name, the later
+     * message shows body + time only)? Pure, so the rule is testable.
+     *   - root messages: same author within 5 minutes (Slack's rule);
+     *   - replies inside one thread: consecutive messages of the same author
+     *     group regardless of the clock — a thread is one conversation, and an
+     *     Agent answering in several steps must not repeat its name each time.
+     */
+    function shouldGroup(prev, cur, { depth = 0 } = {}) {
+      if (!prev || !cur || prev.author !== cur.author) return false
+      // The Agent posts from the same GitHub account as its owner but is a
+      // different speaker: never fold its message into the human's, or back.
+      if (Boolean(prev.agent) !== Boolean(cur.agent)) return false
+      if (depth > 0) return true
+      const t1 = Date.parse(prev.createdAt), t2 = Date.parse(cur.createdAt)
+      return Number.isFinite(t1) && Number.isFinite(t2) && (t2 - t1) < 5 * 60 * 1000
+    }
+
+    /** How an Agent names itself: the viewer's own is just "Agent"; someone else's is "@login 的 Agent". */
+    function agentLabel(author, viewerLogin) {
+      const who = String(author || '').trim()
+      if (!who || (viewerLogin && who.toLowerCase() === String(viewerLogin).toLowerCase())) return 'Agent'
+      return who + ' 的 Agent'
+    }
+
+    /**
      * What the user card shows for one author. Pure. A collaborator resolves
      * to their profile (avatar, display name, URL) from the members list; a
      * non-collaborator gets a profile URL from the provider base and no
@@ -1726,7 +1771,9 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 /* group heads: 团队 / 项目 */
 .rl-team, .rl-projects { display: flex; flex-direction: column; }
 .rl-team + .rl-projects { margin-top: 8px; }
-.rl-team-head { padding-bottom: 2px; }
+.rl-team-head { padding-bottom: 2px; gap: 4px; }
+.rl-team-head .rl-section-toggle { flex: 0 0 auto; gap: 4px; }
+.rl-team-head .rl-projects-title { min-width: 0; }
 .rl-projects-head { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; }
 .rl-section-toggle { appearance: none; display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--rl-r-action); }
 .rl-project-caret { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 12px; width: 12px; color: var(--rl-muted); }
@@ -1748,12 +1795,15 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-project-row.is-drop-target { background: var(--rl-tint-strong); box-shadow: inset 0 2px 0 var(--rl-accent); }
 .rl-project-row.is-active { background: var(--rl-tint); font-weight: 600; }
 .rl-project-row.is-active .rl-project-caret { color: var(--rl-accent-ink); }
-/* a Space row under 团队 (several spaces): a project row one step in */
-.rl-project-row.rl-space-row { padding-left: 22px; }
-.rl-space-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Space → organization → channels: the org is a quiet group label (only when
+   there is more than one), and its channels sit one step in under it. */
+.rl-space-group { display: flex; flex-direction: column; }
+.rl-space-org-toggle { appearance: none; display: flex; align-items: center; gap: 4px; width: 100%; min-height: 26px; padding: 6px 10px 2px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; line-height: 1.4; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease), color var(--rl-dur) var(--rl-ease); }
+.rl-space-org-toggle:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-space-org-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-space-channels { display: flex; flex-direction: column; }
+.rl-space-channels .rl-item { padding-left: 34px; }
 /* Space invite: one repo collaborator invitation, optionally + one channel. */
-.rl-space-row-wrap { display: flex; align-items: center; gap: 2px; }
-.rl-space-row-wrap > .rl-space-row { flex: 1 1 auto; min-width: 0; }
 .rl-space-invite { margin: 2px 10px 8px; padding: 8px 10px; border-radius: 10px; background: var(--rl-surface-2); display: flex; flex-direction: column; gap: 6px; }
 .rl-space-invite-channel { display: flex; align-items: center; gap: 6px; color: var(--rl-muted); font-size: var(--rl-fs-11-5); white-space: nowrap; }
 .rl-space-invite-channel .rl-input { flex: 1 1 auto; min-width: 0; }
@@ -1837,6 +1887,25 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 /* the issue body is the report itself: one tinted block at the top of the flow */
 .rl-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px var(--rl-gutter) 18px; scroll-behavior: smooth; }
 .rl-topic-body { margin: 0 0 12px; padding: 12px 14px; border-radius: var(--rl-r-card); background: var(--rl-tint); font-size: var(--rl-fs-13-5); white-space: normal; overflow: visible; }
+
+/* PR intent card: the one thing a human reads before merging — intent, size, action. */
+.rl-pr { margin: 0 0 14px; padding: 12px 14px 10px; border-radius: var(--rl-r-card); background: var(--rl-tint); display: flex; flex-direction: column; gap: 8px; }
+.rl-pr.is-merged { background: var(--rl-surface-2); }
+.rl-pr-head { display: flex; align-items: center; gap: 8px; }
+.rl-pr-eyebrow { font-size: var(--rl-fs-11); font-weight: 700; letter-spacing: 0.04em; color: var(--rl-accent-ink); }
+.rl-pr-state { font-size: var(--rl-fs-11); font-weight: 600; color: var(--rl-muted); }
+.rl-pr-intent { font-size: var(--rl-fs-13-5); }
+.rl-pr-missing { font-size: var(--rl-fs-12-5); color: var(--rl-muted); }
+.rl-pr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--rl-fs-11-5); }
+.rl-pr-size { color: var(--rl-muted); font-variant-numeric: tabular-nums; }
+.rl-pr-warn { color: var(--rl-accent-ink); font-weight: 600; }
+.rl-pr-more { appearance: none; border: 0; background: transparent; padding: 2px 0; color: var(--rl-muted); font: inherit; cursor: pointer; }
+.rl-pr-more:hover { color: var(--rl-ink); }
+.rl-pr-files { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--rl-rule); padding-top: 8px; }
+.rl-pr-file { display: flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--rl-mono); font-size: var(--rl-fs-11); color: var(--rl-muted); }
+.rl-pr-file-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-pr-file-stat { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.rl-pr-note { font-size: var(--rl-fs-11-5); color: var(--rl-muted); }
 /* day pill */
 .rl-day { position: sticky; top: 0; z-index: 4; display: flex; justify-content: center; margin: 14px 0 6px; pointer-events: none; }
 .rl-scroll > .rl-day:first-child { margin-top: -6px; }
@@ -1846,6 +1915,7 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-msg:hover, .rl-msg:focus-within { background: var(--rl-hover); }
 .rl-msg-avatar { position: relative; flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1; }
 .rl-msg-avatar-empty { visibility: hidden; }
+.rl-msg-avatar-agent svg { display: block; }
 .rl-msg-body { flex: 1; min-width: 0; }
 .rl-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
 .rl-msg-head-grouped { min-height: 0; padding: 0 0 2px; }
@@ -2436,7 +2506,7 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
-    function AuthorButton({ id, login, facts, onMention, cardId, setCardId, agent }) {
+    function AuthorButton({ id, login, facts, onMention, cardId, setCardId, agent, plain, label, icon }) {
       // Each button owns its card slot. Two buttons for the same person (the
       // message head and an @mention in the body, or two grouped messages)
       // must not share one open state, or every card pops at once.
@@ -2468,7 +2538,7 @@ a.rl-btn-mini { text-decoration: none; }
           onFocus: (e) => { try { if (e.target.matches(':focus-visible')) show() } catch { show() } },
           onClick: () => { if (open) setCardId(null); else { place(); setCardId(key) } },
           title: agent ? '@' + login + ' 的 Agent' : undefined,
-        }, agent ? h(AgentAvatar, { login, size: 14 }) : null, '@' + login),
+        }, agent && icon !== false ? h(SparkIcon, { size: 12 }) : null, label != null ? label : (agent ? 'Agent' : (plain ? '' : '@') + login)),
         open && facts && anchor ? h(UserCard, { facts, onMention, anchor }) : null,
       )
     }
@@ -2494,6 +2564,34 @@ a.rl-btn-mini { text-decoration: none; }
       // Which message's "more" menu is open (one at a time). Opening one
       // closes the other; both close on outside press and Escape.
       const [menuId, setMenuId] = useState(null)
+      // PR intent card: the pull request's own description, its size and whether it can land.
+      const [prInfo, setPrInfo] = useState(null)
+      const [prOpen, setPrOpen] = useState(false)
+      const [prMerging, setPrMerging] = useState(false)
+      const [prNote, setPrNote] = useState('')
+      const prNumber = detail && detail.thread && detail.thread.isPull && detail.number != null ? detail.number : null
+      useEffect(() => {
+        if (prNumber == null) { setPrInfo(null); setPrOpen(false); setPrNote(''); return undefined }
+        let cancelled = false
+        api('/pr?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(prNumber))
+          .then((d) => { if (!cancelled) setPrInfo(d) })
+          .catch(() => { if (!cancelled) setPrInfo(null) })
+        return () => { cancelled = true }
+      }, [repo, prNumber])
+      // The one human decision: the intent is right → merge. Code details are the Agent's job.
+      const mergePr = async () => {
+        if (!prInfo || prMerging) return
+        setPrMerging(true); setPrNote('')
+        try {
+          const r = await api('/pr/merge', { method: 'POST', body: { repo, number: prNumber } })
+          if (r && r.merged) {
+            setPrNote('已合并')
+            setPrInfo((prev) => (prev ? { ...prev, pr: { ...prev.pr, state: 'merged', merged: true } } : prev))
+            if (typeof onRefresh === 'function') onRefresh()
+          } else setPrNote('没合并：' + String((r && r.message) || 'GitHub 没有给出原因'))
+        } catch (e) { setPrNote('合并失败：' + String((e && e.message) || e)) }
+        finally { setPrMerging(false) }
+      }
       useEffect(() => {
         if (menuId === null && pickerId === null) return undefined
         const onDown = (e) => {
@@ -2674,6 +2772,8 @@ a.rl-btn-mini { text-decoration: none; }
         id: 'm:' + where + ':' + login,
         login,
         agent,
+        // An agent mention names its owner the same way an agent message does.
+        label: agent ? agentLabel(login, viewerLogin) : undefined,
         facts: userCardFacts(login, comments, members, providerBase),
         cardId, setCardId,
         onMention: mentionSomeone,
@@ -2707,10 +2807,12 @@ a.rl-btn-mini { text-decoration: none; }
         // Group against the previous ROOT, looked up by roots index. Reading
         // detail.comments[idx-1] here silently misattributed `prev` whenever a
         // reply sat in the flat list, since roots and comments then diverge.
-        const prev = depth === 0 && idx > 0 ? roots[idx - 1] : null
-        const t1 = prev ? Date.parse(prev.createdAt) : NaN
-        const t2 = Date.parse(c.createdAt)
-        const grouped = Boolean(depth === 0 && prev && prev.author === c.author && Number.isFinite(t1) && Number.isFinite(t2) && (t2 - t1) < 5 * 60 * 1000)
+        // Group against the previous sibling: roots look at the previous root
+        // (reading detail.comments[idx-1] misattributed `prev` whenever a reply
+        // sat in the flat list); replies look at the previous reply in the thread.
+        const siblings = depth === 0 ? roots : (childrenOf.get(rootIdOf.get(c.id)) || [])
+        const prev = idx > 0 ? siblings[idx - 1] : null
+        const grouped = shouldGroup(prev, c, { depth })
         const tone = avatarTone(c.author)
         const isMine = Boolean(viewerLogin && c.author === viewerLogin)
         const editing = editingId === c.id
@@ -2719,16 +2821,10 @@ a.rl-btn-mini { text-decoration: none; }
         return h('div', { key: c.id, className: 'rl-msg' + (grouped ? ' is-grouped' : '') + (marks.agent ? ' is-agent' : '') },
           grouped
             ? h('span', { className: 'rl-msg-avatar rl-msg-avatar-empty', 'aria-hidden': 'true' })
-            : h('span', { className: 'rl-msg-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } },
-                String(c.author || '?').slice(0, 1).toUpperCase(),
-                marks.agent ? h('span', { className: 'rl-agent-dot rl-agent-dot-corner', title: 'Agent 起草' }) : null,
+            : h('span', { className: 'rl-msg-avatar' + (marks.agent ? ' rl-msg-avatar-agent' : ''), 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } },
+                marks.agent ? h(SparkIcon, { size: 15 }) : String(c.author || '?').slice(0, 1).toUpperCase(),
               ),
           h('div', { className: 'rl-msg-body' },
-            // A grouped follow-up hides the whole head; keep the Agent mark visible on the row.
-            grouped && marks.agent ? h('div', { className: 'rl-msg-head rl-msg-head-grouped' },
-              h('span', { className: 'rl-agent-badge', title: 'Agent 起草' }, 'Agent'),
-              c.createdAt ? h('time', { className: 'rl-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
-            ) : null,
             grouped ? null : h('div', { className: 'rl-msg-head' },
               h(AuthorButton, {
                 id: 'h:' + c.id,
@@ -2736,8 +2832,12 @@ a.rl-btn-mini { text-decoration: none; }
                 facts: userCardFacts(c.author, comments, members, providerBase),
                 cardId, setCardId,
                 onMention: mentionSomeone,
+                plain: true,
+                agent: Boolean(c.agent),
+                label: c.agent ? agentLabel(c.author, viewerLogin) : undefined,
+                // the message avatar is already the spark — no second glyph in the name
+                icon: !c.agent,
               }),
-              c.agent ? h('span', { className: 'rl-agent-badge', title: 'Agent 起草，由你确认后发出' }, 'Agent') : null,
               /\[bot\]$/.test(c.author) ? h('span', { className: 'rl-bot-badge' }, 'Bot') : null,
               c.createdAt ? h('time', { className: 'rl-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
             ),
@@ -2814,8 +2914,8 @@ a.rl-btn-mini { text-decoration: none; }
                   h('button', { type: 'button', className: 'rl-thread-toggle', 'aria-expanded': 'false', onClick: toggle },
                     h(ThreadIcon, { size: 14, className: 'rl-thread-icon' }),
                     h('span', { className: 'rl-thread-label' }, replies.length + ' 条回复'),
-                    last ? h('span', { className: 'rl-thread-last', title: '最后回复 @' + last.author + ' · ' + when(last.createdAt) },
-                      h('span', { className: 'rl-msg-avatar rl-thread-avatar', 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, String(last.author || '?').slice(0, 1).toUpperCase()),
+                    last ? h('span', { className: 'rl-thread-last', title: '最后回复 ' + (last.agent ? agentLabel(last.author, viewerLogin) : '@' + last.author) + ' · ' + when(last.createdAt) },
+                      h('span', { className: 'rl-msg-avatar rl-thread-avatar' + (last.agent ? ' rl-msg-avatar-agent' : ''), 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } }, last.agent ? h(SparkIcon, { size: 12 }) : String(last.author || '?').slice(0, 1).toUpperCase()),
                       h('span', { className: 'rl-thread-when' }, relativeWhen(last.createdAt)),
                     ) : null,
                     h('span', { className: 'rl-thread-caret', 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
@@ -2835,6 +2935,54 @@ a.rl-btn-mini { text-decoration: none; }
           ),
         )
       }
+
+
+      // The PR intent card: what the pull request says it does, how big it is,
+      // and whether it can land. No diff text — expand «看细节» for file names only.
+      const prCard = (() => {
+        if (!t.isPull) return null
+        const pr = prInfo && prInfo.pr ? prInfo.pr : null
+        const files = prInfo && Array.isArray(prInfo.files) ? prInfo.files : []
+        const merged = pr ? pr.merged || pr.state === 'merged' : false
+        const closed = pr ? pr.state === 'closed' : false
+        const blocked = pr ? Boolean(pr.draft) || pr.mergeable === false : false
+        return h('section', { className: 'rl-pr' + (merged ? ' is-merged' : ''), 'aria-label': 'Pull request 意图' },
+          h('div', { className: 'rl-pr-head' },
+            h('span', { className: 'rl-pr-eyebrow' }, '意图'),
+            h('span', { className: 'rl-grow' }),
+            merged ? h('span', { className: 'rl-pr-state' }, '已合并')
+              : closed ? h('span', { className: 'rl-pr-state' }, '已关闭')
+                : pr && pr.draft ? h('span', { className: 'rl-pr-state' }, '草稿') : null,
+          ),
+          t.body
+            ? h('div', { className: 'rl-pr-intent rl-body-text rl-md' }, renderMarkdown(t.body, 'topic-', { mention: mentionNode }))
+            : h('div', { className: 'rl-pr-missing' }, '没有写描述 —— 意图不明，合并前先问一句。'),
+          h('div', { className: 'rl-pr-foot' },
+            pr
+              ? [
+                  h('span', { key: 'size', className: 'rl-pr-size' }, pr.changedFiles + ' 个文件 · +' + pr.additions + ' −' + pr.deletions),
+                  pr.state === 'open' && pr.mergeable === false ? h('span', { key: 'conflict', className: 'rl-pr-warn' }, '有冲突') : null,
+                  h('span', { key: 'g', className: 'rl-grow' }),
+                  files.length
+                    ? h('button', { key: 'files', type: 'button', className: 'rl-pr-more', 'aria-expanded': prOpen ? 'true' : 'false', onClick: () => setPrOpen((v) => !v) },
+                        prOpen ? '收起细节' : '看细节')
+                    : null,
+                  pr.state === 'open'
+                    ? h('button', {
+                        key: 'merge', type: 'button', className: 'rl-btn rl-btn-primary rl-btn-mini', disabled: prMerging || blocked, onClick: mergePr,
+                        title: blocked ? (pr.draft ? '草稿 PR 不能合并' : '有冲突或检查未过，不能合并') : '合并这个 PR',
+                      }, prMerging ? '合并中…' : '合并')
+                    : null,
+                ]
+              : h('span', { className: 'rl-meta' }, '正在读取 PR…'),
+          ),
+          prOpen && files.length ? h('div', { className: 'rl-pr-files' }, files.map((f) => h('div', { key: f.filename, className: 'rl-pr-file' },
+            h('span', { className: 'rl-pr-file-name' }, f.filename),
+            h('span', { className: 'rl-pr-file-stat' }, '+' + f.additions + ' −' + f.deletions),
+          ))) : null,
+          prNote ? h('div', { className: 'rl-pr-note', role: 'status' }, prNote) : null,
+        )
+      })()
 
 
       return h('div', { className: 'rl-main' },
@@ -2863,6 +3011,9 @@ a.rl-btn-mini { text-decoration: none; }
               title: openLinkTitle({ provider: repoProvider(repo), private: repoInfo && repoInfo.private, login: viewerLogin }),
               'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
             }, h(ExternalIcon)) : null,
+            channelActions && repoInfo && typeof repoInfo.private === 'boolean'
+              ? h('span', { className: 'rl-badge', title: repoInfo.private ? '私有频道：只有这个仓库的成员能看到' : '公开频道：所有人都能看到' }, repoInfo.private ? '私有' : '公开')
+              : null,
             t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
             repo && detail ? h(ThreadContextPanel, {
               repo, number: detail.number,
@@ -2930,7 +3081,7 @@ a.rl-btn-mini { text-decoration: none; }
                       title: '把 @' + l + ' 加进频道', onClick: () => channelActions.onInvite(l),
                     }, '@' + l)),
                 )
-              : channelActions.members.length > 1 ? h('span', { className: 'rl-invite-hint' }, '频道里的协作者都在了。') : null,
+              : channelActions.members.length > 1 ? h('span', { className: 'rl-invite-hint' }, 'Space 里的成员都在了。') : null,
             h('span', { className: 'rl-grow' }),
             h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => { setInviteOpen(false); setInviteDraft('') }, 'aria-label': '收起邀请' }, '收起'),
           ),
@@ -2943,15 +3094,14 @@ a.rl-btn-mini { text-decoration: none; }
               e.preventDefault()
               const v = inviteDraft.trim()
               if (!v) return
-              if (channelActions.org && /@/.test(v) && channelActions.onInviteEmail) channelActions.onInviteEmail(v)
-              else channelActions.onInvite(v.replace(/^@/, ''))
+              channelActions.onInvite(v.replace(/^@/, ''))
               setInviteDraft('')
             },
           },
             h('input', {
               className: 'rl-input rl-invite-input', value: inviteDraft,
-              placeholder: channelActions.org ? '邮箱 或 GitHub 用户名' : 'GitHub 用户名',
-              'aria-label': channelActions.org ? '邮箱或 GitHub 用户名' : 'GitHub 用户名',
+              placeholder: 'GitHub 用户名',
+              'aria-label': 'GitHub 用户名',
               disabled: channelActions.inviting, onChange: (e) => setInviteDraft(e.target.value),
             }),
             h('button', { type: 'submit', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: channelActions.inviting || !inviteDraft.trim() }, channelActions.inviting ? '邀请中…' : '邀请'),
@@ -2961,9 +3111,10 @@ a.rl-btn-mini { text-decoration: none; }
         h('div', { className: 'rl-scroll', ref: scrollRef },
           // Issues keep the body as a card (it is the report itself); channels
           // already showed their topic in the header.
-          !channelActions && t.body ? h('div', { className: 'rl-topic rl-topic-body' },
-            h('div', { className: 'rl-body-text rl-md' }, renderMarkdown(t.body, 'topic-', { mention: mentionNode })),
-          ) : null,
+          !channelActions && t.isPull ? prCard
+            : !channelActions && t.body ? h('div', { className: 'rl-topic rl-topic-body' },
+                h('div', { className: 'rl-body-text rl-md' }, renderMarkdown(t.body, 'topic-', { mention: mentionNode })),
+              ) : null,
           roots.map((c, idx) => [
             dividers.has(idx) ? h('div', { key: 'd' + idx, className: 'rl-day', role: 'separator', 'aria-label': dividers.get(idx) },
               h('span', { className: 'rl-day-pill' }, dividers.get(idx)),
@@ -3152,6 +3303,8 @@ a.rl-btn-mini { text-decoration: none; }
             h('span', { className: 'rl-grow' },
               c.pinned ? h('span', { className: 'rl-badge' }, '置顶') : null,
               channelLabel(c.title),
+              c.private === true ? h('span', { className: 'rl-badge', title: '私有频道：只有这个仓库的成员能看到' }, '私有')
+                : c.private === false ? h('span', { className: 'rl-badge', title: '公开频道：所有人都能看到' }, '公开') : null,
               // A closed channel issue is the repo owner's doing, not this
               // viewer's archive; name it plainly and keep the two apart.
               c.state && c.state !== 'open' ? h('span', { className: 'rl-badge' }, '已关闭') : null,
@@ -4369,6 +4522,8 @@ a.rl-btn-mini { text-decoration: none; }
       const [members, setMembers] = useState([])
       // Repo facts (private? can the viewer push?) — one call per repo, cached Host-side.
       const [repoInfo, setRepoInfo] = useState(null)
+      // Visibility of every Space repo: a channel's visibility is its repository's.
+      const [repoPrivate, setRepoPrivate] = useState({})
       // Channel extras (stored in this browser's localStorage).
       const [searchInput, setSearchInput] = useState('')
       const [searchResults, setSearchResults] = useState(null)
@@ -4451,24 +4606,43 @@ a.rl-btn-mini { text-decoration: none; }
         setThreadRepo('')
       }, [props && props.sessionId])
 
-      // Team channels: the chat repo's channels, shown above the project list
-      // regardless of which project this Session is in. Only fetched when the
-      // team repo is not the active one (the active one already has its list).
-      // Spaces: every chat repo shown side by side under 团队. One Space is
-      // the layout we had before (chatRepo alone); more than one adds a row
-      // per Space. The default/first Space is still `chatRepo`, so every
-      // path that only knows about one repo keeps working.
+      // Team channels live under 团队. A Space is a named group of GitHub
+      // organizations; each organization shows the channels of its configured
+      // repos. A folded org still reflects its unread count.
       const teamSpaces = spacesOf(status)
-      // Stable primitive for the effect deps: spacesOf builds a new array every
-      // render, and an array dep would re-run the fetch effect forever.
-      const spacesKey = teamSpaces.join('\n')
-      const teamRepo = teamSpaces[0] || ''
-      // Channels of Spaces that are NOT the active repo. The active one
+      // Stable primitive for the effect deps (spacesOf builds a new array).
+      const spacesKey = JSON.stringify(teamSpaces)
+      const teamSpace = teamSpaces[0] || { name: '', orgs: [] }
+      const teamOrgs = teamSpace.orgs
+      const orgOfRepo = (r) => String(r ?? '').replace(/^(?:github|gitee):/i, '').split('/')[0].toLowerCase()
+      const teamOrgRepos = (org) => {
+        const want = String(org ?? '').toLowerCase()
+        const set = new Set()
+        for (const r of (Array.isArray(status.repos) ? status.repos : [])) if (orgOfRepo(r) === want) set.add(r)
+        if (status.chatRepo && orgOfRepo(status.chatRepo) === want) set.add(status.chatRepo)
+        return [...set]
+      }
+      const teamRepos = [...new Set(teamOrgs.flatMap((o) => teamOrgRepos(o)))]
+      const reposKey = teamRepos.join('\n')
+      const teamRepo = teamRepos[0] || ''
+      // A channel is an issue: its visibility is the repository's. Fetch each
+      // Space repo's privacy flag so channels can be marked 公开 / 私有.
+      useEffect(() => {
+        const list = [...new Set([...teamRepos, repo].filter(Boolean))]
+        if (!list.length) return undefined
+        let cancelled = false
+        Promise.all(list.map((r) => api('/repo?repo=' + encodeURIComponent(r))
+          .then((d) => [r, d && typeof d.private === 'boolean' ? d.private : null])
+          .catch(() => [r, null])))
+          .then((pairs) => { if (!cancelled) setRepoPrivate(Object.fromEntries(pairs.filter(([, p]) => p !== null))) })
+        return () => { cancelled = true }
+      }, [reposKey, repo])
+      // Channels of team repos that are NOT the active repo. The active one
       // already has its list in `channels`; others are fetched here, keyed
-      // by repo, so a folded Space still shows its unread count.
+      // by repo, so a folded org still shows its unread count.
       const [spaceChannels, setSpaceChannels] = useState({})
       useEffect(() => {
-        const others = teamSpaces.filter((r) => r && r !== repo)
+        const others = teamRepos.filter((r) => r && r !== repo)
         if (!others.length) { if (Object.keys(spaceChannels).length) setSpaceChannels({}); return undefined }
         let cancelled = false
         const load = () => Promise.all(others.map((r) => api('/channels?repo=' + encodeURIComponent(r)).then((d) => [r, (d && d.channels) || []]).catch(() => [r, []])))
@@ -4477,7 +4651,7 @@ a.rl-btn-mini { text-decoration: none; }
         load()
         const timer = setInterval(load, 10000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [spacesKey, repo, status.phase])
+      }, [reposKey, repo, status.phase])
 
       // Open a team channel: switch to the Space's repo as a deliberate pick
       // (source 'team'), then select the channel there. The project anchor is
@@ -4929,69 +5103,61 @@ a.rl-btn-mini { text-decoration: none; }
           })
       }, [repo, myLoginEarly])
 
-      // Invite someone into a channel: one call does repo invitation (if they
-      // are not a collaborator yet) + channel membership. The note tells the
-      // human the one thing they cannot see from here: "waiting to accept".
+      // Add a Space member to this channel (assignee only). Membership in an
+      // organization comes from the Space invite; a channel invite never
+      // touches the repository's collaborators.
       const [inviteNote, setInviteNote] = useState('')
       const [inviting, setInviting] = useState(false)
-      const inviteToChannel = useCallback(async (th, login, email) => {
-        if (!th || (!login && !email) || inviting) return
+      const inviteToChannel = useCallback(async (th, login) => {
+        if (!th || !login || inviting) return
         setInviting(true); setInviteNote('')
         try {
-          const r = await api('/channel/invite', { method: 'POST', body: email ? { repo, number: th.number, email } : { repo, number: th.number, login } })
+          const r = await api('/channel/invite', { method: 'POST', body: { repo, number: th.number, login } })
           track('channel.invite')
           if (r && r.thread) setDetail((prev) => (prev && prev.number === th.number ? { ...prev, thread: { ...prev.thread, assignees: r.thread.assignees || [] } } : prev))
-          if (email) {
-            setInviteNote(r && r.orgInvite && r.orgInvite.pending
-              ? '已把 ' + email + ' 邀请进 ' + (r.org || '组织') + '：TA 接受邮件后就能看到仓库，再用用户名把 TA 加进频道'
-              : email + ' 已经是组织成员，用用户名把 TA 加进频道')
-          } else {
-            setInviteNote(r && r.repoInvite && r.repoInvite.pending
-              ? '已邀请 @' + login + '：TA 需要在 GitHub 上接受仓库邀请，然后装上 Relay 就能进这个频道'
-              : '已把 @' + login + ' 加进频道')
-          }
+          setInviteNote('已把 @' + login + ' 加进频道')
         } catch (e) {
           setInviteNote('邀请失败：' + String((e && e.message) || e))
         } finally { setInviting(false) }
       }, [repo, inviting])
 
-      // Invite into a Space (its repository) — optionally into one channel too.
-      // The default channel is 「大厅」 when the Space has one, else none.
-      const [spaceInviteRepo, setSpaceInviteRepo] = useState('')
+      // Channel invite candidates are the Space's members: the GitHub members
+      // of the organization that owns this repo.
+      const [orgMembers, setOrgMembers] = useState([])
+      useEffect(() => {
+        if (!repo || !teamOrgs.some((o) => String(o).toLowerCase() === orgOfRepo(repo))) { setOrgMembers([]); return undefined }
+        let cancelled = false
+        api('/org-members?org=' + encodeURIComponent(orgOfRepo(repo))).then((d) => { if (!cancelled) setOrgMembers((d && d.members) || []) }).catch(() => { if (!cancelled) setOrgMembers([]) })
+        return () => { cancelled = true }
+      }, [repo, spacesKey])
+
+      // Invite into a Space: pick one of its GitHub organizations and send a
+      // GitHub organization invitation. Never touches a channel.
+      const [spaceInviteOpen, setSpaceInviteOpen] = useState(false)
+      const [spaceInviteOrg, setSpaceInviteOrg] = useState('')
       const [spaceInviteDraft, setSpaceInviteDraft] = useState('')
       const [spaceInviteNote, setSpaceInviteNote] = useState('')
       const [spaceInviting, setSpaceInviting] = useState(false)
-      const [spaceInviteChannel, setSpaceInviteChannel] = useState('')
-      const spaceRows = (r) => (r === repo ? channels : (spaceChannels[r] || [])) || []
-      const openSpaceInvite = (r) => {
-        if (!r) return
-        if (spaceInviteRepo === r) { setSpaceInviteRepo(''); setSpaceInviteNote(''); return }
-        const rows = spaceRows(r)
-        const lobby = rows.find((c) => String(channelName(c.title) || '') === '大厅')
-        setSpaceInviteRepo(r); setSpaceInviteDraft(''); setSpaceInviteNote('')
-        setSpaceInviteChannel(lobby ? String(lobby.number) : '')
+      const openSpaceInvite = () => {
+        if (spaceInviteOpen) { setSpaceInviteOpen(false); setSpaceInviteNote(''); return }
+        setSpaceInviteOpen(true); setSpaceInviteDraft(''); setSpaceInviteNote('')
+        setSpaceInviteOrg(teamOrgs[0] || '')
       }
       const submitSpaceInvite = async (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault()
         const v = spaceInviteDraft.trim()
-        if (!v || !spaceInviteRepo || spaceInviting) return
+        const org = spaceInviteOrg || teamOrgs[0] || ''
+        if (!v || !org || spaceInviting) return
         setSpaceInviting(true); setSpaceInviteNote('')
         try {
-          const body = { repo: spaceInviteRepo, channel: spaceInviteChannel ? Number(spaceInviteChannel) : undefined }
+          const body = { org }
           if (/@/.test(v)) body.email = v; else body.login = v.replace(/^@/, '')
           const r = await api('/space/invite', { method: 'POST', body })
           track('space.invite')
-          const target = spaceLabel(spaceInviteRepo)
-          const inChannel = Boolean(r && r.inChannel && r.number != null)
-          if (r && r.orgInvite) {
-            setSpaceInviteNote(r.orgInvite.pending
-              ? '已邀请 ' + v + ' 进 ' + (r.org || '组织') + '：TA 接受后就能看到这个 Space'
-              : v + ' 已经是 ' + (r.org || '组织') + ' 的成员了')
-          } else if (r && r.repoInvite && r.repoInvite.pending) {
-            setSpaceInviteNote('已邀请 @' + (r.login || v.replace(/^@/, '')) + ' 进 ' + target + '：接受后就能看到这个 Space 的频道' + (inChannel ? '，已加入所选频道' : ''))
-          } else {
-            setSpaceInviteNote('@' + ((r && r.login) || v.replace(/^@/, '')) + ' 已经是 ' + target + ' 的协作者' + (inChannel ? '，已加入所选频道' : ''))
-          }
+          const who = v.replace(/^@/, '')
+          setSpaceInviteNote(r && r.pending
+            ? '已邀请 ' + (body.email ? v : '@' + who) + ' 加入 ' + org + '（GitHub 组织邀请）'
+            : (body.email ? v : '@' + who) + ' 已经是 ' + org + ' 的成员')
           setSpaceInviteDraft('')
         } catch (err) {
           setSpaceInviteNote('邀请失败：' + String((err && err.message) || err))
@@ -5037,6 +5203,8 @@ a.rl-btn-mini { text-decoration: none; }
           const key = channelKey(c.number)
           return {
             ...c,
+            repo,
+            private: repoPrivate[repo],
             pinned: pinned.includes(key),
             archived: archived.includes(key),
             unread: isChannelUnread(c, key, readMap),
@@ -5047,30 +5215,22 @@ a.rl-btn-mini { text-decoration: none; }
         .sort((a, b) => ((b.unread ? 1 : 0) - (a.unread ? 1 : 0)))
       const sortedChannels = sortForList(channelView, isPinnedKey, isArchivedKey)
 
-      // Per-Space view: the active repo's channels are already in `channels`,
-      // any other Space reads from `spaceChannels`. Same shape for every Space
-      // so the sidebar renders one row per Space without special cases.
-      const spaceView = (r) => {
-        const list = r === repo ? channels : (spaceChannels[r] || [])
-        const provider = r ? repoProvider(r, status.provider) : (status.provider || 'github')
-        const viewer = (status.viewers && status.viewers[provider]) || (provider === (status.provider || 'github') ? status.viewer : null)
-        const login = (viewer && viewer.login) || ''
-        return {
-          list,
-          unread: r ? teamUnreadCount(list || [], r, readMap) : 0,
-          provider,
-          login,
-          rows: (list || []).map((c) => ({ ...c, subscribed: !login || !Array.isArray(c.assignees) || c.assignees.includes(login) })),
+      // Per-org view: an org's channels come from every configured repo that
+      // it owns — the active one reads `channels`, the rest `spaceChannels`.
+      const orgView = (org) => {
+        const rows = []
+        let unread = 0
+        for (const r of teamOrgRepos(org)) {
+          const list = r === repo ? channels : (spaceChannels[r] || [])
+          const provider = repoProvider(r, status.provider)
+          const viewer = (status.viewers && status.viewers[provider]) || (provider === (status.provider || 'github') ? status.viewer : null)
+          const login = (viewer && viewer.login) || ''
+          unread += teamUnreadCount(list || [], r, readMap)
+          for (const c of (list || [])) rows.push({ ...c, repo: r, private: repoPrivate[r], subscribed: !login || !Array.isArray(c.assignees) || c.assignees.includes(login) })
         }
+        return { rows, unread }
       }
-      // Default Space — the names every pre-spaces path already uses.
-      const teamDefault = spaceView(teamRepo)
-      const teamList = teamRepo && teamRepo === repo ? channels : (spaceChannels[teamRepo] || [])
-      const teamUnread = teamDefault.unread
-      const teamProvider = teamDefault.provider
-      const teamViewer = (status.viewers && status.viewers[teamProvider]) || (teamProvider === (status.provider || 'github') ? status.viewer : null)
-      const teamLogin = teamDefault.login
-      const teamChannelRows = teamDefault.rows
+      const teamUnread = teamOrgs.reduce((n, o) => n + orgView(o).unread, 0)
       const strip = repoStatus({ repo, repoSource, projectRepo, chatRepo: status.chatRepo })
       const hasMain = selected != null || newOpen || newChannelOpen || (editingChannel && !!detail)
       // Channels are issues too — keep them out of the Issue/PR section so the
@@ -5103,10 +5263,10 @@ a.rl-btn-mini { text-decoration: none; }
         const m = /^(github|gitee):(.+)$/i.exec(raw)
         return (m ? m[1].toLowerCase() : (status.provider || 'github')) + ':' + (m ? m[2] : raw).toLowerCase()
       }
-      const teamKey = teamRepo ? repoRefKey(teamRepo) : ''
-      const isTeamRef = (r) => Boolean(teamKey) && repoRefKey(r) === teamKey
-      // Team (chatRepo) is its own workspace, always: it must never reappear
-      // in the Projects list, even when the current session falls back to it.
+      const teamRepoKeys = new Set(teamRepos.map((r) => repoRefKey(r)))
+      const isTeamRef = (r) => teamRepoKeys.has(repoRefKey(r))
+      // Team repos are their own workspaces, always: they must never reappear
+      // in the Projects list, even when the current session falls back to one.
       const notTeamRepo = (r) => !isTeamRef(r)
       // Keep the configured repository order as the canonical order. The
       // active/project refs are only appended when they are genuinely new;
@@ -5203,9 +5363,13 @@ a.rl-btn-mini { text-decoration: none; }
         closedThreadCount ? h('button', { type: 'button', className: 'rl-show-closed', onClick: () => setShowClosedThreads((v) => !v) }, showClosedThreads ? '隐藏已关闭' : '已关闭 · ' + closedThreadCount) : null,
       )
 
-      // The Space invite form: a GitHub login (or an org email), plus which
-      // channel they also join. Rendered under the Space head / Space row.
-      const spaceInviteForm = (r, rows) => spaceInviteRepo === r ? h('form', { className: 'rl-space-invite', onSubmit: submitSpaceInvite },
+      // Space invite: a GitHub organization invitation for one of the orgs in
+      // the Space. Channel membership is a separate, channel-level thing.
+      const spaceInviteForm = () => spaceInviteOpen ? h('form', { className: 'rl-space-invite', onSubmit: submitSpaceInvite },
+        h('select', { className: 'rl-input', 'aria-label': '邀请到哪个 organization', value: spaceInviteOrg || teamOrgs[0] || '', disabled: spaceInviting,
+          onChange: (e) => setSpaceInviteOrg(e.target.value) },
+          teamOrgs.map((o) => h('option', { key: o, value: o }, o)),
+        ),
         h('div', { className: 'rl-invite-row' },
           h('input', {
             className: 'rl-input rl-invite-input', type: 'text',
@@ -5215,13 +5379,6 @@ a.rl-btn-mini { text-decoration: none; }
             onChange: (e) => setSpaceInviteDraft(e.target.value),
           }),
           h('button', { type: 'submit', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: spaceInviting || !spaceInviteDraft.trim() }, spaceInviting ? '邀请中…' : '邀请'),
-        ),
-        h('label', { className: 'rl-space-invite-channel' }, '同时加入',
-          h('select', { className: 'rl-input', 'aria-label': '同时加入的频道', value: spaceInviteChannel, disabled: spaceInviting,
-            onChange: (e) => setSpaceInviteChannel(e.target.value) },
-            h('option', { value: '' }, '不加入频道'),
-            (rows || []).map((c) => h('option', { key: c.number, value: String(c.number) }, channelLabel(c.title))),
-          ),
         ),
         spaceInviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, spaceInviteNote) : null,
       ) : null
@@ -5248,68 +5405,54 @@ a.rl-btn-mini { text-decoration: none; }
                     title: teamOpen ? '折叠团队' : '展开团队', onClick: toggleTeamOpen,
                   },
                     h('span', { className: 'rl-project-caret' + (teamOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
-                    h('h3', { className: 'rl-projects-title' }, '团队'),
+                    h('h3', { className: 'rl-projects-title' }, teamSpace.name || '团队'),
                     // A folded group still signals what happened inside: unread
-                    // channels bold the name and show their count (Feishu does
-                    // the same for its message groups).
-                    teamUnread ? h('span', { className: 'rl-team-unread', 'aria-label': teamUnread + ' 个未读', title: teamUnread + ' 个频道有新消息' }, teamUnread) : null,
+                    // channels bold the name and show their count.
+                    // The numeric badge is for a folded Space; opened, the unread dots on its channels say it already.
+                    teamUnread && !teamOpen ? h('span', { className: 'rl-team-unread', 'aria-label': teamUnread + ' 个未读', title: teamUnread + ' 个频道有新消息' }, teamUnread) : null,
                   ),
                   connected && currentViewer ? h('span', { className: 'rl-identity', title: '当前身份 @' + currentViewer.login, 'aria-label': '当前身份 @' + currentViewer.login }, '@' + currentViewer.login) : null,
                   h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '邀请进 Space', title: '邀请进 Space',
-                    onClick: () => openSpaceInvite(teamRepo) }, h(InviteIcon, { size: 15 })),
+                    onClick: openSpaceInvite }, h(InviteIcon, { size: 15 })),
                   h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '新建团队频道', title: '在团队仓库新建频道',
                     onClick: () => openTeamChannel(null) }, h(PlusIcon)),
                 ),
-                teamSpaces.length <= 1 ? spaceInviteForm(teamRepo, teamChannelRows) : null,
-                // One Space → exactly the layout from before (its channels sit
-                // directly under 团队). Several → a row per Space, each
-                // unfolding to its own channels; the active one is the one
-                // the panel is currently showing.
+                spaceInviteForm(),
+                // Space → GitHub organizations → their channels. The org row
+                // unfolds to all channels of the repos that org owns.
                 teamOpen
-                  ? (teamSpaces.length <= 1
-                    ? (teamChannelRows.length
+                  ? teamOrgs.map((org) => {
+                      const view = orgView(org)
+                      const orgRepos = teamOrgRepos(org)
+                      const active = orgRepos.includes(repo)
+                      // Orgs are open by default; openSpaces holds the ones the human folded.
+                      const open = !openSpaces.has(org)
+                      const list = view.rows.length
                         ? h(ChannelList, {
-                            channels: teamChannelRows,
-                            selected: teamRepo === repo && mode === 'channels' ? selected : null,
-                            onSelect: (num) => openTeamChannel(num),
+                            channels: view.rows,
+                            selected: active && mode === 'channels' ? selected : null,
+                            onSelect: (num) => { const row = view.rows.find((c) => String(c.number) === String(num)); openTeamChannel(num, row ? row.repo : orgRepos[0]) },
                             loading: false, error: '',
-                            onPin: teamRepo === repo ? (c) => togglePin(channelKey(c.number)) : null,
+                            onPin: active ? (c) => togglePin((c.repo || repo) + '#' + c.number) : null,
                           })
-                        : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null) },
-                            repoSource === 'team' ? '还没有团队频道' : '打开团队频道'))
-                    : teamSpaces.map((r) => {
-                        const view = spaceView(r)
-                        const active = r === repo
-                        const open = active || openSpaces.has(r)
-                        return [
-                          h('div', { key: 'space:' + r, className: 'rl-space-row-wrap' },
-                            h('button', {
-                              type: 'button',
-                              className: 'rl-project-row rl-space-row' + (active ? ' is-active' : ''),
-                              'aria-expanded': open ? 'true' : 'false',
-                              title: r.replace(/^(?:github|gitee):/i, ''),
-                              onClick: () => { if (active) toggleSpace(r); else openTeamChannel(null, r) },
-                            },
-                              h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
-                              h('span', { className: 'rl-space-name' }, spaceLabel(r)),
-                              view.unread ? h('span', { className: 'rl-team-unread', 'aria-label': view.unread + ' 个未读', title: view.unread + ' 个频道有新消息' }, view.unread) : null,
-                            ),
-                            h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-icon-btn', 'aria-label': '邀请进 ' + spaceLabel(r), title: '邀请进 ' + spaceLabel(r), onClick: () => openSpaceInvite(r) }, h(InviteIcon, { size: 13 })),
-                          ),
-                          open
-                            ? (view.rows.length
-                                ? h(ChannelList, {
-                                    channels: view.rows,
-                                    selected: active && mode === 'channels' ? selected : null,
-                                    onSelect: (num) => openTeamChannel(num, r),
-                                    loading: false, error: '',
-                                    onPin: active ? (c) => togglePin(channelKey(c.number)) : null,
-                                  })
-                                : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null, r) }, '还没有频道'))
-                            : null,
-                          spaceInviteRepo === r ? spaceInviteForm(r, view.rows) : null,
-                        ]
-                      }))
+                        : h('button', { type: 'button', className: 'rl-team-empty', onClick: () => openTeamChannel(null, orgRepos[0]) }, '还没有频道')
+                      // A single org is not a heading — it would be a level of
+                      // nesting with nothing to distinguish. Several orgs read
+                      // as quiet group labels above their own indented channels,
+                      // not as tabs you switch to. A group label only folds.
+                      if (teamOrgs.length <= 1) return h('div', { key: 'org:' + org, className: 'rl-space-channels' }, list)
+                      return h('div', { key: 'org:' + org, className: 'rl-space-group' },
+                        h('button', {
+                          type: 'button', className: 'rl-space-org-toggle', 'aria-expanded': open ? 'true' : 'false', title: org,
+                          onClick: () => toggleSpace(org),
+                        },
+                          h('span', { className: 'rl-project-caret' + (open ? ' is-open' : ''), 'aria-hidden': 'true' }, h(ChevronIcon, { size: 12 })),
+                          h('span', { className: 'rl-space-org-name' }, org),
+                          view.unread ? h('span', { className: 'rl-team-unread', 'aria-label': view.unread + ' 个未读', title: view.unread + ' 个频道有新消息' }, view.unread) : null,
+                        ),
+                        open ? h('div', { className: 'rl-space-channels' }, list) : null,
+                      )
+                    })
                   : null,
               ) : null,
               h('div', { className: 'rl-projects' },
@@ -5451,9 +5594,7 @@ a.rl-btn-mini { text-decoration: none; }
                           onEdit: () => { track('channel.edit'); setEditingChannel(true) },
                           onInvite: (login) => inviteToChannel(th, login),
                           inviteNote, inviting,
-                          org: repoInfo && repoInfo.org ? repoInfo.org : null,
-                          onInviteEmail: (email) => inviteToChannel(th, null, email),
-                          collaborators: members.map((m) => m.login).filter(Boolean),
+                          collaborators: orgMembers.map((m) => m.login).filter(Boolean),
                           pinned: pinned.includes(channelKey(th.number)),
                           onTogglePin: () => togglePin(channelKey(th.number)),
                           archived: archived.includes(channelKey(th.number)),
@@ -6144,6 +6285,8 @@ a.rl-btn-mini { text-decoration: none; }
       // Pure decision helpers, exported for tests.
       archivedStore,
       chooseRepo,
+      shouldGroup,
+      agentLabel,
       isChannelUnread,
       teamUnreadCount,
       paneChrome,
@@ -6194,6 +6337,7 @@ a.rl-btn-mini { text-decoration: none; }
       FollowupRow,
       ThreadContextPanel,
       ThreadList,
+      ChannelList,
       ThreadView,
       // Forms and the user card, exported so the tab tests can mount them
       // directly instead of driving the whole chat panel open.

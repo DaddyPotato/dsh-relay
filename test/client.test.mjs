@@ -206,13 +206,15 @@ await t('renderMarkdown: without a mention renderer, @names stay the plain span 
   const tree = mod.renderMarkdown('hi @alice', 'k')
   assert.ok(JSON.stringify(tree).includes('rl-mention'))
 })
-await t('spacesOf: prefers the server list; falls back to [chatRepo]; never null', () => {
-  assert.deepEqual(mod.spacesOf({ spaces: ['a/chat', 'b/chat'] }), ['a/chat', 'b/chat'])
-  assert.deepEqual(mod.spacesOf({ chatRepo: 'a/chat' }), ['a/chat'], 'older Host without spaces → one')
-  assert.deepEqual(mod.spacesOf({ spaces: [' ', 'a/chat', ''] }), ['a/chat'], 'blanks dropped')
+await t('spacesOf: a Space is { name, orgs }; legacy repo strings fold to their owner; falls back to [chatRepo]; never null', () => {
+  assert.deepEqual(mod.spacesOf({ spaces: [{ name: '团队', orgs: ['dsh-relay', 'Levinthal'] }] }), [{ name: '团队', orgs: ['dsh-relay', 'Levinthal'] }])
+  assert.deepEqual(mod.spacesOf({ spaces: ['a/chat', 'b/chat'] }), [{ name: '', orgs: ['a'] }, { name: '', orgs: ['b'] }], 'legacy repo list → its owners')
+  assert.deepEqual(mod.spacesOf({ chatRepo: 'a/chat' }), [{ name: '', orgs: ['a'] }], 'older Host without spaces → one from chatRepo')
+  assert.deepEqual(mod.spacesOf({ spaces: [' ', 'a/chat', ''] }), [{ name: '', orgs: ['a'] }], 'blanks dropped')
   assert.deepEqual(mod.spacesOf({}), [], 'nothing configured → empty array, not null')
   assert.deepEqual(mod.spacesOf(null), [])
 })
+
 await t('spaceLabel: strips the provider prefix only', () => {
   assert.equal(mod.spaceLabel('dsh-relay/dsh-chat'), 'dsh-relay/dsh-chat')
   assert.equal(mod.spaceLabel('gitee:example-org/project'), 'example-org/project')
@@ -764,6 +766,24 @@ await t('teamUnreadCount: counts unread team channels by their repo-scoped key',
   assert.equal(mod.teamUnreadCount(list, 'acme/chat', { 'acme/chat#1': Date.parse(upd) }), 1, 'only #2 is unread; #3 has no updatedAt')
   assert.equal(mod.teamUnreadCount(list, 'acme/chat', {}), 2)
   assert.equal(mod.teamUnreadCount([], 'acme/chat', {}), 0)
+})
+
+await t('shouldGroup: roots need the same author within 5 minutes; replies in one thread group by author regardless of time', () => {
+  const a = { author: 'me', createdAt: '2026-12-20T10:00:00Z' }
+  assert.equal(mod.shouldGroup(a, { author: 'me', createdAt: '2026-12-20T10:04:00Z' }, { depth: 0 }), true)
+  assert.equal(mod.shouldGroup(a, { author: 'me', createdAt: '2026-12-20T10:07:00Z' }, { depth: 0 }), false, 'root: 7 minutes apart stays separate')
+  assert.equal(mod.shouldGroup(a, { author: 'you', createdAt: '2026-12-20T10:01:00Z' }, { depth: 0 }), false, 'another author never groups')
+  assert.equal(mod.shouldGroup(a, { author: 'me', createdAt: '2026-12-20T10:37:00Z' }, { depth: 1 }), true, 'reply in a thread: same author groups however long later')
+  assert.equal(mod.shouldGroup(a, { author: 'me', agent: true, createdAt: '2026-12-20T10:01:00Z' }, { depth: 0 }), false, 'the Agent posts from the same account but is a different speaker')
+  assert.equal(mod.shouldGroup({ ...a, agent: true }, { author: 'me', agent: true, createdAt: '2026-12-20T10:37:00Z' }, { depth: 1 }), true, 'an Agent reply in the thread groups with the previous Agent reply, no matter the gap')
+  assert.equal(mod.shouldGroup(a, { author: 'me', createdAt: '2026-12-20T10:01:00Z' }, { depth: 0 }), true)
+  assert.equal(mod.shouldGroup(null, a, { depth: 1 }), false)
+})
+await t('agentLabel: my own Agent is just "Agent"; somebody else\'s names its owner', () => {
+  assert.equal(mod.agentLabel('whbpt', 'whbpt'), 'Agent')
+  assert.equal(mod.agentLabel('Whbpt', 'whbpt'), 'Agent', 'case-insensitive like GitHub logins')
+  assert.equal(mod.agentLabel('mira', 'whbpt'), 'mira 的 Agent')
+  assert.equal(mod.agentLabel('mira', ''), 'mira 的 Agent', 'unknown viewer → name the owner')
 })
 
 await t('chooseRepo: a team pick is a deliberate choice that outranks project and default, and sticks', () => {

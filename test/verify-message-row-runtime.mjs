@@ -72,7 +72,8 @@ const tree = mod.ThreadView({
 const json = JSON.stringify(tree)
 // Structure the redesign promises.
 assert.ok(json.includes('"className":"rl-msg-time"'), 'author row carries a <time>')
-assert.ok(json.includes('刚刚') || json.includes('分钟前'), 'relative time is rendered')
+const timeShown = [...json.matchAll(/rl-msg-time"[^}]*\},"children":\[*"?([^"\],]+)/g)].map((m) => String(m[1]))
+assert.ok(timeShown.length > 0 && timeShown.every((t) => /刚刚|分钟前|小时前|^\d{2}:\d{2}$/.test(t)), 'relative time is rendered: ' + timeShown.join('|'))
 assert.ok(json.includes('"role":"toolbar"'), 'action bar is a toolbar')
 // Hover bar is ONE level: add-reaction icon, reply, separator, "more". No
 // inline emoji list, no long tail of text actions in the bar itself.
@@ -94,7 +95,9 @@ const collect = (n, out = []) => {
   if (Array.isArray(n)) { n.forEach((x) => collect(x, out)); return out }
   if (n.type === 'div' && typeof n.props.className === 'string' && /^rl-msg( |$)/.test(n.props.className) && !n.props.className.includes('rl-thread-replies')) {
     const s = JSON.stringify(n)
-    const author = (s.match(/rl-author","children":"([^"]+)"/) || [])[1]
+    // children is [null, login] (the optional agent mark is a leading null)
+    const ai = s.indexOf('"className":"rl-author"')
+    const author = ai >= 0 ? ((s.slice(ai).match(/"children":\[(?:null,)?\s*"([^"]+)"/) || [])[1]) : undefined
     // Body is renderMarkdown output: p → ["text"], nested arrays deep.
     const body = (s.match(/rl-md-p"\},.*?"children":\[*"([^"]+)"/) || [])[1]
     out.push({ cls: n.props.className, author, body })
@@ -141,6 +144,72 @@ const toolSvgs = (json.match(/rl-composer-tools"[\s\S]*?rl-composer-actions"/) |
 assert.equal((toolSvgs.match(/"type":"svg"/g) || []).length, 4, 'four composer tools, each an svg')
 // Count may be a bare number in the tree, so capture any primitive.
 const texts = (re) => [...json.matchAll(re)].map((m) => String(m[1]))
+// Message head: the login is a name label, not a mention — no leading @ (the
+// avatar already carries the identity). Mention chips in the body keep their
+// @, and an agent mention is marked by a spark instead of a second avatar.
+assert.equal(flat[0].author, 'octocat', 'message header shows the bare login without @')
+const mentioned = mod.ThreadView({
+  detail: { number: 9, thread: { number: 9, title: 'T', author: 'octocat', state: 'open', createdAt: iso(600), body: '' },
+    comments: [{ id: 1, author: 'mira', body: '在的 @octocat /agent 看看', createdAt: iso(5) }] },
+  loading: false, error: null, draft: '', setDraft() {}, sending: false, onSend: async () => {}, onWake: null, wakeNote: '',
+  channelActions: [], onBack: null, repo: 'acme/chat', reactionsEnabled: false, viewerLogin: 'octocat', onRefresh: () => {},
+})
+const mj = JSON.stringify(mentioned)
+assert.ok(mj.includes('rl-mention-wrap'), 'the mention is wrapped as a chip')
+assert.ok(mj.includes('rl-author is-agent'), 'agent mention chip keeps its accent style')
+assert.ok(mj.includes('"Agent"'), 'the agent mention chip reads Agent')
+assert.ok(!mj.includes('"@octocat"'), 'the agent mention chip no longer repeats the human login')
+assert.ok(!mj.includes('rl-agent-avatar'), 'no repeated avatar inside the mention chip')
+assert.ok(mj.includes('M12 3l1.9 5.1L19 10'), 'a spark marks the agent mention')
+// Two Agent replies in one thread, 7 minutes apart: one name, the second
+// reply shows body + time only. Someone else's Agent names its owner.
+{
+  const agentThread = {
+    number: 10, thread: { number: 10, title: 'T', author: 'octocat', state: 'open', createdAt: iso(600), body: '' },
+    comments: [
+      { id: 1, author: 'octocat', body: '@octocat /agent 看看', createdAt: iso(20) },
+      { id: 2, author: 'octocat', agent: true, body: '收到，线程里聊。', createdAt: iso(19), replyTo: 1 },
+      { id: 3, author: 'octocat', agent: true, body: '这条也收到了。', createdAt: iso(12), replyTo: 1 },
+      { id: 4, author: 'mira', agent: true, body: '我是 mira 的 Agent。', createdAt: iso(11), replyTo: 1 },
+    ],
+  }
+  const view = mod.ThreadView({
+    detail: agentThread, loading: false, error: null, draft: '', setDraft() {}, sending: false, onSend: async () => {}, onWake: null, wakeNote: '',
+    channelActions: [], onBack: null, repo: 'acme/chat', reactionsEnabled: false, viewerLogin: 'octocat', onRefresh: () => {},
+  })
+  // The replies live in the thread's `.rl-thread-replies` container; take
+  // them from there (the root's body contains an agent mention chip too).
+  const rows = []
+  let inReplies = false
+  ;(function walk(n) {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) { n.forEach(walk); return }
+    const cls = typeof n.props?.className === 'string' ? n.props.className : ''
+    if (/^rl-thread-replies( |$)/.test(cls)) inReplies = true
+    if (inReplies && n.type === 'div' && /^rl-msg( |$)/.test(cls)) {
+      const sj = JSON.stringify(n)
+      rows.push({ cls, label: (sj.match(/"className":"rl-author[^"]*","aria-expanded"[^}]*\},"children":\[(?:null,)?\s*"([^"]+)"/) || [])[1] })
+      return
+    }
+    walk(n.children)
+  })(view)
+  const replies = rows
+  assert.equal(replies.length, 3, 'three replies')
+  assert.equal(replies[0].cls.includes('is-grouped'), false, 'first agent reply carries the head')
+  assert.equal(replies[0].label, 'Agent', 'my own agent is just "Agent"')
+  assert.equal(replies[1].cls.includes('is-grouped'), true, '7 minutes later by the same agent still groups')
+  assert.equal(replies[1].label, undefined, 'the grouped agent reply repeats no name — one Agent head covers both')
+  assert.equal(replies[2].label, 'mira 的 Agent', "someone else's agent names its owner")
+  assert.equal(replies.filter((r) => !r.cls.includes('is-grouped')).length, 2, 'only two heads: my agent and mira\'s')
+  // An agent mention in prose names its owner the same way a message head does.
+  const mentionView = mod.ThreadView({
+    detail: { number: 11, thread: { number: 11, title: 'T', author: 'octocat', state: 'open', createdAt: iso(600), body: '' },
+      comments: [{ id: 1, author: 'octocat', body: '请 @mira /agent 看一下', createdAt: iso(5) }] },
+    loading: false, error: null, draft: '', setDraft() {}, sending: false, onSend: async () => {}, onWake: null, wakeNote: '',
+    channelActions: [], onBack: null, repo: 'acme/chat', reactionsEnabled: false, viewerLogin: 'octocat', onRefresh: () => {},
+  })
+  assert.ok(JSON.stringify(mentionView).includes('mira 的 Agent'), "another person's agent mention reads 'mira 的 Agent'")
+}
 console.log('runtime mount: ok')
 console.log('  time examples:', texts(/rl-msg-time"[^}]*\},"children":\[*"?([^"\],]+)/g).join(' | '))
 console.log('  reactions   :', texts(/rl-reaction-emoji"[^}]*\},"children":\[*"?([^"\],]+)/g).join(' '), '/', texts(/rl-reaction-count"\},"children":\[*"?([^"\],]+)/g).join(' '))
