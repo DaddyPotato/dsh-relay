@@ -216,6 +216,8 @@ const threadOutProps = {
   updatedAt: { type: 'string', required: true },
   comments: { type: 'integer', required: true },
   url: { type: 'string', required: true },
+  assignees: { type: 'array', items: { type: 'string' } },
+  labels: { type: 'array', items: { type: 'string' } },
 }
 
 const commentOutProps = {
