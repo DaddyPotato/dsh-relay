@@ -115,6 +115,7 @@ window.__ModuleLoader__.load({
       "提及成员": "Mention member",
       "邀请成员": "Invite members",
       "邀请进 Space": "Invite to Space",
+      "收起": "Collapse",
       "邀请进 Space：GitHub 用户名或邮箱": "Invite to Space: GitHub username or email",
       "同时加入的频道": "Channel to join",
       "同时加入": "Also join",
@@ -669,13 +670,15 @@ window.__ModuleLoader__.load({
       return n
     }
 
-    function chooseRepo({ chatRepo, repos, projectRepo, manual, hasSession, team }) {
+    function chooseRepo({ chatRepo, repos, projectRepo, manual, hasSession, team, teamRepo }) {
       if (manual) return { repo: manual, source: 'manual' }
       // The team (a chat repo that is not any project's remote) is a place of
       // its own, above projects. Picking it is deliberate: it outranks the
       // project for as long as the user stays there, and "back" still means
       // the project anchor because the anchor is computed independently.
-      if (team && chatRepo) return { repo: chatRepo, source: 'team' }
+      // A Space channel can live in any repo of the Space's org (e.g. the
+      // community repo), not only chatRepo: keep the repo the channel pick set.
+      if (team && chatRepo) return { repo: teamRepo || chatRepo, source: 'team' }
       // Each project (git remote) gets its own repo — and therefore its own
       // channels. chatRepo is only the fallback for Sessions without a remote.
       if (projectRepo) return { repo: projectRepo, source: 'project' }
@@ -1876,9 +1879,13 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-row-act { flex: 0 0 auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); cursor: pointer; opacity: 0; transition: opacity var(--rl-dur) var(--rl-ease), background-color var(--rl-dur) var(--rl-ease); }
 .rl-item:hover .rl-row-act, .rl-item:focus-within .rl-row-act, .rl-row-act:focus-visible { opacity: 1; }
 .rl-row-act:hover { background: var(--rl-bg); color: var(--rl-accent-ink); }
-.rl-row-act.is-on { color: var(--rl-accent-ink); }
+.rl-row-act.is-on { color: var(--rl-accent-ink); opacity: 1; }
 .rl-show-closed { appearance: none; align-self: flex-start; margin: 2px 6px; padding: 2px 8px; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color var(--rl-dur) var(--rl-ease); }
 .rl-show-closed:hover { background: var(--rl-hover); color: var(--rl-ink); }
+/* "还有 N 个频道" — the fold under a channel list; aligned with the channel text. */
+.rl-show-more { appearance: none; align-self: flex-start; margin: 2px 6px; padding: 2px 8px; border: 0; border-radius: var(--rl-r-action); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color var(--rl-dur) var(--rl-ease), color var(--rl-dur) var(--rl-ease); }
+.rl-show-more:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-space-channels .rl-show-more { margin-left: 28px; }
 /* add project + its picker */
 .rl-project-add-wrap { display: flex; flex-direction: column; margin-top: 4px; }
 .rl-project-add-btn { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 4px 10px; border: 0; border-radius: var(--rl-r-row); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-12-5); font-weight: 500; text-align: left; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease); }
@@ -3322,21 +3329,40 @@ a.rl-btn-mini { text-decoration: none; }
     }
 
     /** Slack-style channel list: each row is a channel issue in the chat repo. */
-    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onPin, onNew }) {
+    function ChannelList({ channels, selected, onSelect, loading, error, onToggleSub, onPin, onNew, limit = 4, selectedRepo = '' }) {
+      // A sidebar list stays short: four channels, then one quiet "还有 N 个"
+      // line. Expanding is per-list; a long list never pushes Projects away.
+      const [showAll, setShowAll] = useState(false)
       if (loading) return h(SkeletonList)
       if (error) return h('div', { className: 'rl-empty rl-error' }, error)
       if (!channels.length) return h('div', { className: 'rl-empty rl-empty-action' },
         onNew ? h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-empty-cta rl-empty-cta-only', onClick: onNew }, '创建第一个频道') : null,
       )
+      // A row is a repo + issue number: two repos of one Space both have a
+      // #1/#2, so number alone is neither a safe key nor a safe selection.
+      const isSelectedRow = (c) => selected === c.number && (!selectedRepo || !c.repo || c.repo === selectedRepo)
+      // The open channel must never be hidden behind the fold: if it would be
+      // cut, it takes the last visible slot instead of a top-four channel.
+      const capped = !showAll && channels.length > limit
+      let visible = channels
+      if (capped) {
+        visible = channels.slice(0, limit)
+        if (selected != null && !visible.some(isSelectedRow)) {
+          const sel = channels.find(isSelectedRow)
+          if (sel) visible = [...visible.slice(0, limit - 1), sel]
+        }
+      }
       return h('div', { className: 'rl-list' },
-        channels.map((c) => h('button', {
-          key: c.number, type: 'button',
+        visible.map((c) => {
+          const isActive = isSelectedRow(c)
+          return h('button', {
+          key: (c.repo || '') + '#' + c.number, type: 'button',
           className: 'rl-item'
-            + (selected === c.number ? ' is-active' : '')
+            + (isActive ? ' is-active' : '')
             + (c.subscribed === false ? ' is-unsubscribed' : '')
             + (c.archived ? ' is-archived' : ''),
-          'aria-current': selected === c.number ? 'true' : undefined,
-          onClick: () => onSelect(c.number), title: c.title,
+          'aria-current': isActive ? 'true' : undefined,
+          onClick: () => onSelect(c.number, c), title: c.title,
         },
           h('div', { className: 'rl-item-title' },
             h('span', { className: 'rl-grow' },
@@ -3368,7 +3394,13 @@ a.rl-btn-mini { text-decoration: none; }
               onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onPin(c) } },
             }, h(PinIcon)) : null,
           ),
-        )),
+        )}),
+        // Only an actual overflow gets a toggle: 1-4 channels have no line at all.
+        channels.length > limit ? h('button', {
+          type: 'button', className: 'rl-show-more',
+          'aria-expanded': showAll ? 'true' : 'false',
+          onClick: () => setShowAll((v) => !v),
+        }, showAll ? '收起' : '还有 ' + (channels.length - limit) + ' 个频道') : null,
       )
     }
 
@@ -4565,6 +4597,7 @@ a.rl-btn-mini { text-decoration: none; }
       const [mode, setMode] = useState('threads')
       const modeRef = useRef('threads')
       const selectedRef = useRef(null)
+      const keepSelectionRef = useRef(false)
       const restoredRepoRef = useRef('')
       const listsForRef = useRef({ threads: '', channels: '' })
       // True once the user has chosen a mode by hand; the derived pick stops
@@ -4738,7 +4771,7 @@ a.rl-btn-mini { text-decoration: none; }
           // chatRepo is the default repo; any repo can be used as a channel workspace.
           chatRepo: status.chatRepo, repos: status.repos, projectRepo,
           manual: repoSource === 'manual' ? repo : '', hasSession: Boolean(props && props.sessionId),
-          team: repoSource === 'team',
+          team: repoSource === 'team', teamRepo: repoSource === 'team' ? repo : '',
         })
         if (pick.repo !== repo) setRepo(pick.repo)
         if (pick.source !== repoSource) setRepoSource(pick.source)
@@ -4753,8 +4786,11 @@ a.rl-btn-mini { text-decoration: none; }
 
       // A repo change (session switch, project remote, manual pick) starts fresh:
       // never carry a selected issue number from one repo into another.
+      // Exception: openTeamChannel just picked a channel in the new repo — its
+      // selection is deliberate, so don't wipe it in the same turn.
       useEffect(() => {
-        setSelected(null)
+        if (keepSelectionRef.current) keepSelectionRef.current = false
+        else setSelected(null)
         setDetail(null)
         setEditingChannel(false)
         setSearchResults(null)
@@ -4891,6 +4927,13 @@ a.rl-btn-mini { text-decoration: none; }
         const target = spaceRepo || teamRepo
         if (!target) return
         track('repo.switch')
+        // #2 in one repo and #2 in another are different threads. When the repo
+        // changes, drop the stale selected ref — otherwise selectThread's
+        // same-selection guard sees the old number and returns without
+        // selecting anything (clicking #入门 after #后端 seemed to do nothing).
+        // keepSelectionRef: the [repo] reset effect must not clear the channel
+        // we are opening in that new repo.
+        if (target !== repo) { selectedRef.current = null; keepSelectionRef.current = true }
         setThreadRepo(target); setRepo(target); setRepoSource('team')
         setSelected(null); setDetail(null); setEditingChannel(false); setSearchResults(null); setOtherRepo(false)
         setCollapsedProject('')
@@ -4899,7 +4942,11 @@ a.rl-btn-mini { text-decoration: none; }
         if (num == null) { selectThread(null); setNewChannelOpen(true); return }
         setNewChannelOpen(false)
         selectThread(num)
-      }, [teamRepo, selectThread, teamOpen, toggleTeamOpen])
+        // selectThread still sees the old repo in its closure; remember this
+        // choice under the repo we are switching TO, or returning here later
+        // reopens the wrong channel (the old repo's same-number one).
+        try { if (num != null && typeof localStorage !== 'undefined') localStorage.setItem('dsh-relay:last:' + target, JSON.stringify({ mode: 'channels', number: num })) } catch { /* private mode */ }
+      }, [teamRepo, repo, selectThread, teamOpen, toggleTeamOpen])
 
       const selectChannel = useCallback((num) => {
         modeRef.current = 'channels'
@@ -5483,6 +5530,10 @@ a.rl-btn-mini { text-decoration: none; }
             onChange: (e) => setSpaceInviteDraft(e.target.value),
           }),
           h('button', { type: 'submit', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: spaceInviting || !spaceInviteDraft.trim() }, spaceInviting ? '邀请中…' : '邀请'),
+          h('button', {
+            type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', disabled: spaceInviting,
+            onClick: () => { setSpaceInviteOpen(false); setSpaceInviteNote('') },
+          }, '收起'),
         ),
         spaceInviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, spaceInviteNote) : null,
       ) : null
@@ -5545,7 +5596,8 @@ a.rl-btn-mini { text-decoration: none; }
                         ? h(ChannelList, {
                             channels: view.rows,
                             selected: active && mode === 'channels' ? selected : null,
-                            onSelect: (num) => { const row = view.rows.find((c) => String(c.number) === String(num)); openTeamChannel(num, row ? row.repo : orgRepos[0]) },
+                            selectedRepo: repo,
+                            onSelect: (num, row) => openTeamChannel(num, row && row.repo ? row.repo : orgRepos[0]),
                             loading: false, error: '',
                             onPin: active ? (c) => togglePin((c.repo || repo) + '#' + c.number) : null,
                           })
@@ -6434,6 +6486,7 @@ a.rl-btn-mini { text-decoration: none; }
       repoStatus,
       repoStore,
       sortForList,
+      sortChannels,
       orderProjects,
       workspaceProjectRefs,
       moveProjectInOrder,

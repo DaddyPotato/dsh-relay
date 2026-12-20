@@ -156,6 +156,11 @@ await t('chooseRepo: a project remote wins over chatRepo — different projects 
   const r2 = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: 'gitee:o/r', manual: '', hasSession: true })
   assert.deepEqual(r2, { repo: 'gitee:o/r', source: 'project' })
 })
+await t('chooseRepo: a Space channel from another org repo keeps that repo; without teamRepo it falls back to chatRepo', () => {
+  assert.deepEqual(mod.chooseRepo({ chatRepo: 'dsh-relay/dsh-chat', repos: ['dsh-relay/community', 'dsh-relay/dsh-chat'], projectRepo: 'x/y', manual: '', hasSession: true, team: true, teamRepo: 'dsh-relay/community' }), { repo: 'dsh-relay/community', source: 'team' })
+  assert.deepEqual(mod.chooseRepo({ chatRepo: 'dsh-relay/dsh-chat', repos: [], projectRepo: 'x/y', manual: '', hasSession: true, team: true }), { repo: 'dsh-relay/dsh-chat', source: 'team' })
+})
+
 await t('chooseRepo: chatRepo is the fallback for Sessions without a project remote', () => {
   const r = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: '', manual: '', hasSession: true })
   assert.deepEqual(r, { repo: 'acme/chat', source: 'default' })
@@ -451,6 +456,16 @@ await t('archivedStore: persists under its own localStorage key, separate from p
     if (prev === undefined) delete globalThis.localStorage
     else globalThis.localStorage = prev
   }
+})
+await t('sortChannels: pinned first, then most recent activity; archived last', () => {
+  const rows = [
+    { number: 1, updatedAt: '2026-12-19T10:00:00Z' },
+    { number: 2, updatedAt: '2026-12-19T09:00:00Z', archived: true },
+    { number: 3, updatedAt: '2026-12-19T08:00:00Z' },
+    { number: 4, updatedAt: '2026-12-18T08:00:00Z' },
+  ]
+  const sorted = mod.sortChannels(rows, (n) => n === 4, (n) => n === 2).map((r) => r.number)
+  assert.deepEqual(sorted, [4, 1, 3, 2], 'pinned first, then newest updatedAt, archived last')
 })
 await t('sortForList: pinned first, then subscribed, then the rest; archived last', () => {
   const rows = [

@@ -7,6 +7,8 @@ import fs from 'node:fs'
 import { loadClientModule } from './load-client.mjs'
 
 globalThis.window = { __ModuleLoader__: { load() {} } }
+// The Space + menu registers a document-level outside-click listener once open.
+globalThis.document = { addEventListener() {}, removeEventListener() {}, createElement: () => ({ setAttribute() {}, remove() {}, style: {} }), head: { appendChild() {} } }
 const captured = loadClientModule()
 
 const me = { connected: true, viewer: { login: 'me', name: '', avatarUrl: '' }, repos: ['acme/chat'], chatRepo: 'acme/chat', provider: 'github', viewers: { github: { login: 'me' } } }
@@ -127,6 +129,9 @@ assert(!/条消息/.test(flat), 'no message-count / time meta line on channel ro
 assert(!/全部/.test(flat), 'no show-all switch: every visible channel is listed, subscription only orders/tones it')
 assert(/设计/.test(flat), 'an unsubscribed channel stays in the list')
 assert(/is-unsubscribed/.test(flat), 'unsubscribed rows are toned down, not hidden')
+{ const tnow = flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))
+  assert(!/rl-privacy-lock/.test(tnow), 'no per-row lock: visibility is not a channel property')
+  assert(!/"rl-badge"/.test(tnow), 'no visible 置顶/已关闭 badge spans on channel rows (the pin action stays for hover)') }
 { const iSub = flat.indexOf('大厅'), iUnsub = flat.indexOf('设计'); assert(iSub !== -1 && iUnsub !== -1 && iSub < iUnsub, 'subscribed channels sort before unsubscribed ones') }
 assert(!/正在连接/.test(flat), 'panel left the loading state')
 // The sidebar is a project tree now (7b3fbdf): the active project expands
@@ -152,16 +157,16 @@ assert(/团队/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-proj
   assert(teamHead.indexOf('rl-team-mark') < teamHead.indexOf('rl-section-toggle'), 'the mark comes before the Team toggle')
   assert(!/rl-sidebar-brand/.test(flat), 'no standalone brand row above the sidebar')
   assert(/rl-section-toggle/.test(teamHead) && /rl-section-toggle/.test(projHead), 'both heads carry a toggle')
-  assert(/rl-identity/.test(teamHead), 'the identity pill lives on the Team head (it is cross-project)')
-  assert(!/rl-identity/.test(projHead), 'the Projects head no longer carries the identity')
-  assert(/aria-label":"新建团队频道"/.test(teamHead) && /aria-label":"添加项目"/.test(projHead), 'both heads end with a + of their own') }
+  assert(!/rl-identity/.test(teamHead), 'the Space head no longer repeats the identity (Settings → Accounts shows it)')
+  assert(/aria-label":"Space 操作"/.test(teamHead) && /aria-label":"添加项目"/.test(projHead), 'both heads end with a + of their own') }
 assert(/大厅/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))), 'team channels are listed in the team group (chat repo == active repo here)')
 
 // Navigation belongs to the host tab strip: the chat header has no overflow
 // menu, and the signed-in identity is shown as quiet status.
 assert(!/aria-haspopup":"menu"/.test(flat.slice(0, flat.indexOf('rl-body'))), 'chat header has no ⋯ overflow menu')
-assert(!/rl-menu-note/.test(flat), 'no menu note (identity moved into the header)')
-assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in identity as quiet status')
+assert(/aria-haspopup":"menu"/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))), 'the Space head has one + menu')
+assert(!/rl-menu-note/.test(flat), 'no menu note')
+assert(!/rl-identity/.test(flat), 'the sidebar no longer carries the signed-in identity — it lives in Settings → Accounts')
 
 // ---- Scenario 1b: inviting into the Space from the sidebar -------------------
 {
@@ -184,11 +189,17 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
     }
     return fetch0(url, init)
   }
-  let btn = findNode(expand(tree), (n) => n.type === 'button' && n.props?.['aria-label'] === '邀请进 Space')
-  assert(!!btn, 'the Space head offers an invite action')
+  let btn = findNode(expand(tree), (n) => n.type === 'button' && n.props?.['aria-label'] === 'Space 操作')
+  assert(!!btn, 'the Space head has one + menu')
   btn.props.onClick()
   for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
   let f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+  assert(/rl-space-menu/.test(f) && /新建频道/.test(f), 'the menu offers 新建频道')
+  const inviteItem = findNode(expand(tree), (n) => n.type === 'button' && n.props?.role === 'menuitem' && JSON.stringify(n.children ?? []).includes('邀请进 Space'))
+  assert(!!inviteItem, 'the menu offers 邀请进 Space')
+  inviteItem.props.onClick()
+  for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
+  f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
   assert(/rl-space-invite/.test(f), 'clicking it opens the Space invite form')
   assert(/"aria-label":"邀请到哪个 organization"/.test(f) && /"value":"acme"/.test(f), 'the form picks an organization of the Space (acme)')
   const input = findNode(expand(tree), (n) => n.type === 'input' && n.props?.['aria-label'] === '邀请进 Space：GitHub 用户名或邮箱')
@@ -201,8 +212,12 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
   assert(inviteCalls.length === 1 && inviteCalls[0].login === 'newbie' && inviteCalls[0].org === 'acme' && inviteCalls[0].channel === undefined, 'submitting POSTs /space/invite with the org and login — no channel')
   assert(/已邀请 @newbie 加入 acme/.test(f), 'the note says an organization invitation went out')
-  btn = findNode(expand(tree), (n) => n.type === 'button' && n.props?.['aria-label'] === '邀请进 Space')
-  btn.props.onClick(); tree = render()
+  const collapse = findNode(expand(tree), (n) => n.type === 'button' && String(n.props?.className ?? '').includes('rl-btn') && n.props?.type === 'button' && JSON.stringify(n.children ?? []).includes('收起'))
+  assert(!!collapse, 'the invite form has a 收起 button')
+  collapse.props.onClick()
+  for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 40)); tree = render() }
+  f = JSON.stringify(expand(tree), (k, v) => (typeof v === 'function' ? '[fn]' : v))
+  assert(!/rl-space-invite/.test(f), 'clicking 收起 collapses the Space invite form')
   globalThis.fetch = fetch0
 }
 

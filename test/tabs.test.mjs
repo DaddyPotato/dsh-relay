@@ -975,5 +975,39 @@ await t('MemoryPanel: 项目记忆初始化 — start posts /memory/init, edit a
   })
 }
 
+await t('ChannelList: four channels, then a 还有 N 个频道 fold; the active channel always stays visible', async () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({ number: 30 + i, title: '#chan' + i, state: 'open' }))
+  const props = { channels: many, selected: null, onSelect() {} }
+  let tree = await mount(mod.ChannelList, props)
+  let s = show(tree)
+  assert(/chan0/.test(s) && /chan3/.test(s), 'only the first four channels are shown')
+  assert(!/chan4/.test(s) && !/chan5/.test(s), 'the rest are folded away')
+  const more = findButton(tree, /还有 2 个频道/)
+  assert(more, 'a quiet overflow line names the hidden count')
+  more.props.onClick()
+  tree = await settle(mod.ChannelList, props)
+  s = show(tree)
+  assert(/chan0/.test(s) && /chan5/.test(s), 'expanding shows all six')
+  const collapse = findButton(tree, /^收起$/)
+  assert(collapse, 'and offers a way to fold again')
+  collapse.props.onClick()
+  tree = await settle(mod.ChannelList, props)
+  assert(!/chan5/.test(show(tree)), '收起 folds it back to four')
+
+  tree = await mount(mod.ChannelList, { ...props, selected: 35 })
+  s = show(tree)
+  assert(/chan5/.test(s) && !/chan3/.test(s), 'the open channel takes the last visible slot instead of being hidden')
+
+  // Two repos of one Space both have a #1: the row key and the highlight must
+  // be repo-aware or the two rows collide in React.
+  const dup = [{ number: 1, title: '#甲', repo: 'x/a' }, { number: 1, title: '#乙', repo: 'x/b' }]
+  tree = await mount(mod.ChannelList, { channels: dup, selected: 1, selectedRepo: 'x/b', onSelect() {} })
+  s = show(tree)
+  assert(/甲/.test(s) && /乙/.test(s), 'both same-number rows render')
+  assert.equal(findAll(tree, (n) => n.type === 'button' && / is-active/.test(' ' + String(n.props?.className))).length, 1, 'only the repo-qualified selected row is highlighted')
+  const activeRow = findAll(tree, (n) => n.type === 'button' && / is-active/.test(' ' + String(n.props?.className)))[0]
+  assert(/乙/.test(show(activeRow)), 'the highlight lands on the right repo')
+})
+
 console.log(`tabs: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)

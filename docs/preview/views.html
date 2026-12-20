@@ -325,7 +325,11 @@ const sets = {
         '/channels': (url) => (url.includes(encodeURIComponent(P)) ? { channels: [] } : bodies['/channels'](url)),
         '/threads': (url) => (url.includes(encodeURIComponent(P)) ? { threads: [] } : bodies['/threads'](url)),
       },
-      after: (box) => click(box, '[aria-label="邀请进 Space"]'),
+      after: async (box) => {
+        click(box, '[aria-label="Space 操作"]')
+        await settle()
+        click(box, '[role="menuitem"]', '邀请进 Space')
+      },
     })
     // Channel invite: the candidates are the GitHub members of the org owning the repo.
     last(T, 'channels', 11)
@@ -360,7 +364,20 @@ const sets = {
     await frame('分支 · 读取失败', mod.BranchesPanel, { onBack() {} }, { over: { '/branches': { __status: 500, error: 'GitHub 500' } } })
   },
 }
-;(sets[set] || sets[1])().then(() => { document.title = 'ready' }).catch((e) => { console.error(e); window.__previewErrors.push(String(e && e.message)); document.title = 'ready' })
+
+// If anything went wrong while rendering, say so on the page — an empty
+// __previewErrors is the contract; a silent broken frame is the bug.
+function previewReport() {
+  if (!window.__previewErrors || !window.__previewErrors.length) return
+  const bar = document.createElement('pre')
+  bar.id = 'preview-errors'
+  bar.setAttribute('role', 'alert')
+  bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;margin:0;padding:10px 12px;border-radius:8px;background:#7a1a1a;color:#fff;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;max-height:40vh;overflow:auto'
+  bar.textContent = 'preview errors (' + window.__previewErrors.length + '):\n' + window.__previewErrors.join('\n')
+  document.body.appendChild(bar)
+}
+;(sets[set] || sets[1])().then(() => { document.title = 'ready'; previewReport() }).catch((e) => { console.error(e); window.__previewErrors.push(String(e && e.message)); document.title = 'ready'; previewReport() })
+
 </script>
 </body>
 </html>
