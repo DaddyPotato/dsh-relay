@@ -120,7 +120,25 @@ const applyRelayUpdate = async () => {
       }
     } catch { /* no profiles dir */ }
     if (!dir) return { ok: false, error: '没有找到通过 npm 安装的 DSH profile（本地 link 安装请在插件管理里更新）' }
-    const { stdout, stderr } = await execFileP('npm', ['install', '@dsh-relay/relay@latest', '--no-audit', '--no-fund'], { cwd: dir, timeout: 180000, maxBuffer: 1024 * 1024 })
+    // DSH profiles are pnpm projects (they also carry `link:` deps, which npm
+    // rejects with EUNSUPPORTEDPROTOCOL). Use the pnpm/node bundled with DSH's
+    // runtime, not whatever npm happens to be on PATH.
+    const rtBase = join(homedir(), '.dsh', 'dsh-runtimes')
+    let pnpmCli = '', nodeBin = ''
+    try {
+      for (const rt of await readdir(rtBase)) {
+        const cand = join(rtBase, rt, 'dependencies', 'pnpm', 'bin', 'pnpm.cjs')
+        if (!existsSync(cand)) continue
+        const nb = join(rtBase, rt, 'dependencies', 'node', 'bin', 'node')
+        pnpmCli = cand
+        nodeBin = existsSync(nb) ? nb : 'node'
+        break
+      }
+    } catch { /* no runtimes dir */ }
+    if (!pnpmCli) return { ok: false, error: '找不到 DSH 运行时的 pnpm（dsh-runtimes），请用插件管理更新' }
+    // DSH's pnpm policy has a minimumReleaseAge gate; a just-published version
+    // is too fresh for it, so the CLI bypass is needed for an explicit update.
+    const { stdout, stderr } = await execFileP(nodeBin, [pnpmCli, 'add', '@dsh-relay/relay@latest', '--config.minimum-release-age=0'], { cwd: dir, timeout: 180000, maxBuffer: 1024 * 1024 })
     return { ok: true, output: String(stdout || stderr || '').trim().split('\n').slice(-2).join(' '), restartRequired: true }
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) }
