@@ -171,18 +171,17 @@ assert_(/me\/new/.test(text), 'repository picker appears right after connecting'
   hooks = []; cursor = 0; pending = []
   const t = mod.SetupWizard({ api, onDone: () => {}, onSkip: () => { skipped++ }, sessionId: null })
   for (const h of pending) h.fn()
-  const skip = find(t, (n) => n.type === 'button' && (n.children ?? []).includes('暂时跳过，先看看'))
+  const skip = find(t, (n) => n.type === 'button' && (n.children ?? []).includes('跳过'))
   assert_(skip, 'a skip link exists at the bottom of the wizard')
   skip.props.onClick()
   assert_(skipped === 1, 'clicking it calls onSkip')
 }
-// ---- Case 7: the skipped panel explains the empty space and re-offers connect ----
+// ---- Case 7: the skipped panel says what is missing and re-offers connect ----
 {
   let connects = 0, inbox = 0
   const t = mod.DisconnectedPanel({ onConnect: () => { connects++ }, openInbox: () => { inbox++ } })
   const text2 = texts(t)
   assert_(/还没有连接代码托管账号/.test(text2), 'the skipped panel says what is missing')
-  assert_(/issue 和频道就会出现在这里/.test(text2), 'and what will appear once connected')
   const c = find(t, (n) => n.type === 'button' && (n.children ?? []).includes('连接账号'))
   assert_(c, 'it offers a 连接账号 button')
   c.props.onClick(); assert_(connects === 1, 'the button re-opens the wizard')

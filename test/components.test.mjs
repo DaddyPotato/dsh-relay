@@ -298,7 +298,7 @@ await t('TaskProposeForm: seeded title, flattened source preview, validates, pos
   const props = { repo: 'acme/frontend', number: 11, source, login: 'me', onDone: () => { done++ }, onCancel: () => { cancelled++ } }
   let tree = await mount(mod.TaskProposeForm, props)
   let s = show(tree)
-  assert(/转为任务/.test(s) && /现在什么都不会发出去/.test(s), 'form copy')
+  assert(/转为任务/.test(s), 'form title')
   assert(/来源：@you：登录页 要做 验证码/.test(s), 'source preview flattened to one line')
   const inputs = findAll(tree, (n) => n.type === 'input')
   assert.equal(inputs[0].props.value, '登录页 要做 验证码', 'title seeded and flattened')

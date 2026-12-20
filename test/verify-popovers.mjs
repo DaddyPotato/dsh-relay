@@ -318,7 +318,6 @@ assert.deepEqual(otherLabels, ['复制链接'], "someone else's message: only co
   let to = await openInvite(R10, mod10, orgA)
   const input = find(to, (n) => n.type === 'input' && /邮箱/.test(n.props.placeholder || ''))
   assert.ok(input, 'org repo: the input advertises email')
-  assert.ok(/dsh-relay/.test(JSON.stringify(find(to, byClass('rl-invite')))), 'org repo: the hint names the organization')
   // Type an email → submit → onInviteEmail, not onInvite.
   to = R10.render(mod10.ThreadView, { ...fx, viewerLogin: 'octocat', channelActions: orgA, inviteDraftOverride: undefined })
   input.props.onChange({ target: { value: 'new@example.com' } })

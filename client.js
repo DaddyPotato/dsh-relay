@@ -120,7 +120,6 @@ window.__ModuleLoader__.load({
       "收起": "Hide",
       "收起邀请": "Hide invite",
       "频道里的协作者都在了。": "Every collaborator is already in this channel.",
-      "还没有其他协作者，用 GitHub 用户名邀请：": "No other collaborators yet — invite by GitHub username:",
       "加粗": "Bold",
       "斜体": "Italic",
       "行内代码": "Inline code",
@@ -130,7 +129,6 @@ window.__ModuleLoader__.load({
       "发送（⌘/Ctrl + Enter）": "Send (⌘/Ctrl + Enter)",
       "发送": "Send",
       "把话接下去": "Pick up the thread",
-      "选一个频道，或开一个新话题。": "Choose a channel, or start a new topic.",
       "新建频道": "New channel",
       "新建 Issue": "New Issue",
       "标题不能为空": "Title cannot be empty",
@@ -222,19 +220,15 @@ window.__ModuleLoader__.load({
       "首次设置": "First-time setup",
       "接力": "Relay",
       "把仓库讨论搬进右侧栏": "Bring repo discussions into the sidebar",
-      "读 issue、回评论、让 Agent 帮你起草回复——不用离开 DSH。": "Read issues, reply, and let your Agent help draft responses — without leaving DSH.",
       "直接打开跟进": "Open Follow-ups",
       "账号": "Accounts",
       "要聊哪个仓库": "Which repository to open",
       "拉不到仓库列表：": "Could not load repository list: ",
       "这个账号下还没有仓库。": "No repositories on this account yet.",
       "仓库": "Repository",
-      "owner/name（Gitee 写 gitee:owner/name）": "owner/name (prefix Gitee as gitee:owner/name)",
       "手动输入仓库": "Enter repository manually",
-      "暂时跳过，先看看": "Skip for now and look around",
       "未连接": "Not connected",
       "还没有连接代码托管账号": "No code host account connected",
-      "连接 GitHub 或 Gitee 后，这个仓库的 issue 和频道就会出现在这里，Agent 也能读它们、帮你起草回复。": "Connect GitHub or Gitee and this repository’s issues and channels will appear here; your Agent can read them and draft replies.",
       "连接账号": "Connect account",
       "打开跟进": "Open Follow-ups",
       "聊天": "Chat",
@@ -322,7 +316,6 @@ window.__ModuleLoader__.load({
       "GitHub 仓库": "Repository",
       "PR 编号": "PR number",
       "原帖编号": "Thread number",
-      "关注路径（可选）": "Watch paths (optional)",
       "对方的 GitHub 账号": "Their GitHub username",
       "提醒时间": "Remind at",
       "询问时间": "Ask at",
@@ -372,7 +365,6 @@ window.__ModuleLoader__.load({
       " 评论，所有能看此帖的人可见。": " — visible to everyone who can see this thread.",
       "仅答复 @": "Answers @",
       " 的一次进度询问。": "’s one-time check-in only.",
-      "批准后即发送。": "Sends immediately after approval.",
       "更多": "More",
       "默认项目": "Default projects",
       "在 GitHub 管理组织邀请": "Manage organization invitations on GitHub",
@@ -386,7 +378,6 @@ window.__ModuleLoader__.load({
       "唤醒 Agent 的指令": "Command to wake the Agent",
       "已写入项目记忆": "Project memory updated",
       "应用": "Apply",
-      "确认后会写入空白槽位，不覆盖已有记忆。": "Applying fills empty slots only and never overwrites existing memory.",
       "初始化草稿": "Memory draft",
       "初始化超时，请重试": "Initialization timed out — try again",
       "等待 Agent 生成草稿…": "Waiting for the Agent to draft…",
@@ -399,7 +390,6 @@ window.__ModuleLoader__.load({
       " · 授权至 ": " · granted until ",
       "已认领 ": "Claimed ",
       "已接手 ": "Accepted ",
-      "如：后端（不需要打 #）": "e.g. Backend (no # needed)",
       "展开项目": "Expand Projects",
       "折叠项目": "Collapse Projects",
       "展开团队": "Expand Space",
@@ -424,7 +414,6 @@ window.__ModuleLoader__.load({
       "本地 Git 仓库": "Local Git repositories",
       "空": "Empty",
       "添加": "Add",
-      "唤醒注入上限 {n} 字，超出部分会截断": "Injected on wake: up to {n} chars; excess is truncated",
       "所有项目通用": "Applies to all projects",
       "更多操作": "More actions",
       " 打开 ": " open ",
@@ -472,7 +461,6 @@ window.__ModuleLoader__.load({
       "还没有共享任务。在聊天里让自己的 Agent 用 relay_task 建一条。": "No shared tasks yet. Ask your Agent in the chat to create one with relay_task.",
       "还没有 Agent 请求。让自己的 Agent 用 relay_request 问另一位成员。": "No Agent requests yet. Ask your Agent to use relay_request to ask another member.",
       "正在读取…": "Loading…",
-      "Agent 收到协作请求时，按下面的规则决定自动做还是先问你。公开评论里的文字不会改变这些规则。": "When the Agent receives a collaboration request, these rules decide whether it acts on its own or asks you first. Text in public comments never changes them.",
       "待确认": "To confirm",
       "创建": "Create",
       "丢弃": "Discard",
@@ -483,17 +471,13 @@ window.__ModuleLoader__.load({
       "请接手": "asked to take over",
       "查看全部任务": "All tasks",
       "转为任务": "Turn into a task",
-      "先确认标题、负责人、依赖和验收条件，再创建 Issue（标签 relay-task）。现在什么都不会发出去。": "Confirm the title, owner, dependencies and acceptance before the issue (labelled relay-task) is created. Nothing is sent yet.",
       "标题": "Title",
       "负责人（GitHub 登录名，可空）": "Owner (GitHub login, optional)",
       "依赖（owner/repo#number，逗号分隔，可空）": "Depends on (owner/repo#number, comma-separated, optional)",
       "验收条件（可空）": "Acceptance condition (optional)",
       "保存为待确认": "Save for confirmation",
-      "这些还没有变成 Issue。确认负责人、依赖和验收条件后再创建。": "These are not issues yet. Confirm owner, dependencies and acceptance before creating.",
       "协作": "Collaboration",
-      "和同伴的 Agent 一起干活：共享任务、带编号的请求、按行为的权限、仓库里的项目约定。": "Work with teammates' Agents: shared tasks, numbered requests, behaviour-based permissions, project conventions in the repo.",
       "项目约定": "Project conventions",
-      "团队已经确认的约定，所有成员的 Agent 都读同一份。": "Conventions the team has confirmed; every member's Agent reads the same text.",
       "待处理": "Pending",
       "没有待处理的通知。": "No pending notifications.",
       "放行给 Agent：送进对话处理，并跳到这条线程": "Approve for Agent: deliver to the conversation and open this thread",
@@ -504,7 +488,6 @@ window.__ModuleLoader__.load({
       "Issue / PR": "Issues & PRs",
       "语言": "Language",
       "跟随系统": "System",
-      "跟随系统时使用浏览器语言（{lang}）": "Use the browser language while on System ({lang})",
       "系统语言：": "System language: ",
       "中文": "中文",
       "English": "English",
@@ -512,32 +495,21 @@ window.__ModuleLoader__.load({
       "重试": "Retry",
       "主页": "Profile",
       "话题": "Topic",
-      "可选": "optional",
       "界面语言": "Interface language",
       "没能读出这条会话": "Couldn’t load this conversation",
       "回到当前项目": "Back to current project",
       "回到默认": "Back to default",
       "我的跟进": "My follow-ups",
       "还没有跟进。": "No follow-ups yet.",
-      "点「新建跟进」设一个提醒；到时间它会出现在这里。": "Set a reminder with “New follow-up”; it shows up here when it is due.",
-      "别人 @ 你、请求你评审或指派给你时，会先停在这里等你处理。": "Mentions, review requests and assignments wait here for you",
-      "Agent 起草回复、处理消息或改写记忆后，记录会留在这里。": "Replies the Agent drafted, messages it handled and memory it rewrote are recorded here.",
-      "在聊天里让自己的 Agent 用 relay_task 建一条。": "Ask your Agent in the chat to create one with relay_task.",
-      "让自己的 Agent 用 relay_request 问另一位成员。": "Ask your Agent to send one with relay_request.",
-      "会作为新 Issue 发到 {repo}": "Opens as a new issue in {repo}",
-      "频道是 {repo} 里的一个 issue，评论就是消息": "A channel is an issue in {repo}; its comments are the messages",
-      "最多 {n} 字": "Up to {n} characters",
-      "一句话说清要解决什么": "One line on what needs solving",
-      "背景、复现步骤、期望结果": "Context, steps to reproduce, what you expected",
-      "这个频道聊什么": "What this channel is for",
       "回到聊天": "Back to chat",
-      "有人拉你进仓库或组织时，会先停在这里等你回应。": "When someone invites you to a repository or an organization, it waits here for your answer.",
       "负责人": "Owner",
       "依赖": "Depends on",
       "验收条件": "Acceptance",
-      "GitHub 登录名，例如 chen": "GitHub login, e.g. chen",
       "owner/repo#number，逗号分隔": "owner/repo#number, comma-separated",
-      "在设置里添加默认仓库，或在带 git remote 的项目里打开接力。": "Add a default repository under 设置, or open Relay in a project that has a git remote."
+      "在设置里添加默认仓库，或在带 git remote 的项目里打开接力。": "Add a default repository under 设置, or open Relay in a project that has a git remote.",
+      "关注路径": "Watch paths",
+      "跳过": "Skip",
+      "已保存为待确认任务": "Saved as a task to confirm",
 }
     const RULES = [
       [/^(\d+)\s*分钟前$/, '$1 min ago'],
@@ -1672,7 +1644,6 @@ a.rl-btn { cursor: pointer; }
 .rl-page { flex: 1; min-height: 0; background: var(--rl-bg); }
 .rl-inbox-body { gap: 24px; }
 .rl-activity { gap: 2px; }
-.rl-page-intro { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.6; }
 /* A group is a flat surface block: the one way Soft Wave groups rows. */
 .rl-group { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--rl-r-lg); background: var(--rl-surface); }
 .rl-section-title { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
@@ -2121,7 +2092,6 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-welcome-mark svg { display: block; width: 58px; height: 58px; border-radius: var(--rl-r-lg); }
 .rl-welcome-copy { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
 .rl-welcome-title { font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
-.rl-welcome-sub { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; }
 .rl-welcome-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .rl-welcome-btn { min-height: 32px; }
 .rl-welcome-link { min-height: 32px; }
@@ -2131,16 +2101,13 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-welcome-conv { display: flex; flex-direction: column; gap: 2px; }
 .rl-welcome-conv-head { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; line-height: 1.4; }
 .rl-welcome-conv-body { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; overflow-wrap: anywhere; }
-.rl-welcome-conv-note { color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.5; }
 /* a form is a page, not a card: same gutter, same measure, visible labels */
 .rl-form-screen { flex: 1; min-height: 0; overflow-y: auto; padding: 4px var(--rl-gutter) 24px; display: flex; flex-direction: column; gap: 20px; }
 .rl-form-head { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
 .rl-form-title { font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
-.rl-form-sub { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.55; }
 .rl-form-body { display: flex; flex-direction: column; gap: 16px; }
 .rl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rl-label { display: flex; align-items: baseline; gap: 6px; color: var(--rl-ink); font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1.4; }
-.rl-optional { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; }
 .rl-input-title { padding: 9px 12px; font-size: var(--rl-fs-15); font-weight: 600; }
 .rl-form-textarea { min-height: 180px; }
 .rl-form-textarea-sm { min-height: 96px; }
@@ -2155,7 +2122,6 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-wizard-head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .rl-wizard-mark svg { display: block; width: 58px; height: 58px; border-radius: var(--rl-r-lg); }
 .rl-wizard-title { font-size: var(--rl-fs-18); font-weight: 700; line-height: 1.25; color: var(--rl-ink); }
-.rl-wizard-sub { color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.6; max-width: 34em; }
 .rl-wizard .rl-inbox-entry { width: auto; align-self: flex-start; margin: 4px 0 0; }
 .rl-wizard-section { display: flex; flex-direction: column; gap: 8px; }
 .rl-wizard-section-title { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; line-height: 1.4; }
@@ -2260,7 +2226,6 @@ button.rl-inbox-main { appearance: none; padding: 0; border: 0; background: tran
 .rl-setting-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: var(--rl-r-row); }
 .rl-setting-main { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .rl-setting-label { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; line-height: 1.4; }
-.rl-setting-hint { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; line-height: 1.5; }
 /* language as a segmented control: a base-coloured thumb, no accent noise */
 .rl-lang-opts { display: inline-flex; flex: 0 0 auto; gap: 2px; padding: 2px; border-radius: var(--rl-pill); background: var(--rl-surface-2); }
 .rl-lang-btn { appearance: none; min-height: 26px; padding: 0 10px; border: 0; border-radius: var(--rl-pill); background: transparent; color: var(--rl-muted); font-family: inherit; font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; white-space: nowrap; transition: background-color var(--rl-dur) var(--rl-ease); }
@@ -2322,7 +2287,6 @@ button.rl-inbox-main { appearance: none; padding: 0; border: 0; background: tran
 .rl-memory-init > .rl-notice { margin: 0 10px; }
 .rl-memory-init-draft { display: flex; flex-direction: column; gap: 12px; margin: 0 10px 10px; padding: 10px; border-radius: var(--rl-r-row); background: var(--rl-bg); }
 .rl-memory-init-draft-head { display: flex; flex-direction: column; gap: 2px; }
-.rl-memory-init-hint { color: var(--rl-muted); font-size: var(--rl-fs-11-5); line-height: 1.5; }
 .rl-memory-init-draft .rl-memory-textarea { min-height: 84px; background: var(--rl-surface-2); }
 .rl-memory-slots { display: flex; flex-direction: column; gap: 2px; }
 .rl-memory-slot { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--rl-r-row); transition: background-color var(--rl-dur) var(--rl-ease); }
@@ -2337,7 +2301,6 @@ button.rl-inbox-main { appearance: none; padding: 0; border: 0; background: tran
 .rl-memory-editor { display: flex; flex-direction: column; gap: 8px; }
 .rl-memory-textarea { width: 100%; min-height: 110px; resize: vertical; padding: 9px 11px; border: 1px solid var(--rl-rule-strong); border-radius: var(--rl-r-row); background: var(--rl-surface-2); color: var(--rl-ink); font-family: inherit; font-size: var(--rl-fs-13-5); line-height: 1.55; transition: border-color var(--rl-dur) var(--rl-ease), background-color var(--rl-dur) var(--rl-ease); }
 .rl-memory-slot-foot { display: flex; align-items: center; gap: 8px; }
-.rl-memory-budget { padding: 2px 10px 4px; color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .rl-memory-history summary { display: flex; align-items: center; gap: 6px; min-height: 26px; list-style: none; color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; }
 .rl-memory-history summary::-webkit-details-marker { display: none; }
 .rl-memory-history summary:hover { color: var(--rl-ink); }
@@ -3082,7 +3045,7 @@ a.rl-btn-mini { text-decoration: none; }
                       title: '把 @' + l + ' 加进频道', onClick: () => channelActions.onInvite(l),
                     }, '@' + l)),
                 )
-              : h('span', { className: 'rl-invite-hint' }, channelActions.members.length > 1 ? '频道里的协作者都在了。' : '还没有其他协作者，用 GitHub 用户名邀请：'),
+              : channelActions.members.length > 1 ? h('span', { className: 'rl-invite-hint' }, '频道里的协作者都在了。') : null,
             h('span', { className: 'rl-grow' }),
             h('button', { type: 'button', className: 'rl-btn rl-btn-mini rl-btn-ghost', onClick: () => { setInviteOpen(false); setInviteDraft('') }, 'aria-label': '收起邀请' }, '收起'),
           ),
@@ -3108,7 +3071,6 @@ a.rl-btn-mini { text-decoration: none; }
             }),
             h('button', { type: 'submit', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: channelActions.inviting || !inviteDraft.trim() }, channelActions.inviting ? '邀请中…' : '邀请'),
           ),
-          channelActions.org ? h('div', { className: 'rl-invite-hint' }, '填邮箱会把 TA 邀请进 ' + channelActions.org + ' 组织（GitHub 发邮件）；填用户名直接加进频道。') : null,
           channelActions.inviteNote ? h('div', { className: 'rl-invite-note', role: 'status' }, channelActions.inviteNote) : null,
         ) : null,
         repo && detail ? h(ThreadContextPanel, {
@@ -3215,7 +3177,6 @@ a.rl-btn-mini { text-decoration: none; }
           h('div', { className: 'rl-welcome-mark' }, h(RelayMark, { size: 58 })),
           h('div', { className: 'rl-welcome-copy' },
             h('h2', { className: 'rl-welcome-title' }, '把话接下去'),
-            h('p', { className: 'rl-welcome-sub' }, '选一个频道，或开一个新话题。'),
           ),
           h('div', { className: 'rl-welcome-actions' },
             h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-welcome-btn', onClick: onNewChannel }, '新建频道'),
@@ -3228,22 +3189,20 @@ a.rl-btn-mini { text-decoration: none; }
             h('span', { className: 'rl-welcome-conv-head' }, e.heading),
             h('span', { className: 'rl-welcome-conv-body' }, String(e.body || '').replace(/\s+/g, ' ').slice(0, 200)),
           ))),
-          h('div', { className: 'rl-welcome-conv-note' }, '团队已经确认的约定，所有成员的 Agent 都读同一份。'),
         ) : null,
       )
     }
 
     /**
-     * The one page the three forms share: a title, one intro line, labelled
-     * fields, the actions last. A form is a page on the reading measure, not a
+     * The one page the three forms share: a title, labelled fields, the
+     * actions last. A form is a page on the reading measure, not a
      * card, so its left edge is the thread's left edge.
      */
-    function FormPage({ title, intro, fields, error, actions }) {
+    function FormPage({ title, fields, error, actions }) {
       return h('div', { className: 'rl-main' },
         h('div', { className: 'rl-form-screen' },
           h('div', { className: 'rl-form-head' },
             h('h2', { className: 'rl-form-title' }, title),
-            intro ? h('p', { className: 'rl-form-sub' }, intro) : null,
           ),
           h('div', { className: 'rl-form-body' }, fields, error || null),
           h('div', { className: 'rl-form-foot' }, h('div', { className: 'rl-form-actions' }, actions)),
@@ -3251,9 +3210,9 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
     /** A labelled field. The label is visible; the control keeps its own aria-label. */
-    function Field({ label, optional, control }) {
+    function Field({ label, control }) {
       return h('label', { className: 'rl-field' },
-        h('span', { className: 'rl-label' }, label, optional ? h('span', { className: 'rl-optional' }, '可选') : null),
+        h('span', { className: 'rl-label' }, label),
         control,
       )
     }
@@ -3282,10 +3241,9 @@ a.rl-btn-mini { text-decoration: none; }
       return h(FormPage, {
         title: '新建 Issue',
         // Say where it lands: a comment in the wrong repo is the costliest mistake here.
-        intro: tr('会作为新 Issue 发到 {repo}', { repo }),
         fields: [
-          h(Field, { key: 'title', label: '标题', control: h('input', { className: 'rl-input rl-input-title', placeholder: '一句话说清要解决什么', 'aria-label': '标题', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }) }),
-          h(Field, { key: 'body', label: '正文', optional: true, control: h('textarea', { className: 'rl-textarea rl-form-textarea', placeholder: '背景、复现步骤、期望结果', 'aria-label': '正文', value: body, onChange: (e) => setBody(e.target.value) }) }),
+          h(Field, { key: 'title', label: '标题', control: h('input', { className: 'rl-input rl-input-title', 'aria-label': '标题', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }) }),
+          h(Field, { key: 'body', label: '正文', control: h('textarea', { className: 'rl-textarea rl-form-textarea', 'aria-label': '正文', value: body, onChange: (e) => setBody(e.target.value) }) }),
         ],
         error: err ? h('div', { className: 'rl-form-error', role: 'alert' }, '创建失败：' + err) : null,
         actions: [
@@ -3370,10 +3328,9 @@ a.rl-btn-mini { text-decoration: none; }
 
       return h(FormPage, {
         title: '新建频道',
-        intro: tr('频道是 {repo} 里的一个 issue，评论就是消息', { repo }),
         fields: [
-          h(Field, { key: 'name', label: '频道名', control: h('input', { className: 'rl-input rl-input-title', placeholder: '如：后端（不需要打 #）', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }) }),
-          h(Field, { key: 'topic', label: '话题', optional: true, control: h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: '这个频道聊什么', 'aria-label': '话题', value: topic, onChange: (e) => setTopic(e.target.value) }) }),
+          h(Field, { key: 'name', label: '频道名', control: h('input', { className: 'rl-input rl-input-title', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }) }),
+          h(Field, { key: 'topic', label: '话题', control: h('textarea', { className: 'rl-textarea rl-form-textarea-sm', 'aria-label': '话题', value: topic, onChange: (e) => setTopic(e.target.value) }) }),
         ],
         error: err ? h('div', { className: 'rl-form-error', role: 'alert' }, '创建失败：' + err) : null,
         actions: [
@@ -3407,8 +3364,8 @@ a.rl-btn-mini { text-decoration: none; }
       return h(FormPage, {
         title: '编辑频道',
         fields: [
-          h(Field, { key: 'name', label: '频道名', control: h('input', { className: 'rl-input rl-input-title', placeholder: '如：后端（不需要打 #）', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value) }) }),
-          h(Field, { key: 'topic', label: '话题', optional: true, control: h('textarea', { className: 'rl-textarea rl-form-textarea-sm', placeholder: '这个频道聊什么', 'aria-label': '话题', value: topic, onChange: (e) => setTopic(e.target.value) }) }),
+          h(Field, { key: 'name', label: '频道名', control: h('input', { className: 'rl-input rl-input-title', 'aria-label': '频道名', value: title, onChange: (e) => setTitle(e.target.value) }) }),
+          h(Field, { key: 'topic', label: '话题', control: h('textarea', { className: 'rl-textarea rl-form-textarea-sm', 'aria-label': '话题', value: topic, onChange: (e) => setTopic(e.target.value) }) }),
         ],
         error: err ? h('div', { className: 'rl-form-error', role: 'alert' }, '保存失败：' + err) : null,
         actions: [
@@ -3619,7 +3576,6 @@ a.rl-btn-mini { text-decoration: none; }
       const [meRepo, setMeRepo] = useState('')
       const [contexts, setContexts] = useState([])
       const [drafts, setDrafts] = useState({})
-      const [budgets, setBudgets] = useState({})
       const [editingKey, setEditingKey] = useState('')
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
@@ -3660,7 +3616,6 @@ a.rl-btn-mini { text-decoration: none; }
           const list = (d && Array.isArray(d.contexts)) ? d.contexts : []
           setContexts(list)
           setMaxChars((d && d.limits && d.limits.maxSlotChars) || 4000)
-          setBudgets((d && d.limits && d.limits.budgets) || {})
           const next = {}
           for (const ctx of list) for (const slot of ctx.slots || []) next[ctx.scope + ':' + slot.slot] = slot.content || ''
           setDrafts(next)
@@ -3778,7 +3733,6 @@ a.rl-btn-mini { text-decoration: none; }
             init.status === 'ready' && initDraft ? h('div', { className: 'rl-memory-init-draft' },
               h('div', { className: 'rl-memory-init-draft-head' },
                 h('span', { className: 'rl-memory-slot-label' }, '初始化草稿'),
-                h('span', { className: 'rl-memory-init-hint' }, '确认后会写入空白槽位，不覆盖已有记忆。'),
               ),
               MEMORY_INIT_SLOT_KEYS.map((slot) => h('label', { key: slot, className: 'rl-field' },
                 h('span', { className: 'rl-label' }, MEMORY_SLOT_NAMES.workspace[slot] || slot),
@@ -3799,7 +3753,6 @@ a.rl-btn-mini { text-decoration: none; }
           // Each scope is one flat group; its slots are rows inside it. Only the
           // slot being edited lifts to an inset, so the page rests as text.
           ordered.map((ctx) => {
-            const budget = Number((budgets && budgets[ctx.scope]) || 0)
             const note = ctx.scope === 'personal'
               ? '所有项目通用'
               : ctx.scope === 'workspace'
@@ -3832,7 +3785,6 @@ a.rl-btn-mini { text-decoration: none; }
                     ? h('div', { className: 'rl-memory-editor' },
                         h('textarea', {
                           className: 'rl-memory-textarea', value: draft, 'aria-label': slot.label, autoFocus: true,
-                          placeholder: tr('最多 {n} 字', { n: maxChars }),
                           onChange: (e) => setDrafts((prev) => ({ ...prev, [key]: e.target.value })),
                         }),
                         h('div', { className: 'rl-memory-slot-foot' },
@@ -3862,7 +3814,6 @@ a.rl-btn-mini { text-decoration: none; }
                     : h('div', { className: 'rl-memory-preview' + (content.trim() ? '' : ' is-empty') }, content.trim() || '空'),
                 )
               })),
-              budget ? h('div', { className: 'rl-memory-budget' }, tr('唤醒注入上限 {n} 字，超出部分会截断', { n: budget })) : null,
             )
           }),
         ),
@@ -4012,8 +3963,7 @@ a.rl-btn-mini { text-decoration: none; }
             ? h(SkeletonList)
             : entries.length === 0
               ? h('div', { className: 'rl-empty' },
-                  h('span', { className: 'rl-empty-title' }, '还没有 Agent 动态。'),
-                  h('span', { className: 'rl-empty-hint' }, 'Agent 起草回复、处理消息或改写记忆后，记录会留在这里。'))
+                  h('span', { className: 'rl-empty-title' }, '还没有 Agent 动态。'))
               : entries.map((e) => {
                   const iso = new Date(e.at).toISOString()
                   return h('article', { key: e.id, className: 'rl-activity-item' },
@@ -4162,7 +4112,6 @@ a.rl-btn-mini { text-decoration: none; }
             // First run is the panel's welcome state, so it opens on the mark.
             h('div', { className: 'rl-wizard-mark' }, h(RelayMark, { size: 58 })),
             h('div', { className: 'rl-wizard-title' }, '把仓库讨论搬进右侧栏'),
-            h('div', { className: 'rl-wizard-sub' }, '读 issue、回评论、让 Agent 帮你起草回复——不用离开 DSH。'),
             openInbox ? h('button', { type: 'button', className: 'rl-inbox-entry', onClick: openInbox }, h(InboxIcon, { size: 16 }), '直接打开跟进') : null,
           ),
 
@@ -4190,7 +4139,7 @@ a.rl-btn-mini { text-decoration: none; }
                 : h('div', { className: 'rl-wizard-hint' }, reposError ? '拉不到仓库列表：' + reposError : '这个账号下还没有仓库。'),
             manualOpen
               ? h('div', { className: 'rl-row' },
-                  h('input', { className: 'rl-input', 'aria-label': '仓库', placeholder: 'owner/name（Gitee 写 gitee:owner/name）', value: manual, onChange: (e) => setManual(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && manual.trim()) pickRepo(manual.trim()) } }),
+                  h('input', { className: 'rl-input', 'aria-label': '仓库', placeholder: 'owner/name', value: manual, onChange: (e) => setManual(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && manual.trim()) pickRepo(manual.trim()) } }),
                   h('button', { type: 'button', className: 'rl-btn', disabled: busy || !manual.trim(), onClick: () => pickRepo(manual.trim()) }, '打开'),
                 )
               : h('button', { type: 'button', className: 'rl-wizard-link', onClick: () => setManualOpen(true) }, '手动输入仓库'),
@@ -4198,17 +4147,17 @@ a.rl-btn-mini { text-decoration: none; }
 
           error ? h('div', { className: 'rl-wizard-error', role: 'alert' }, error) : null,
           note ? h('div', { className: 'rl-wizard-note', role: 'status' }, note) : null,
-          // An out: the wizard is not a wall. Skipping lands on an empty panel
-          // that explains what will appear here and keeps one-tap re-entry.
-          onSkip ? h('button', { type: 'button', className: 'rl-wizard-link rl-wizard-skip', onClick: onSkip }, '暂时跳过，先看看') : null,
+          // An out: the wizard is not a wall. Skipping lands on the empty panel,
+          // which keeps one-tap re-entry.
+          onSkip ? h('button', { type: 'button', className: 'rl-wizard-link rl-wizard-skip', onClick: onSkip }, '跳过') : null,
         ),
         openSettings ? h(SettingsGear, { onClick: openSettings }) : null,
       )
     }
 
     /**
-     * What a skipped (or otherwise unconnected) panel shows: where threads
-     * will appear, and the one action that gets there.
+     * What a skipped (or otherwise unconnected) panel shows: the fact that no
+     * account is connected, and the one action that gets there.
      */
     function DisconnectedPanel({ onConnect, openInbox, openSettings }) {
       return h('div', { className: 'rl-root rl-disconnected', role: 'region', 'aria-label': '未连接' },
@@ -4216,7 +4165,6 @@ a.rl-btn-mini { text-decoration: none; }
           h('div', { className: 'rl-wizard-head' },
             h('div', { className: 'rl-wizard-mark' }, h(RelayMark, { size: 58 })),
             h('div', { className: 'rl-wizard-title' }, '还没有连接代码托管账号'),
-            h('div', { className: 'rl-wizard-sub' }, '连接 GitHub 或 Gitee 后，这个仓库的 issue 和频道就会出现在这里，Agent 也能读它们、帮你起草回复。'),
           ),
           h('div', { className: 'rl-row rl-disconnected-actions' },
             h('button', { type: 'button', className: 'rl-btn rl-btn-primary', onClick: onConnect }, '连接账号'),
@@ -4312,7 +4260,6 @@ a.rl-btn-mini { text-decoration: none; }
       const actions = (usage && Array.isArray(usage.actions) ? usage.actions : []).slice(0, 20)
       const repoList = (status && Array.isArray(status.repos) ? status.repos : [])
       const pref = (props && props.langPref) || readLangPref()
-      const displayLang = (props && props.lang) || activeLang()
       const navRow = ([key, label]) => h('button', {
         type: 'button', className: 'rl-nav-row',
         onClick: () => props && typeof props.onOpenView === 'function' && props.onOpenView(key),
@@ -4332,7 +4279,6 @@ a.rl-btn-mini { text-decoration: none; }
               h('div', { className: 'rl-setting-row' },
                 h('div', { className: 'rl-setting-main' },
                   h('span', { className: 'rl-setting-label' }, '界面语言'),
-                  h('span', { className: 'rl-setting-hint' }, tr('跟随系统时使用浏览器语言（{lang}）', { lang: displayLang === 'en' ? 'English' : '中文' })),
                 ),
                 h('div', { className: 'rl-lang-opts', role: 'group', 'aria-label': '语言' },
                   [['system', '跟随系统'], ['zh', '中文'], ['en', 'English']].map(([id, label]) => h('button', {
@@ -4406,7 +4352,6 @@ a.rl-btn-mini { text-decoration: none; }
           ),
           h('section', { className: 'rl-settings-section' },
             h('h3', { className: 'rl-section-title' }, '协作'),
-            h('p', { className: 'rl-page-intro' }, '和同伴的 Agent 一起干活：共享任务、带编号的请求、按行为的权限、仓库里的项目约定。'),
             h('div', { className: 'rl-group' },
               [['tasks', '任务'], ['requests', 'Agent 请求'], ['permissions', '权限']].map(navRow),
             ),
@@ -5504,7 +5449,7 @@ a.rl-btn-mini { text-decoration: none; }
               : mode === 'channels' && editingChannel && detail
                 ? h(ChannelEditForm, { repo, detail, onDone: onChannelEdited, onCancel: () => setEditingChannel(false) })
                 : taskSeed
-                  ? h(TaskProposeForm, { repo, number: detail ? detail.number : '', source: taskSeed, login: currentViewer && currentViewer.login, onDone: () => { setTaskSeed(null); setDraftNote('已保存为待确认任务，到「任务」里确认后才会创建 Issue') }, onCancel: () => setTaskSeed(null) })
+                  ? h(TaskProposeForm, { repo, number: detail ? detail.number : '', source: taskSeed, login: currentViewer && currentViewer.login, onDone: () => { setTaskSeed(null); setDraftNote('已保存为待确认任务') }, onCancel: () => setTaskSeed(null) })
                 : mode !== 'channels' && newOpen
                   ? h(NewIssueForm, { repo, onDone: onIssueCreated, onCancel: () => setNewOpen(false) })
                   : selected == null && !detail && !detailLoading && !detailError && !newOpen && !newChannelOpen
@@ -5681,9 +5626,9 @@ a.rl-btn-mini { text-decoration: none; }
         field('title', '私人标题', { maxLength: 160, autoFocus: true }),
         !local ? h('div', { className: 'rl-follow-pair' },
           field('repo', 'GitHub 仓库', { placeholder: 'owner/repo' }),
-          field('number', kind === 'merge' ? 'PR 编号' : '原帖编号', { pattern: '[1-9][0-9]*', inputMode: 'numeric', placeholder: '42' })) : null,
-        kind === 'merge' ? field('paths', '关注路径（可选）', { required: false, placeholder: 'src/auth/, docs/login.md' }) : null,
-        ['ask', 'share', 'handoff'].includes(kind) ? field('peer', '对方的 GitHub 账号', { placeholder: '@chen' }) : null,
+          field('number', kind === 'merge' ? 'PR 编号' : '原帖编号', { pattern: '[1-9][0-9]*', inputMode: 'numeric' })) : null,
+        kind === 'merge' ? field('paths', '关注路径', { required: false, placeholder: 'src/auth/, docs/login.md' }) : null,
+        ['ask', 'share', 'handoff'].includes(kind) ? field('peer', '对方的 GitHub 账号') : null,
         timed ? field('at', { remind: '提醒时间', ask: '询问时间', share: '答复授权截止时间' }[kind], { type: 'datetime-local' }) : null,
         !['remind', 'merge', 'ask'].includes(kind) ? field('answer', '公开评论内容', { maxLength: 300, key: kind }) : null,
         error ? h('div', { className: 'rl-form-error', role: 'alert' }, error) : null,
@@ -5780,7 +5725,7 @@ a.rl-btn-mini { text-decoration: none; }
         r.paths && r.reason === 'merged' ? h('div', { className: 'rl-follow-text' }, r.affected == null ? '未能核对文件变更' :
           r.affected.length ? `涉及 ${r.affectedCount} 条路径：\n${r.affected.join('\n')}${r.affectedCount > r.affected.length ? '\n仅显示前 20 条' : ''}` : '未改动关注路径') : null,
         approval ? h('span', { className: 'rl-inbox-meta' }, '以 @' + r.login + ' 评论，所有能看此帖的人可见。',
-          r.kind === 'share' ? '仅答复 @' + r.peer + ' 的一次进度询问。' : note ? '批准后即发送。' : '') : null,
+          r.kind === 'share' ? '仅答复 @' + r.peer + ' 的一次进度询问。' : '') : null,
         r.reason === 'answered' ? h('div', { className: 'rl-follow-text' }, r.answer) : null,
         h('div', { className: 'rl-follow-actions' },
           approval ? button('允许一次', 'approve') : null,
@@ -5813,12 +5758,11 @@ a.rl-btn-mini { text-decoration: none; }
       }
       return h(FormPage, {
         title: '转为任务',
-        intro: '先确认标题、负责人、依赖和验收条件，再创建 Issue（标签 relay-task）。现在什么都不会发出去。',
         fields: [
           h(Field, { key: 'title', label: '标题', control: h('input', { className: 'rl-input rl-input-title', 'aria-label': '标题', value: title, onChange: (e) => setTitle(e.target.value), autoFocus: true }) }),
-          h(Field, { key: 'owner', label: '负责人', optional: true, control: h('input', { className: 'rl-input', 'aria-label': '负责人', placeholder: 'GitHub 登录名，例如 chen', value: owner, onChange: (e) => setOwner(e.target.value) }) }),
-          h(Field, { key: 'deps', label: '依赖', optional: true, control: h('input', { className: 'rl-input', 'aria-label': '依赖', placeholder: 'owner/repo#number，逗号分隔', value: deps, onChange: (e) => setDeps(e.target.value) }) }),
-          h(Field, { key: 'acceptance', label: '验收条件', optional: true, control: h('input', { className: 'rl-input', 'aria-label': '验收条件', value: acceptance, onChange: (e) => setAcceptance(e.target.value) }) }),
+          h(Field, { key: 'owner', label: '负责人', control: h('input', { className: 'rl-input', 'aria-label': '负责人', value: owner, onChange: (e) => setOwner(e.target.value) }) }),
+          h(Field, { key: 'deps', label: '依赖', control: h('input', { className: 'rl-input', 'aria-label': '依赖', placeholder: 'owner/repo#number，逗号分隔', value: deps, onChange: (e) => setDeps(e.target.value) }) }),
+          h(Field, { key: 'acceptance', label: '验收条件', control: h('input', { className: 'rl-input', 'aria-label': '验收条件', value: acceptance, onChange: (e) => setAcceptance(e.target.value) }) }),
           source.body ? h('p', { key: 'source', className: 'rl-form-note' }, '来源：@' + source.author + '：' + String(source.body).replace(/\s+/g, ' ').slice(0, 120)) : null,
         ],
         error: err ? h('div', { className: 'rl-form-error', role: 'alert' }, err) : null,
@@ -5886,7 +5830,6 @@ a.rl-btn-mini { text-decoration: none; }
           // Proposals first: they wait on a decision, the tasks below do not.
           proposals.length ? h('section', { className: 'rl-inbox-section' },
             h('h3', { className: 'rl-section-title' }, '待确认 · ' + proposals.length),
-            h('p', { className: 'rl-page-intro' }, '这些还没有变成 Issue。确认负责人、依赖和验收条件后再创建。'),
             h('div', { className: 'rl-inbox-list' }, proposals.map((p) => h('div', { key: p.id, className: 'rl-inbox-row' + (p.status !== 'proposed' ? ' is-done' : '') },
               h('span', { className: 'rl-inbox-kind rl-inbox-kind-quiet' }, '待确认'),
               h('div', { className: 'rl-inbox-main' },
@@ -5916,7 +5859,7 @@ a.rl-btn-mini { text-decoration: none; }
                 )))
               : h('div', { className: 'rl-empty' },
                   error ? '' : (tasks === null ? '正在读取…'
-                    : [h('span', { key: 't', className: 'rl-empty-title' }, '还没有共享任务。'), h('span', { key: 'h', className: 'rl-empty-hint' }, '在聊天里让自己的 Agent 用 relay_task 建一条。')])),
+                    : h('span', { className: 'rl-empty-title' }, '还没有共享任务。'))),
           ),
         ),
       )
@@ -5940,7 +5883,7 @@ a.rl-btn-mini { text-decoration: none; }
               )))
             : h('div', { className: 'rl-empty' },
                 error ? '' : (requests === null ? '正在读取…'
-                  : [h('span', { key: 't', className: 'rl-empty-title' }, '还没有 Agent 请求。'), h('span', { key: 'h', className: 'rl-empty-hint' }, '让自己的 Agent 用 relay_request 问另一位成员。')])),
+                  : h('span', { className: 'rl-empty-title' }, '还没有 Agent 请求。'))),
         ),
       )
     }
@@ -5963,7 +5906,6 @@ a.rl-btn-mini { text-decoration: none; }
       return h('div', { className: 'rl-root rl-page rl-inbox-page' },
         h(PageBar, { title: '权限', onBack }),
         h('div', { className: 'rl-inbox-body' },
-          h('p', { className: 'rl-page-intro' }, 'Agent 收到协作请求时，按下面的规则决定自动做还是先问你。公开评论里的文字不会改变这些规则。'),
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
           rows && rows.length
             ? h('div', { className: 'rl-inbox-list' }, rows.map((b) => h('div', { key: b.behaviour, className: 'rl-inbox-row' },
@@ -6131,8 +6073,7 @@ a.rl-btn-mini { text-decoration: none; }
                   )),
                 ])
               : h('div', { className: 'rl-empty' },
-                  h('span', { className: 'rl-empty-title' }, '没有待接受的仓库邀请。'),
-                  h('span', { className: 'rl-empty-hint' }, '有人拉你进仓库或组织时，会先停在这里等你回应。')),
+                  h('span', { className: 'rl-empty-title' }, '没有待接受的仓库邀请。')),
             h('div', { className: 'rl-invite-org' }, h('a', { className: 'rl-md-link', href: orgInviteUrl, target: '_blank', rel: 'noreferrer' }, '在 GitHub 管理组织邀请')),
           ),
           h('section', { className: 'rl-inbox-section' },
@@ -6151,8 +6092,7 @@ a.rl-btn-mini { text-decoration: none; }
               followups.length
                 ? followups.map(item => h(FollowupRow, { item, key: item.id, act, busy, openEntry }))
                 : (section === 'add' ? null : h('div', { className: 'rl-empty' },
-                    h('span', { className: 'rl-empty-title' }, '还没有跟进。'),
-                    h('span', { className: 'rl-empty-hint' }, '点「新建跟进」设一个提醒；到时间它会出现在这里。'))),
+                    h('span', { className: 'rl-empty-title' }, '还没有跟进。'))),
             ),
           ),
           // Standing state, not an event: tasks blocked on a dependency or
@@ -6174,8 +6114,7 @@ a.rl-btn-mini { text-decoration: none; }
               ? h(SkeletonList, { rows: 2 })
               : inbox.length === 0
                 ? h('div', { className: 'rl-empty' },
-                    h('span', { className: 'rl-empty-title' }, '没有待处理的通知。'),
-                    h('span', { className: 'rl-empty-hint' }, '别人 @ 你、请求你评审或指派给你时，会先停在这里等你处理。'))
+                    h('span', { className: 'rl-empty-title' }, '没有待处理的通知。'))
                 : h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: e.seq, className: 'rl-inbox-row' },
                     h('span', { className: 'rl-inbox-kind' }, INBOX_REASONS[e.reason] || e.reason || '通知'),
                     h('button', { type: 'button', className: 'rl-inbox-main', onClick: () => openEntry(e) },
