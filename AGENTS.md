@@ -1,0 +1,43 @@
+# AGENTS.md
+
+Instructions for coding agents working in this repository.
+
+## What this repository is
+
+**dsh-relay · 接力** — a DSH (DeepSeek Harness) plugin. Host: `index.js` + `lib/` (Node ESM, no build). Browser: `client.js` (React-style `h()` calls, no build step — loaded by DSH). It turns GitHub / Gitee issues and pull requests into Slack-like channels, and adds shared Tasks, Agent Requests, project conventions, memory, follow-ups and behaviour-based permissions.
+
+## Read first
+
+- [docs/MANIFESTO.md](docs/MANIFESTO.md) — why this exists, and what "done" means
+- [docs/COMMUNITY.md](docs/COMMUNITY.md) — the problem, the WoW-guild breakdown, AI & organisational structure, licence
+- [docs/DETAIL.md](docs/DETAIL.md) — behaviour, configuration, limits
+- [docs/PARKING.md](docs/PARKING.md) — parked ideas; issues labelled `on hold` are **not** to be started
+- `docs/superpowers/plans`, `docs/superpowers/specs` — plans and designs
+
+## Run the tests
+
+```sh
+bash test/run.sh
+```
+
+Needs `DSH_NODE_EXECUTABLE` (the running DSH Electron is used as Node), the DSH resolve hook, and local mock GitHub / Gitee servers; no real token. Tests are plain Node scripts in `test/*.test.mjs`; register new ones in `test/run.sh`.
+
+## Conventions
+
+- **DCO**: every commit must be signed off — `git commit -s`.
+- No new dependencies, no build step, plain ESM JavaScript.
+- UI source strings are Chinese; the client's runtime translation layer maps them to English (add both).
+- Test behaviour, not implementation. Run `bash test/run.sh` before claiming success.
+- Issue labels that matter: `relay-task` (shared task; hidden JSON block at the end of the body), `on hold` (do not start), `good first issue` (welcome).
+
+## Where things live
+
+- `index.js` — Host plugin entry: config, tools, commands, inbox, follow-ups, `/api` wiring
+- `client.js` — browser plugin: right-sidebar panel, views, forms
+- `lib/` — provider clients, chat service, tasks, requests, permissions, conventions, watchers, memory…
+- `test/` — Node test scripts
+- `docs/` — documentation
+
+## Find work / contribute
+
+See [docs/ONBOARDING.md](docs/ONBOARDING.md). Issues: <https://github.com/dsh-relay/dsh-relay/issues> (skip `on hold`; `good first issue` ones are a good start).

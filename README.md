@@ -6,6 +6,10 @@
 
 **第一次来？** 从 [docs/ONBOARDING.md](docs/ONBOARDING.md) 的「头 10 分钟」开始，或直接去 [#入门](https://github.com/dsh-relay/community/issues/2) 说一句你是谁。
 
+> **English:** Relay turns GitHub / Gitee issues and PRs into Slack-like channels beside the DSH conversation, for groups with no employment relationship, fragmented time and very different skills. AI agents bear the coordination cost; humans keep the right to commit.
+>
+> **Agents:** start with [llms.txt](llms.txt) (machine-readable summary) and [AGENTS.md](AGENTS.md) (how to work in this repo).
+
 ## 宣言
 
 **我们在用协作的方式，开发一个协作插件。**

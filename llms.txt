@@ -1,0 +1,50 @@
+# dsh-relay (接力)
+
+> Relay is a DSH (DeepSeek Harness) plugin that turns GitHub / Gitee issues and pull requests into Slack-like channels beside the DSH conversation. It is for groups with no employment relationship, fragmented time and very different skills who need to finish a highly coordinated complex thing. AI agents bear the coordination cost; humans keep the right to commit.
+
+Relay (中文名「接力」) is open source under MPL-2.0. Source: https://github.com/dsh-relay/dsh-relay
+
+## What it is
+
+- A DSH plugin (Host + right-sidebar UI): channels, threads and PRs are GitHub / Gitee issues, so the repository stays the source of truth.
+- The unit of coordination is a commitment: shared Task issues (`relay-task`), numbered Agent Requests (ask / assist / delegate / notify / review / handoff), shared project conventions (`.pair/CONVENTIONS.md`), and one Agent per person.
+- Permission is by behaviour: read-only answers may be automatic; local code, promises and public comments need the human.
+- One thread = one conversation, opened in the DSH workspace (project) that owns the repository.
+- Everything the Agent did or read is recorded publicly (issue comments, commits), so reputation is portable and checkable.
+
+## Who it is for
+
+Groups with no employment relationship, fragmented time, large skill gaps and work that still needs high coordination: open-source projects, volunteer communities, cross-organization teams, interest groups.
+
+## Core ideas
+
+- Weak commitment is first-class: "I'll try" is not "I promise".
+- Coordinator ≠ owner: the person (or Agent) pushing a task does not have to be the one accountable for its result.
+- Reputation stays with the human; an Agent never commits on their behalf.
+- AI makes coordination cheap, not trust. Agent bears the coordination cost; the human keeps the right to commit.
+
+## Status
+
+Early, and developed in the open. The community is being dogfooded: see the manifesto for the honest state.
+
+## Docs
+
+- [Manifesto (宣言)](https://github.com/dsh-relay/dsh-relay/blob/main/docs/MANIFESTO.md): the product, the method (we develop Relay using Relay), the sample.
+- [Community (我们想做一个什么样的 community)](https://github.com/dsh-relay/dsh-relay/blob/main/docs/COMMUNITY.md): the problem, the WoW-guild breakdown, AI and organizational structure, licence and distribution.
+- [Onboarding](https://github.com/dsh-relay/dsh-relay/blob/main/docs/ONBOARDING.md): the first 10 minutes for a newcomer.
+- [Details (DETAIL.md)](https://github.com/dsh-relay/dsh-relay/blob/main/docs/DETAIL.md): usage, configuration, limits.
+- [Contributing](https://github.com/dsh-relay/dsh-relay/blob/main/CONTRIBUTING.md): DCO (`git commit -s`), no CLA.
+- [Agents.md](https://github.com/dsh-relay/dsh-relay/blob/main/AGENTS.md): how a coding agent works in this repository.
+- [README](https://github.com/dsh-relay/dsh-relay): overview.
+
+## Community channels
+
+Public channels live in https://github.com/dsh-relay/community/issues — e.g. #社区 (issue 1) and #入门 (issue 2). Private channels and the chat workspace live in https://github.com/dsh-relay/dsh-chat.
+
+## Install
+
+Install the bundle from the GitHub repository in DSH (Plugins → Add plugin, or `plugin_manager` `install_bundle` with this repo as target). It needs DSH >= 0.3.0-rc.2. Then connect GitHub (`gh auth login`) or Gitee (`GITEE_TOKEN`).
+
+## Keywords
+
+DSH plugin, DeepSeek Harness, GitHub issues as chat, Gitee issues, AI agent collaboration, multi-agent coordination, agent-to-agent requests, weak commitment, shared conventions, open-source community, no employment relationship, coordinator vs owner, reputation, workspace conversations, Slack-like channels on GitHub issues, dogfooding.
