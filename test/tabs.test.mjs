@@ -364,6 +364,32 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert.equal(mod.withDeletedTombstones([{ id: 1 }]).length, 1, 'a deleted leaf with no replies cannot be reconstructed from GitHub')
   })
 
+  await t('ThreadView: loads an earlier page on demand and keeps it above the latest comments', async () => {
+    const asked = []
+    const props = {
+      detail: {
+        ...detail,
+        comments: [{ id: 120, author: 'me', body: 'latest comment', createdAt: '2026-12-19T09:00:00Z', url: 'u120' }],
+        commentsPage: 2, hasEarlier: true,
+      },
+      onLoadEarlier: async (page) => {
+        asked.push(page)
+        return { repo: 'acme/chat', number: 11, page: 1, hasEarlier: false, comments: [{ id: 110, author: 'old', body: 'earlier root', createdAt: '2026-12-19T08:00:00Z', url: 'u110' }] }
+      },
+    }
+    let tree = await mount(P, props)
+    assert(/latest comment/.test(show(tree)) && !/earlier root/.test(show(tree)), 'only the latest page is loaded initially')
+    const load = findButton(tree, /加载更早的 100 条/)
+    assert(load, 'the earlier-page button is shown when the thread has older comments')
+    load.props.onClick()
+    tree = await settle(P, props)
+    assert.deepEqual(asked, [1], 'asks the Host for the previous page')
+    const all = show(tree)
+    assert(/earlier root/.test(all) && /latest comment/.test(all), 'older and newer comments are both shown')
+    assert(all.indexOf('earlier root') < all.indexOf('latest comment'), 'earlier comments stay above newer ones')
+    assert(!/加载更早的 100 条/.test(all), 'the button disappears once no earlier page remains')
+  })
+
   await t('ThreadView: edit own comment → save posts /comment/update; delete asks then posts /comment/delete', async () => {
     let tree = await mount(P, {})
     const more = findAll(tree, (n) => n.type === 'button' && n.props['aria-label'] === '更多操作')[0]
@@ -419,6 +445,24 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert(/正在|rl-skel/.test(flat(loadingTree)), 'loading state renders a skeleton')
     const err = await mount(P, { error: 'boom', detail: null })
     assert(/boom/.test(show(err)), 'error state renders the message')
+  })
+
+  await t('ThreadView: an empty channel shows its name and topic once', async () => {
+    const topic = '后端 / 协议 / 数据相关的讨论。'
+    const channelActions = {
+      subscribed: true, onToggleSub() {}, members: ['me'], collaborators: [], inviting: false,
+      inviteNote: '', pinned: false, onTogglePin() {}, onEdit() {}, onInvite() {}, onArchive() {}, archived: false,
+    }
+    const emptyDetail = {
+      repo: 'acme/chat', number: 12,
+      thread: { ...thread, title: '#后端', body: topic },
+      comments: [],
+    }
+    const tree = await mount(P, { detail: emptyDetail, channelActions })
+    const visible = texts(strip(tree))
+    assert.equal(visible.filter(text => text === '后端').length, 1, 'channel name is repeated in the header and empty-state intro')
+    assert.equal(visible.filter(text => text === topic).length, 1, 'channel topic is repeated in the header and empty-state intro')
+    assert(visible.includes('还没有帖子，来发第一条。'), 'the first-post hint remains')
   })
   globalThis.fetch = mainFetch
 }

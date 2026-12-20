@@ -13,6 +13,7 @@ fail=0
 for f in \
   test/github-client.test.mjs \
   test/github-attachment.test.mjs \
+  test/comment-pagination.test.mjs \
   test/bundle-defaults.test.mjs \
   test/watcher.test.mjs \
   test/chat-service.test.mjs \

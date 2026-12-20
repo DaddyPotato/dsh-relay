@@ -364,6 +364,18 @@ test('GET /image serves only .relay/attachments bytes through readImage with a c
   assert.deepEqual(remote[0], { url: 'https://github.com/user-attachments/assets/abc' })
 })
 
+test('GET /thread/comments forwards the requested earlier page to listOlderComments', async () => {
+  const seen = []
+  const deps = base({ getService: () => ({ listOlderComments: async (args) => {
+    seen.push(args)
+    return { repo: 'o/r', number: '1', page: 1, hasEarlier: false, comments: [{ id: 10, body: 'old' }] }
+  } }) })
+  const r = await drive(deps, '/thread/comments?repo=' + encodeURIComponent('o/r') + '&number=1&page=1')
+  assert.equal(r.status, 200)
+  assert.deepEqual(seen[0], { repo: 'o/r', number: '1', page: 1 })
+  assert.equal(r.__body.comments[0].body, 'old')
+})
+
 test('GET /update reports the check result without pushing an actionable inbox entry', async () => {
   const pushed = []
   const inbox = { list: () => [], push: (e) => { pushed.push(e); return { seq: 1, ...e } } }
