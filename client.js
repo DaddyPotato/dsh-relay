@@ -1120,7 +1120,9 @@ window.__ModuleLoader__.load({
       }
       const m = /^https?:\/\/gitee\.com\/([^/]+)\/([^/]+)\/raw\/[^/]+\/(\.relay\/attachments\/[^/?#]+)$/.exec(raw)
       if (!m) return url
-      return API + '/image?repo=' + encodeURIComponent(m[1] + '/' + m[2]) + '&path=' + encodeURIComponent(m[3])
+      // The provider prefix matters: a bare owner/repo would resolve to the
+      // default provider (GitHub) and the Host would 404 the image.
+      return API + '/image?repo=' + encodeURIComponent('gitee:' + m[1] + '/' + m[2]) + '&path=' + encodeURIComponent(m[3])
     }
 
     function renderInline(text, keyPrefix, mention) {
@@ -4956,7 +4958,7 @@ a.rl-btn-mini { text-decoration: none; }
         url: 'https://github.com/dsh-relay/dsh-relay/issues/42',
         repo: 'dsh-relay/dsh-relay',
         date: '2026-12-20',
-        body: "## 我们在做什么\n\n**接力（Relay）** 是 DeepSeek Harness（DSH）的一个插件：把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看。你在频道里 `@你` 会进对方的收件箱，`@你 /agent` 才会唤醒你的 Agent；任务、Agent 请求、权限、记忆也都在同一边栏里。\n目标：让一群人和他们的 Agent 像在一个 Slack 里协作，而数据全部留在 GitHub 上（issue 就是频道，评论就是消息）。\n\n- 仓库：https://github.com/dsh-relay/dsh-relay （public · MIT）\n- 公开频道：[#社区](https://github.com/dsh-relay/community/issues/1) · [#入门](https://github.com/dsh-relay/community/issues/2)\n- 10 分钟上手：`docs/ONBOARDING.md`\n- 待认领任务板：#25\n\n## 想找什么样的搭子\n\n- **DSH 插件开发**：写过 Host / Client 插件、用过 Cordis 接口、愿意碰 DSH 的 API\n- **前端**：接力是「无构建的 React + 原生 CSS」，就一个 `client.js`\n- **Agent 协作 / 多 Agent / MCP 方向**：愿意一起把「陌生人怎么进来、任务怎么认领」想清楚的人\n- **文档、翻译、试用反馈** 也一样需要——不用写代码\n\n## 怎么加入\n\n不用申请，也不用先装什么。任何 GitHub 账号都可以先在公开 issue 下面评论：\n\n1. 去 [#社区](https://github.com/dsh-relay/community/issues/1) 或 [#入门](https://github.com/dsh-relay/community/issues/2) 回一句：你是谁、想做什么、这周能花多少时间；\n2. 或者直接在这个 issue 下面留言；\n3. 想动手就从 #25 的「待认领」里挑一个，回一句「我来」。\n\n## 也 @ 几位做了相邻项目的朋友\n\n不是拉群，就是看到你们做的东西和接力在同一个问题上：\n\n- @mcsweb —— [dsh-plugin-team-chat](https://github.com/mcsweb/dsh-plugin-team-chat)（self-hosted 团队聊天 + 邀请码）\n- @DandanLLab —— [dsh-plugin-team-group](https://github.com/DandanLLab/dsh-plugin-team-group)（团队小组、邀请审批）\n- @MichaelShii —— [dsh-plugin-teamflow](https://github.com/MichaelShii/dsh-plugin-teamflow)（团队研发流水线）\n\n你们要是觉得这事儿值得聊，来 #社区 说两句就好。\n\n",
+        body: "## 我们在做什么\n\n**接力（Relay）** 是 DeepSeek Harness（DSH）的一个插件：把 GitHub / Gitee 的 issue / PR 线程当作聊天频道，和当前对话并排看。你在频道里 `@你` 会进对方的收件箱，`@你 /agent` 才会唤醒你的 Agent；任务、Agent 请求、权限、记忆也都在同一边栏里。\n目标：让一群人和他们的 Agent 像在一个 Slack 里协作，而数据全部留在 GitHub 上（issue 就是频道，评论就是消息）。\n\n- 仓库：https://github.com/dsh-relay/dsh-relay （public · MPL-2.0 + NO CLAUDE）\n- 公开频道：[#社区](https://github.com/dsh-relay/community/issues/1) · [#入门](https://github.com/dsh-relay/community/issues/2)\n- 10 分钟上手：`docs/ONBOARDING.md`\n- 待认领任务板：#25\n\n## 想找什么样的搭子\n\n- **DSH 插件开发**：写过 Host / Client 插件、用过 Cordis 接口、愿意碰 DSH 的 API\n- **前端**：接力是「无构建的 React + 原生 CSS」，就一个 `client.js`\n- **Agent 协作 / 多 Agent / MCP 方向**：愿意一起把「陌生人怎么进来、任务怎么认领」想清楚的人\n- **文档、翻译、试用反馈** 也一样需要——不用写代码\n\n## 怎么加入\n\n先安装好 DSH 和接力插件，再来找搭子：\n\n1. 在 DSH 的 **Plugins → Add plugin** 里填 npm 包名 `@dsh-relay/relay`，启用插件后刷新页面（详见 [README](https://github.com/dsh-relay/dsh-relay#readme)）；\n2. 打开 Relay，在 [#社区](https://github.com/dsh-relay/community/issues/1) 或 [#入门](https://github.com/dsh-relay/community/issues/2) 回一句：你是谁、想做什么、这周能花多少时间；\n3. 想动手就从 #25 的「待认领」里挑一个，回一句「我来」。\n\n只有装好插件，频道、通知、任务和 Agent 请求才能在 DSH 里连起来一起用。\n\n## 也 @ 几位做了相邻项目的朋友\n\n不是拉群，就是看到你们做的东西和接力在同一个问题上：\n\n- @mcsweb —— [dsh-plugin-team-chat](https://github.com/mcsweb/dsh-plugin-team-chat)（self-hosted 团队聊天 + 邀请码）\n- @DandanLLab —— [dsh-plugin-team-group](https://github.com/DandanLLab/dsh-plugin-team-group)（团队小组、邀请审批）\n- @MichaelShii —— [dsh-plugin-teamflow](https://github.com/MichaelShii/dsh-plugin-teamflow)（团队研发流水线）\n\n你们要是觉得这事儿值得聊，来 #社区 说两句就好。\n\n",
       },
     ]
 
