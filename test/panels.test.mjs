@@ -580,13 +580,6 @@ await t('left-sidebar inbox entry: combined pending count, click opens, rail sho
   tree = await mount(mod.SidebarInboxEntry, { wide: true, open() {} })
   assert(/rl-slot-inbox/.test(JSON.stringify(strip(tree))), 'entry still renders')
   assert(!/rl-inbox-badge/.test(JSON.stringify(strip(tree))), 'no badge when nothing is pending')
-  // toggle.badge (collapsed expand button): dot only while something is pending
-  routes = { '/inbox': { entries: [{ seq: 1 }], followups: [] }, '/invitations': { repository: [], organization: [] } }
-  tree = await mount(mod.SidebarInboxDot, {})
-  assert(/rl-slot-dot/.test(JSON.stringify(strip(tree))), 'toggle badge dot shown')
-  routes['/inbox'] = { entries: [], followups: [] }
-  tree = await mount(mod.SidebarInboxDot, {})
-  assert(tree == null, 'toggle badge renders nothing when the inbox is clear')
 })
 
 await t('viewRequestStore: a request queued before RelayShell mounts is replayed to the first subscriber, once', () => {

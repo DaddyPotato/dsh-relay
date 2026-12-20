@@ -1563,6 +1563,21 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Body for POST /wake. A manual wake is the composer's "let the Agent take
+     * over": the comment the human picked "回复" on, and what they had typed
+     * (not sent yet), are the Agent's context — without them it reads the whole
+     * thread but cannot tell whom it was answering.
+     */
+    function wakeBody(repo, number, sessionId, replyTarget, draft) {
+      const body = { repo, number }
+      if (sessionId) body.sessionId = sessionId
+      if (replyTarget && replyTarget.id != null) body.replyTo = replyTarget.id
+      const text = String(draft ?? '').trim()
+      if (text) body.draft = text
+      return body
+    }
+
+    /**
      * Day separators between root messages. Like Slack, a pill only marks a
      * transition: never before the first message, and never between two
      * messages on the same calendar day.
@@ -3248,7 +3263,7 @@ a.rl-btn-mini { text-decoration: none; }
                   type: 'button', className: 'rl-agent-wake',
                   title: '让 Agent 处理：为这条线程打开专属对话并唤醒 Agent，跳过跟进审核',
                   'aria-label': '让 Agent 处理',
-                  onClick: onWake,
+                  onClick: () => onWake(replyTarget || null),
                 }, h(SparkIcon, { size: 15 })) : null,
                 h('button', { type: 'button', className: 'rl-send', disabled: sending || !draft.trim(), onClick: sendNow, title: '发送（⌘/Ctrl + Enter）', 'aria-label': '发送' }, h(SendIcon, { size: 16 })),
               ),
@@ -5182,19 +5197,19 @@ a.rl-btn-mini { text-decoration: none; }
         }
       }, [sending, detail, draft, repo])
 
-      const wake = useCallback(async () => {
+      const wake = useCallback(async (replyTarget) => {
         if (!detail) return
         track('agent.wake')
         setWakeNote('')
         try {
-          const r = await api('/wake', { method: 'POST', body: { repo, number: detail.number, sessionId: props && props.sessionId } })
+          const r = await api('/wake', { method: 'POST', body: wakeBody(repo, detail.number, props && props.sessionId, replyTarget, draft) })
           track('agent.wake.ok')
           setWakeNote(r && r.ok ? '已交给这条线程的 Agent' : '')
         } catch (e) {
           track('agent.wake.fail')
           setWakeNote('失败：' + String((e && e.message) || e))
         }
-      }, [detail, repo])
+      }, [detail, repo, draft])
 
       // One step back to the anchor. Clears the manual pick so the derived
       // effect re-follows the Session's own project (or, in a non-git Session,
@@ -6279,13 +6294,6 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
-    /** Collapsed-rail dot for sidebar.toggle.badge (the narrow expand button). */
-    function SidebarInboxDot() {
-      const count = usePendingCount()
-      if (!count) return null
-      return h('span', { className: 'rl-slot-dot', title: count + ' 条待处理' })
-    }
-
     /** Personal follow-ups and repository notifications share the sidebar, not the Agent queue. */
     // ---- collaboration views: 我的任务 / Agent 请求 / 权限 --------------------------
     // Three read-mostly projections of the Host's collaboration layer. They
@@ -6697,6 +6705,7 @@ a.rl-btn-mini { text-decoration: none; }
       togglePinned,
       replyBannerLabel,
       replyBody,
+      wakeBody,
       openLinkTitle,
       migrateStoragePrefix,
       threadActions,
@@ -6727,7 +6736,6 @@ a.rl-btn-mini { text-decoration: none; }
       UserCard,
       TasksView, RequestsView, PermissionsView, TaskProposeForm, Welcome,
       SidebarInboxEntry,
-      SidebarInboxDot,
       viewRequestStore,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
@@ -6781,9 +6789,6 @@ a.rl-btn-mini { text-decoration: none; }
             },
           }),
         }, SidebarInboxEntry)))
-        ctx.effect(() => ctx.slots.inject('sidebar.toggle.badge', () => ctx.slots.register({
-          name: 'sidebar.toggle.badge',
-        }, SidebarInboxDot)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'relay-open',

@@ -122,7 +122,7 @@ await t('registers exactly ONE right-sidebar tab (接力): the views are navigat
   assert.equal(c.regs.some((r) => r.opts.name === 'main'), false)
   assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.panellist'), false)
 })
-await t('global inbox: registers the left-sidebar footer entry and the collapsed-rail badge (no main/sidebar takeover)', () => {
+await t('global inbox: registers the left-sidebar footer entry (no main/sidebar takeover; the rail dot lives in the entry)', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
   const footer = c.regs.find((r) => r.opts.name === 'sidebar.footer.action')
@@ -134,9 +134,10 @@ await t('global inbox: registers the left-sidebar footer entry and the collapsed
   assert.equal(typeof injected.open, 'function')
   injected.open()
   assert.deepEqual(c.opened, ['relay'], 'clicking the entry opens the Relay tab')
-  const toggle = c.regs.find((r) => r.opts.name === 'sidebar.toggle.badge')
-  assert.ok(toggle, 'sidebar.toggle.badge registered')
-  assert.equal(typeof toggle.component, 'function')
+  // sidebar.toggle.badge is a single slot whose built-in occupant is the
+  // desktop update badge; registering there at priority 0 broke the whole
+  // client plugin. The rail dot is part of SidebarInboxEntry (wide:false) instead.
+  assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.toggle.badge'), false, 'does not occupy the built-in single sidebar.toggle.badge slot')
   // still no hijack of the main panel or the whole left sidebar
   assert.equal(c.regs.some((r) => r.opts.name === 'main' || r.opts.name === 'sidebar'), false)
 })
@@ -566,6 +567,15 @@ await t('replyBody ⇄ parseReplyMarker round-trip: the mention is write-only', 
     assert.equal(back.replyTo, 9, 'replyTo survives: ' + JSON.stringify(stored))
     assert.equal(back.body, text, 'body round-trips: ' + JSON.stringify(stored))
   }
+})
+
+await t('wakeBody: a reply target and unsent draft ride along; an ordinary wake stays unchanged', () => {
+  assert.deepEqual(mod.wakeBody('acme/a', 1, 's1', { id: 7883353689, author: 'Lei9476' }, ''),
+    { repo: 'acme/a', number: 1, sessionId: 's1', replyTo: 7883353689 })
+  assert.deepEqual(mod.wakeBody('acme/a', 1, 's1', { id: 7, author: 'you' }, '  欢迎，说说你做什么的  '),
+    { repo: 'acme/a', number: 1, sessionId: 's1', replyTo: 7, draft: '欢迎，说说你做什么的' })
+  assert.deepEqual(mod.wakeBody('acme/a', 1, 's1', null, '   '),
+    { repo: 'acme/a', number: 1, sessionId: 's1' })
 })
 
 await t('sameSelection: repeated clicks on the selected issue are detected (string/number tolerated)', () => {
