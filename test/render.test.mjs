@@ -138,19 +138,20 @@ assert(/rl-inbox-entry/.test(flat), 'the Agent inbox sits outside the project tr
 { const iTeam = flat.indexOf('"rl-team'), iProjects = flat.indexOf('"rl-projects"')
   assert(iTeam !== -1 && iProjects !== -1 && iTeam < iProjects, 'a 团队 group sits above the project list') }
 assert(/团队/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))), 'the group is titled 团队')
-// Team and Projects heads share one structure: [toggle] [identity on Team] [+].
-{ // Slice by the next section boundary, not a fixed character count: the
-  // Team head carries the Relay mark and identity, so its markup grew.
-  const teamHead = (() => { const i = flat.indexOf('rl-team-head'); return flat.slice(i, flat.indexOf('"rl-projects"', i)) })()
+// Team and Projects heads share one structure: [the Relay mark, Team only]
+// [toggle] [identity on Team] [+ as a line icon]. Each head is sliced up to
+// the next section's boundary, not by a character count: the Team head
+// carries the mark and the identity, so its markup is the longer one.
+{ const teamHead = (() => { const i = flat.indexOf('rl-team-head'); return flat.slice(i, flat.indexOf('"rl-projects"', i)) })()
   // Exact class with its closing quote: the Team head also carries the
   // `rl-projects-head` class, so a bare substring search would find it first.
   const projHead = (() => { const i = flat.indexOf('"rl-projects-head"'); const end = flat.indexOf('rl-project-row', i); return flat.slice(i, end === -1 ? i + 1600 : end) })()
-  assert(/rl-section-toggle/.test(teamHead) && /rl-section-toggle/.test(projHead), 'both heads start with a toggle')
-  // The Relay mark is the Team head's identity (before its toggle), not a
-  // lone brand row above the sidebar.
+  // The Relay mark leads the Team head: it names the space instead of
+  // sitting alone on a brand row above the sidebar.
   assert(/rl-team-mark/.test(teamHead), 'the Relay mark leads the Team head')
   assert(teamHead.indexOf('rl-team-mark') < teamHead.indexOf('rl-section-toggle'), 'the mark comes before the Team toggle')
   assert(!/rl-sidebar-brand/.test(flat), 'no standalone brand row above the sidebar')
+  assert(/rl-section-toggle/.test(teamHead) && /rl-section-toggle/.test(projHead), 'both heads carry a toggle')
   assert(/rl-identity/.test(teamHead), 'the identity pill lives on the Team head (it is cross-project)')
   assert(!/rl-identity/.test(projHead), 'the Projects head no longer carries the identity')
   assert(/aria-label":"新建团队频道"/.test(teamHead) && /aria-label":"添加项目"/.test(projHead), 'both heads end with a + of their own') }

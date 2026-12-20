@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay views preview</title>
+<!--
+  Visual harness for every view of the Relay pane. It loads the REAL
+  client.js (stylesheet, components, state) and renders each view into a
+  fixed-size frame against fixture data, so what is judged here is what ships.
+
+    ?theme=dark   dark DSH theme (body[data-ds-dark-theme], the host's own switch)
+    ?w=520        frame width in px (the pane is resizable; 340 is a narrow pane)
+    ?h=760        frame height in px
+    ?set=1..5     which group of views to render (keeps one screenshot legible)
+    ?only=0..3    render just that frame of the group (a close-up)
+    ?lang=en      English UI
+
+  Host aliases carry the DSH theme's real values (design-platform.css).
+  Serve the repo over HTTP (the module is a classic script): e.g.
+  python3 -m http.server 8791 --bind 127.0.0.1, then open
+  /docs/preview/views.html?set=1
+-->
+<style>
+  body {
+    --dsw-alias-bg-base: #ffffff; --dsw-alias-bg-layer-1: #ffffff; --dsw-alias-bg-layer-2: #ffffff;
+    --dsw-alias-label-primary: rgb(15, 17, 21); --dsw-alias-label-secondary: rgb(97, 102, 107);
+    --dsw-alias-border-l1: rgba(0, 0, 0, 0.04); --dsw-alias-border-l2: rgba(0, 0, 0, 0.1);
+    --dsw-alias-interactive-bg-hover: rgba(38, 49, 72, 0.06); --dsw-alias-interactive-bg-active: rgba(38, 49, 72, 0.1);
+    --dsw-alias-state-error-primary: rgb(236, 19, 19); --dsw-alias-bg-skeleton: rgba(0, 0, 0, 0.04);
+    --dsw-alias-markdown-code-block: rgb(249, 250, 251); --dsw-alias-markdown-inline-code: rgb(250, 250, 250);
+    --dsw-alias-label-primary-foreground: #ffffff;
+  }
+  body[data-ds-dark-theme] {
+    --dsw-alias-bg-base: rgb(21, 21, 23); --dsw-alias-bg-layer-1: rgb(35, 35, 36); --dsw-alias-bg-layer-2: rgb(44, 44, 46);
+    --dsw-alias-label-primary: rgb(249, 250, 251); --dsw-alias-label-secondary: rgb(207, 211, 214);
+    --dsw-alias-border-l1: rgba(255, 255, 255, 0.06); --dsw-alias-border-l2: rgba(255, 255, 255, 0.12);
+    --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08); --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
+    --dsw-alias-state-error-primary: rgb(242, 90, 90); --dsw-alias-bg-skeleton: rgba(255, 255, 255, 0.08);
+    --dsw-alias-markdown-code-block: rgb(27, 27, 28); --dsw-alias-markdown-inline-code: rgb(41, 41, 41);
+    --dsw-alias-label-primary-foreground: rgb(15, 17, 21);
+  }
+  html, body { margin: 0; background: #8a8f98; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+  .sheet { display: grid; align-items: start; gap: 28px 24px; padding: 20px; width: max-content; }
+  .slot { display: flex; flex-direction: column; gap: 6px; }
+  .cap { margin: 0; font-size: 12px; line-height: 1.4; font-weight: 600; color: #fff; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25); }
+  .frame { display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 12px 30px rgba(0, 0, 0, 0.28); }
+  .frame > * { flex: 1; min-height: 0; }
+  /* Hover states cannot be photographed: one frame forces the message action bar open. */
+  .frame.force-hover .rl-msg:nth-of-type(3) .rl-msg-actions { opacity: 1 !important; transform: none !important; pointer-events: auto !important; }
+</style>
+</head>
+<body>
+<div class="sheet" id="sheet"></div>
+
+<script>
+// ---- a small real-DOM React: the parts of the API client.js uses (state,
+// effects, callbacks, refs), re-rendering a frame from its root on each change. ----
+const React = (() => {
+  const SVG = 'http://www.w3.org/2000/svg', HTML = 'http://www.w3.org/1999/xhtml'
+  const same = (a, b) => (!a || !b || a.length !== b.length) ? false : a.every((x, i) => Object.is(x, b[i]))
+  const kebab = (k) => k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())
+  let cur = null   // the component instance being rendered
+  const typeIds = new WeakMap()
+  let typeCount = 0
+  const typeId = (t) => { if (!typeIds.has(t)) typeIds.set(t, String(typeCount++)); return typeIds.get(t) }
+
+  function el(type, props, ...kids) {
+    const p = props || {}
+    if (kids.length) p.children = kids.length === 1 ? kids[0] : kids
+    return { type, props: p, kids }
+  }
+  const slot = (i) => { if (!(i in cur.hooks)) cur.hooks[i] = {}; return cur.hooks[i] }
+  function useState(init) {
+    const s = slot(cur.cursor++), inst = cur
+    if (!('v' in s)) s.v = typeof init === 'function' ? init() : init
+    return [s.v, (nv) => {
+      const next = typeof nv === 'function' ? nv(s.v) : nv
+      if (inst.root.frozen || Object.is(next, s.v)) return
+      s.v = next
+      schedule(inst.root)
+    }]
+  }
+  function useRef(v) { const s = slot(cur.cursor++); if (!('current' in s)) s.current = v; return s }
+  function useMemo(fn, deps) { const s = slot(cur.cursor++); if (!same(s.deps, deps)) { s.deps = deps; s.v = fn() } return s.v }
+  function useCallback(fn, deps) { return useMemo(() => fn, deps) }
+  function useEffect(fn, deps) {
+    const s = slot(cur.cursor++), inst = cur
+    if (same(s.deps, deps)) return
+    s.deps = deps; s.next = fn
+    inst.root.effects.push(s)
+  }
+  // A macrotask that a hidden webview does not clamp the way it clamps timers.
+  const turn = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0) })
+  function schedule(root) {
+    if (root.queued || root.frozen) return
+    root.queued = true
+    turn().then(() => { root.queued = false; if (!root.frozen) render(root) })
+  }
+  function build(node, path, root, inSvg) {
+    if (node == null || node === false || node === true) return document.createDocumentFragment()
+    if (typeof node === 'string' || typeof node === 'number') return document.createTextNode(String(node))
+    if (Array.isArray(node)) {
+      const f = document.createDocumentFragment()
+      node.flat(Infinity).forEach((c, i) => f.appendChild(build(c, path + '/' + i, root, inSvg)))
+      return f
+    }
+    if (typeof node.type === 'function') {
+      // State belongs to (position, component): a different component taking
+      // the same slot starts fresh, as it does in React (keyed by type).
+      const key = path + '#' + typeId(node.type)
+      let inst = root.instances.get(key)
+      if (!inst) { inst = { hooks: [], cursor: 0, root }; root.instances.set(key, inst) }
+      inst.cursor = 0
+      const prev = cur; cur = inst
+      let out
+      try { out = node.type(node.props) } finally { cur = prev }
+      return build(out, path + '()', root, inSvg)
+    }
+    const svg = inSvg || node.type === 'svg'
+    const dom = document.createElementNS(svg ? SVG : HTML, node.type)
+    for (const [k, v] of Object.entries(node.props)) {
+      if (v == null || (v === false && k.indexOf('aria-') !== 0) || k === 'key' || k === 'children') continue
+      if (k === 'className') { dom.setAttribute('class', v); continue }
+      if (k === 'style' && typeof v === 'object') { Object.assign(dom.style, v); continue }
+      if (k === 'ref') { v.current = dom; continue }
+      if (k[0] === 'o' && k[1] === 'n' && typeof v === 'function') {
+        const ev = k.slice(2).toLowerCase()
+        dom.addEventListener(ev, v)
+        // React's onChange on a text field is the native input event.
+        if (ev === 'change' && (dom.tagName === 'INPUT' || dom.tagName === 'TEXTAREA') && !/^(checkbox|radio)$/.test(dom.type)) dom.addEventListener('input', v)
+        continue
+      }
+      if (k === 'value' || k === 'checked' || k === 'autoFocus') continue   // set after the children, below
+      if (!svg && k in dom && k.indexOf('-') < 0) { dom[k] = v; continue }
+      // SVG keeps a few attributes camel-cased (viewBox); the rest are kebab-cased.
+      const name = svg && k !== 'viewBox' && k !== 'preserveAspectRatio' ? kebab(k) : k
+      dom.setAttribute(name, v === true && k.indexOf('aria-') !== 0 ? '' : String(v))
+    }
+    node.kids.flat(Infinity).forEach((c, i) => dom.appendChild(build(c, path + '>' + i, root, svg)))
+    if (node.props.autoFocus) dom.focus({ preventScroll: true })
+    if ('value' in node.props && node.props.value != null) dom.value = node.props.value
+    if ('checked' in node.props) dom.checked = Boolean(node.props.checked)
+    return dom
+  }
+  function render(root) {
+    // A guard, not a behaviour: an effect whose deps change every render would
+    // spin forever. Past the cap the frame simply stops updating.
+    if (++root.passes > 400) {
+      root.frozen = true
+      const top = [...root.instances.values()].flatMap((i) => i.hooks).filter((s) => s && s.runs).sort((a, b) => b.runs - a.runs).slice(0, 3)
+      window.__previewErrors.push('render cap reached; most-run effects: ' + top.map((s) => s.runs + '× ' + s.label).join(' | '))
+      return
+    }
+    root.effects = []
+    root.container.replaceChildren(build(el(root.Component, root.props), root.path, root, false))
+    for (const s of root.effects) {
+      const fn = s.next; s.next = null
+      s.runs = (s.runs || 0) + 1; s.label = String(fn).replace(/\s+/g, ' ').slice(0, 110)
+      try { if (typeof s.cleanup === 'function') s.cleanup() } catch { /* ignore */ }
+      try { s.cleanup = fn() } catch (e) { window.__previewErrors.push('effect threw: ' + (e && e.message)) }
+    }
+  }
+  function mount(Component, props, container) {
+    const root = { Component, props, container, path: 'r' + Math.random().toString(36).slice(2) + ':', instances: new Map(), effects: [], queued: false, frozen: false, passes: 0 }
+    render(root)
+    return root
+  }
+  return { createElement: el, useState, useEffect, useCallback, useRef, useMemo, mount, turn }
+})()
+const h = React.createElement
+const turn = React.turn
+
+// ---- the real module ----
+let captured = null
+window.__ModuleLoader__ = { load(def) { captured = def } }
+window.__previewErrors = []
+window.addEventListener('error', (e) => window.__previewErrors.push(String(e.message)))
+window.addEventListener('unhandledrejection', (e) => window.__previewErrors.push('rejection: ' + String((e.reason && e.reason.message) || e.reason)))
+const now = Date.now()
+const iso = (minAgo) => new Date(now - minAgo * 60000).toISOString()
+const inIso = (minAhead) => new Date(now + minAhead * 60000).toISOString()
+// The Session's project is acme/app; the team (chat) repo is acme/chat.
+const P = 'acme/app', T = 'acme/chat'
+
+// ---- fixtures (shapes as the Host's /api/relay routes return them) ----
+const me = { connected: true, viewer: { login: 'octocat', name: 'alice Wang', avatarUrl: '' }, repos: [P, T], chatRepo: T, provider: 'github', viewers: { github: { login: 'octocat', name: 'alice Wang', avatarUrl: '' } } }
+const teamChannels = [
+  { number: 11, title: '#大厅', state: 'open', assignees: ['octocat', 'mira', 'octocat'], comments: 42, updatedAt: iso(3), subscribed: true },
+  { number: 12, title: '#设计', state: 'open', assignees: ['octocat'], comments: 7, updatedAt: iso(240), subscribed: true },
+  { number: 13, title: '#前端', state: 'open', assignees: [], comments: 0, updatedAt: iso(1500), subscribed: false },
+]
+const appChannels = [{ number: 21, title: '#app-dev', state: 'open', assignees: ['octocat', 'mira'], comments: 9, updatedAt: iso(50), subscribed: true }]
+const threads = [
+  { number: 48, title: '右侧栏聊天面板的消息行重设计', state: 'open', author: 'octocat', comments: 5, updatedAt: iso(9) },
+  { number: 47, title: 'fix: 频道列表在窄栏下换行', state: 'open', author: 'mira', comments: 3, updatedAt: iso(90), isPull: true },
+  { number: 45, title: 'Agent 起草的回复要标明来源', state: 'closed', author: 'octocat', comments: 5, updatedAt: iso(2000) },
+]
+const issueDetail = {
+  repo: P, number: 48,
+  thread: { number: 48, title: '右侧栏聊天面板的消息行重设计', author: 'octocat', state: 'open', createdAt: iso(600), body: '现在消息行用了 17 种字号、16 种圆角，操作栏是半透明毛玻璃。先把问题列全，再动手。' },
+  comments: [
+    { id: 1, author: 'octocat', body: '先把偏离规范的地方量出来：字号 17 种、圆角 16 种、字重 650 和 800 各一处，阴影 9 处。', createdAt: iso(95) },
+    { id: 2, author: 'octocat', body: '第二步：**同一个作者** 5 分钟内连续发的消息应该被合并，不重复头像和作者行。`grouped` 这个状态要能从样式上看出来。', createdAt: iso(90) },
+    { id: 3, author: 'mira', body: '看过了，**操作栏浮层**这个方向对。\n\n另：\n\n- reaction 现在显示 ❤️ 1，不再是全大写的 HEART 1\n- 引用块要轻，不要竖线加粗\n\n> 像走进一间明亮、有人情味的团队房间。', createdAt: iso(12) },
+    { id: 4, author: 'octocat', agent: true, body: 'CI 已通过：[run #4821](https://github.com/acme/app/actions/runs/4821)。改动都在 `client.js` 的一张样式表里：\n\n```\n.rl-root { --rl-fs-13-5: 13.5px }\n```\n\n接下来把暗色主题的文字对比度补到 AA。', createdAt: iso(1) },
+    { id: 5, author: 'octocat', body: '@octocat 收到。/agent 帮我把剩下的字号收进刻度', createdAt: iso(0.4), replyTo: 3 },
+  ],
+}
+const channelDetail = {
+  repo: P, number: 21,
+  thread: { number: 21, title: '#app-dev', author: 'mira', state: 'open', createdAt: iso(3000), body: '这个频道聊 acme/app 的开发。' },
+  comments: [
+    { id: 11, author: 'mira', body: '今晚发 1.4.0，变更只有 composer 的换行修复。', createdAt: iso(50) },
+    { id: 12, author: 'octocat', body: '好，我这边把标签补上。', createdAt: iso(48) },
+    { id: 13, author: 'octocat', body: '另外 /agent 帮我记一条：**发版前先跑一遍全量测试**。', createdAt: iso(47) },
+  ],
+}
+const slots = {
+  workspace: [
+    { slot: 'design_style', label: '设计风格与思路', content: 'Soft Wave：宿主 token 上的一层蓝色主操作，平面色块，不用卡片墙。', updatedAt: iso(300), updatedBy: 'agent', revisions: [{ by: 'agent', at: iso(300), content: '早期版本：蓝色为主。' }] },
+    { slot: 'requirements', label: '需求与边界', content: '右侧栏面板，不碰主对话；所有页面共用一张样式表。', updatedAt: iso(400), updatedBy: 'human', revisions: [] },
+    { slot: 'conventions', label: '约定', content: '', updatedAt: null, updatedBy: '', revisions: [] },
+    { slot: 'decisions', label: '关键决策', content: '品牌标记领在「团队」标题行最左；每屏只有一个强调色主操作。', updatedAt: iso(20), updatedBy: 'agent', revisions: [] },
+  ],
+  personal: [
+    { slot: 'reply_style', label: '回复风格', content: '先说结论，再给依据；中文回复。', updatedAt: iso(2000), updatedBy: 'human', revisions: [] },
+    { slot: 'collab_rules', label: '协作规则', content: '', updatedAt: null, updatedBy: '', revisions: [] },
+  ],
+}
+const bodies = {
+  '/me': me,
+  '/setup/status': { viewers: { github: { login: 'octocat' } }, connected: true, repos: [P, T], github: true, gitee: false },
+  '/project': { sessionId: 'sess-1', cwd: '/home/example/work/acme-app', repo: P },
+  '/channels': (url) => ({ channels: url.includes(encodeURIComponent(T)) ? teamChannels : appChannels }),
+  '/threads': (url) => ({ threads: url.includes(encodeURIComponent(T)) ? [] : threads }),
+  '/thread': (url) => (/[?&]number=21(&|$)/.test(url) ? channelDetail : issueDetail),
+  '/reactions': { supported: true, reactions: { 4: [{ content: '+1', count: 3, me: true }, { content: 'heart', count: 1 }] } },
+  '/inbox': {
+    entries: [
+      { seq: 7, reason: 'mention', repo: P, number: 48, title: threads[0].title, receivedAt: iso(20) },
+      { seq: 8, reason: 'review_requested', repo: P, number: 47, title: threads[1].title, receivedAt: iso(300) },
+      { seq: 9, reason: 'assigned', repo: P, number: 45, title: threads[2].title, receivedAt: iso(1400) },
+    ],
+    followups: [
+      { id: 'f1', kind: 'remind', title: '问 @mira 要暗色主题的设计稿', at: inIso(35), status: 'pending', attention: true, repo: P, number: 48 },
+      { id: 'f2', kind: 'ask', title: '确认 /tasks 接口的字段', peer: 'octocat', at: inIso(120), status: 'pending', attention: false, repo: P, number: 47 },
+      { id: 'f3', kind: 'merge', title: '合并 #47', status: 'pending', paths: ['client.js'], repo: P, number: 47 },
+    ],
+  },
+  '/invitations': {
+    repository: [{ id: 31, repo: 'acme/roadmap', inviter: 'mira', permissions: 'write', createdAt: iso(400) }],
+    organization: [{ org: 'acme-design', role: 'member' }],
+  },
+  '/tasks': {
+    tasks: [
+      { id: 'acme/api#1', repo: 'acme/api', number: '1', title: '登录页加验证码', owner: 'octocat', status: 'in_progress', deps: ['acme/ui#2'] },
+      { id: 'acme/ui#2', repo: 'acme/ui', number: '2', title: '没人领：空状态文案', owner: '', status: 'todo', deps: [] },
+      { id: 'acme/ui#3', repo: 'acme/ui', number: '3', title: '交给我的：暗色主题对比度', owner: '', status: 'waiting', deps: [], handoffTo: 'octocat' },
+    ],
+    proposals: [{ id: 'p1', title: '把消息行改成 token 驱动', repo: P, owner: 'octocat', deps: ['acme/design#4'], acceptance: '所有颜色来自宿主 token', status: 'proposed', source: { author: 'mira', body: '字号和圆角都该从刻度里取' } }],
+  },
+  '/requests': { requests: [
+    { id: 'r1', kind: 'ask', from: 'me', to: 'mira', repo: 'acme/api', number: '12', status: 'answered', answer: '可以，下午给', createdAt: iso(60) },
+    { id: 'r2', kind: 'review', from: 'me', to: 'octocat', repo: 'acme/ui', number: '3', status: 'sent', createdAt: iso(200) },
+  ] },
+  '/permissions': { behaviours: [
+    { behaviour: 'read.public', label: '读公开仓库', level: 'allow', grantedUntil: null },
+    { behaviour: 'code.modify', label: '改代码', level: 'ask', grantedUntil: null },
+    { behaviour: 'comment.publish', label: '发评论', level: 'ask', grantedUntil: inIso(50) },
+    { behaviour: 'secret.read', label: '读密钥', level: 'deny', grantedUntil: null },
+  ] },
+  '/agent-activity': { entries: [
+    { id: 'a1', kind: 'reply', repo: P, number: 48, commentId: 9, body: '**Agent** 起草：对比度已经补到 AA。', at: now - 1000, title: threads[0].title },
+    { id: 'a2', kind: 'wake', repo: P, number: 47, title: threads[1].title, at: now - 200000 },
+    { id: 'a3', kind: 'memory', scope: 'workspace', slot: 'decisions', body: '记下：品牌标记领在「团队」标题行最左。', at: now - 3000000 },
+  ] },
+  '/memory': { provider: 'github', contexts: [{ scope: 'workspace', label: '项目上下文', slots: slots.workspace }, { scope: 'personal', label: '我的工作方式', slots: slots.personal }], digest: '', limits: { maxSlotChars: 4000, budgets: { workspace: 1200, personal: 600 } } },
+  '/memory/init': { status: 'ready', slots: { design_style: '读 README 和 DESIGN.md 后的总结：蓝色主操作，平面色块。', requirements: '', conventions: 'Conventional Commits。', decisions: '' } },
+  '/branches': { defaultBranch: 'main', branches: [
+    { name: 'main', sha: 'abc1234def5678901234', message: 'feat(relay): every view on the Soft Wave tokens', author: 'octocat', date: iso(30), url: 'https://github.com/acme/app/tree/main', isDefault: true, pr: { number: 47, title: threads[1].title } },
+    { name: 'design/soft-wave', sha: 'def5678abc1234', message: '', author: 'mira', date: iso(400), url: 'https://github.com/acme/app/tree/design/soft-wave' },
+  ] },
+  '/members': { repo: P, members: [
+    { login: 'octocat', name: 'alice Wang', role: 'admin', avatarUrl: '', url: '' },
+    { login: 'mira', name: 'Mira Chen', role: 'write', avatarUrl: '', url: '' },
+    { login: 'octocat', role: 'read', avatarUrl: '', url: '' },
+  ], participants: [{ login: 'octocat', messages: 42 }, { login: 'mira', messages: 17 }, { login: 'octocat', messages: 6 }] },
+  '/conventions': { shared: { entries: [
+    { id: 'c1', heading: '时间字段', body: '统一使用 UTC，展示时再转本地时区。' },
+    { id: 'c2', heading: '分支命名', body: 'type/scope-short-desc，例如 fix/composer-wrap。' },
+    { id: 'c3', heading: '提交信息', body: 'Conventional Commits，中文动词开头。' },
+  ] } },
+  '/usage': { actions: [{ action: 'comment.send', count: 38 }, { action: 'channel.open', count: 21 }, { action: 'agent.wake', count: 9 }, { action: 'thread.open', count: 4 }], total: 72, days: {} },
+}
+const ok = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) })
+const clone = (v) => (typeof v === 'function' ? v : JSON.parse(JSON.stringify(v)))
+// Per-frame overrides: { '/branches': { __status: 500, error: 'GitHub 500' } } or a body / body function.
+let overrides = {}
+window.fetch = async (url, init = {}) => {
+  const u = String(url)
+  // Longest key wins: '/me' is a prefix of '/members' and '/memory'.
+  const key = Object.keys(overrides).filter((k) => u.includes(k)).sort((a, b) => b.length - a.length)[0]
+  if (key) {
+    const r = overrides[key]
+    if (r && r.__status) return { ok: false, status: r.__status, json: async () => ({ error: r.error }), text: async () => JSON.stringify({ error: r.error }) }
+    return ok(typeof r === 'function' ? r(u) : clone(r))
+  }
+  if (init.method && init.method !== 'GET') return ok({})
+  const hit = Object.keys(bodies).filter((k) => u.includes(k)).sort((a, b) => b.length - a.length)[0]
+  if (!hit) return ok({})
+  const body = bodies[hit]
+  return ok(typeof body === 'function' ? body(u) : clone(body))
+}
+window.EventSource = class { constructor() { this.onerror = null } close() {} }
+</script>
+<script src="../../client.js"></script>
+<script>
+const q = new URLSearchParams(location.search)
+if (q.get('theme') === 'dark') document.body.setAttribute('data-ds-dark-theme', '')
+if (q.get('lang')) localStorage.setItem('dsh-relay/language', q.get('lang'))
+const mod = captured.factory((name) => {
+  if (name === 'react') return React
+  if (name === '@deepseek-ai/dsh-client-ui-sidebar' || name === '@deepseek-ai/dsh-client-ui-layout') return {}
+  throw new Error('unexpected require: ' + name)
+})
+const style = document.createElement('style')
+style.textContent = mod.CSS
+document.head.appendChild(style)
+
+const W = Number(q.get('w') || 520), H = Number(q.get('h') || 760)
+const ONLY = q.get('only') == null ? null : Number(q.get('only'))
+document.getElementById('sheet').style.gridTemplateColumns = 'repeat(' + (W > 700 || ONLY != null ? 1 : W <= 400 ? 3 : 2) + ', ' + W + 'px)'
+const sheet = document.getElementById('sheet')
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+// Everything the fixtures return is promise-based, so letting the task queue
+// turn a few hundred times is the same as waiting for the network.
+const settle = async () => { for (let i = 0; i < 400; i++) await turn(); await wait(40); for (let i = 0; i < 50; i++) await turn() }
+const click = (box, sel, text) => {
+  const nodes = [...box.querySelectorAll(sel)]
+  const node = text ? nodes.find((n) => n.textContent.includes(text)) : nodes[0]
+  if (!node) { window.__previewErrors.push('preview: not found ' + sel + (text ? ' ~ ' + text : '')); return false }
+  node.click()
+  return true
+}
+// Which thread the pane reopens first is remembered per repo; set it to stage a view.
+const last = (repo, mode, number) => localStorage.setItem('dsh-relay:last:' + repo, JSON.stringify({ mode, number }))
+const unlast = () => Object.keys(localStorage).filter((k) => k.startsWith('dsh-relay:last:')).forEach((k) => localStorage.removeItem(k))
+
+async function frame(caption, Component, props, { cls, after, over } = {}) {
+  const slot = document.createElement('div')
+  slot.className = 'slot'
+  slot.style.width = W + 'px'
+  const cap = document.createElement('p'); cap.className = 'cap'; cap.textContent = caption
+  const box = document.createElement('div'); box.className = 'frame' + (cls ? ' ' + cls : ''); box.style.width = W + 'px'; box.style.height = H + 'px'
+  slot.append(cap, box); sheet.appendChild(slot)
+  if (ONLY != null && ONLY !== sheet.children.length - 1) slot.style.display = 'none'
+  overrides = over || {}
+  const root = React.mount(Component, props, box)
+  await settle()
+  if (after) { await after(box); await settle() }
+  // A thread opens at its latest message. The pane's own scroll there is a smooth one, and the
+  // burst of renders at mount cancels it in this harness, so put every list at its end once settled.
+  box.querySelectorAll('.rl-scroll').forEach((el) => { el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }) })
+  root.frozen = true
+  overrides = {}
+  unlast()
+  localStorage.removeItem('dsh-relay/view')
+  return box
+}
+const shell = (name, extra = {}) => { localStorage.setItem('dsh-relay/view', name); return [mod.RelayShell, { sessionId: 'sess-1', ...extra }] }
+const chat = (extra = {}) => [mod.ChatPanel, { sessionId: 'sess-1', openSettings() {}, ...extra }]
+const inbox = (extra = {}) => [mod.InboxPanel, { sessionId: 'sess-1', onOpenView() {}, onBack() {}, ...extra }]
+const emptyRepo = { '/channels': { channels: [] }, '/threads': { threads: [] } }
+// The standalone pages read the current repo from the store the chat panel fills.
+const prime = async () => { const box = document.createElement('div'); last(P, 'threads', 48); const root = React.mount(mod.ChatPanel, { sessionId: 'sess-1', openSettings() {} }, box); await settle(); root.frozen = true; unlast() }
+
+const set = Number(q.get('set') || 1)
+const sets = {
+  1: async () => {
+    last(P, 'threads', 48)
+    await frame('聊天 · Issue 线程（强制显示悬停操作栏）', ...chat(), { cls: 'force-hover' })
+    last(P, 'threads', 48)
+    await frame('聊天 · 用户卡片', ...chat(), { after: (box) => click(box, 'button.rl-author') })
+    await frame('聊天 · 欢迎空状态 + 项目约定', ...chat(), { over: emptyRepo })
+    await frame('聊天 · 新建 Issue', ...chat(), { over: emptyRepo, after: (box) => click(box, '[aria-label="新建 Issue"]') })
+  },
+  2: async () => {
+    await frame('聊天 · 新建频道', ...chat(), { over: emptyRepo, after: (box) => click(box, '[aria-label="新建频道"]') })
+    last(P, 'channels', 21)
+    await frame('聊天 · 频道会话', ...chat())
+    localStorage.removeItem('dsh-relay/skip-wizard')
+    await frame('聊天 · 首次设置', ...chat(), { over: { '/me': { connected: false }, '/setup/status': { viewers: {}, connected: false, repos: [], github: false, gitee: false } } })
+    localStorage.setItem('dsh-relay/skip-wizard', '1')
+    await frame('聊天 · 未连接', ...chat(), { over: { '/me': { connected: false } } })
+    localStorage.removeItem('dsh-relay/skip-wizard')
+  },
+  3: async () => {
+    await prime()
+    await frame('分支', mod.BranchesPanel, { onBack() {} })
+    await frame('成员', mod.MembersPanel, { onBack() {} }, { after: (box) => { const s = box.querySelector('select'); if (!s) { window.__previewErrors.push('preview: members has no channel select'); return } const o = [...s.options].find((x) => /大厅|app-dev/.test(x.text)); s.value = o.value; s.dispatchEvent(new Event('change')) } })
+    await frame('记忆', mod.MemoryPanel, { onBack() {} })
+    await frame('记忆 · 首次运行草稿', mod.MemoryPanel, { sessionId: 'sess-1', onBack() {} }, { over: { '/project': { sessionId: 'sess-1', cwd: '/home/example/work/acme-app', repo: P } } })
+  },
+  4: async () => {
+    await frame('跟进', ...inbox())
+    await frame('跟进 · 通知设置展开', ...inbox(), { after: (box) => click(box, 'button', '通知设置') })
+    await frame('设置', mod.SettingsPanel, { onOpenView() {}, onBack() {}, langPref: 'system' })
+    await frame('Agent 动态', mod.AgentActivityPanel, { onBack() {} })
+  },
+  5: async () => {
+    await prime()
+    await frame('任务（含待确认）', ...shell('tasks'))
+    await frame('Agent 请求', ...shell('requests'))
+    await frame('权限', ...shell('permissions'))
+    await frame('分支 · 读取失败', mod.BranchesPanel, { onBack() {} }, { over: { '/branches': { __status: 500, error: 'GitHub 500' } } })
+  },
+}
+;(sets[set] || sets[1])().then(() => { document.title = 'ready' }).catch((e) => { console.error(e); window.__previewErrors.push(String(e && e.message)); document.title = 'ready' })
+</script>
+</body>
+</html>

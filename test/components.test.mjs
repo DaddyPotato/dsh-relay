@@ -174,22 +174,27 @@ await t('RelayShell: starts on the stored view, back returns to chat, settings o
   store['dsh-relay/view'] = 'branches'
   let tree = await mount(mod.RelayShell, { sessionId: 's1' })
   let s = show(tree)
-  assert(/← 聊天/.test(s), 'a way back from a non-chat view')
-  assert(/无法读取分支|加载分支/.test(s), 'branches view is mounted by the shell')
-  assert(findAll(tree, (n) => n.className === 'rl-shell-bar').length === 0 || /rl-shell-bar/.test(JSON.stringify(strip(tree))), 'shell bar present')
+  // The way back is the page bar's first button: a line icon + 聊天, named
+  // 回到聊天 (the redesign replaced the "← 聊天" text glyph with an icon).
+  const back = (t) => findAll(t, (n) => n.type === 'button' && n.props['aria-label'] === '回到聊天')
+  assert(back(tree).length === 1, 'a way back from a non-chat view')
+  // Child effects do not run while the tree is inspected, so the branches
+  // view can only be in its first state: the skeleton (or an error text).
+  assert(/无法读取分支|加载分支/.test(s) || findAll(tree, byClass(/rl-skel/)).length > 0, 'branches view is mounted by the shell')
+  assert(findAll(tree, byClass(/^rl-page-bar$/)).length === 1, 'page bar present')
   // back button → chat view
-  clickText(tree, /← 聊天/)
+  clickText(tree, /回到聊天/)
   tree = await settle(mod.RelayShell, { sessionId: 's1' })
-  assert(!/← 聊天/.test(show(tree)), 'back in chat: no back pill')
+  assert(back(tree).length === 0, 'back in chat: no back button')
   assert.equal(store['dsh-relay/view'], 'chat', 'view choice persisted')
   // the gear opens settings; the gear is marked current there
-  const fab = findAll(tree, (n) => n.type === 'button' && /rl-settings-fab/.test(String(n.props?.className ?? '')))[0]
+  const fab = findAll(tree, (n) => n.type === 'button' && /rl-settings-gear/.test(String(n.props?.className ?? '')))[0]
   assert(fab, 'settings gear')
   fab.props.onClick()
   tree = await settle(mod.RelayShell, { sessionId: 's1' })
   s = show(tree)
   assert(/设置/.test(s) && /语言/.test(s) && /账号/.test(s), 'settings view: ' + s.slice(0, 80))
-  const fab2 = findAll(tree, (n) => n.type === 'button' && /rl-settings-fab/.test(String(n.props?.className ?? '')))[0]
+  const fab2 = findAll(tree, (n) => n.type === 'button' && /rl-settings-gear/.test(String(n.props?.className ?? '')))[0]
   assert(/is-active/.test(fab2.props.className) && fab2.props['aria-current'] === 'page', 'gear marked current in settings')
   assert.equal(store['dsh-relay/view'], 'settings', 'settings view persisted')
 
@@ -197,12 +202,12 @@ await t('RelayShell: starts on the stored view, back returns to chat, settings o
   for (const view of ['members', 'activity', 'inbox', 'memory']) {
     store['dsh-relay/view'] = view
     tree = await mount(mod.RelayShell, { sessionId: 's1' })
-    assert(/← 聊天/.test(show(tree)), view + ' view keeps the way back')
-    assert(findAll(tree, (n) => /rl-shell-bar/.test(String(n.props?.className ?? ''))).length === 1, view + ' has the shell bar')
+    assert(back(tree).length === 1, view + ' view keeps the way back')
+    assert(findAll(tree, byClass(/^rl-page-bar$/)).length === 1, view + ' has the page bar')
   }
   store['dsh-relay/view'] = 'no-such-view'
   tree = await mount(mod.RelayShell, { sessionId: 's1' })
-  assert(!/← 聊天/.test(show(tree)), 'unknown stored view falls back to chat')
+  assert(back(tree).length === 0, 'unknown stored view falls back to chat')
   delete store['dsh-relay/view']
 })
 
@@ -422,7 +427,8 @@ await t('WorkspacePicker & RepoStatusStrip: select/other/manual events, inline s
   tree = await mount((p) => mod.RepoStatusStrip(p), { tone: 'deviated', label: '当前项目', showBack: true, backTo: 'acme/chat', repo: 'github:acme/api', onBack() {} })
   s = show(tree)
   assert(/项目仓库 acme\/chat/.test(s), 'non-inline deviated strip names the project repo')
-  assert(/← 回到当前项目/.test(s), 'default back label in the wide strip')
+  // The arrow is a line icon now, so the label reads without its "← " prefix.
+  assert(/回到当前项目/.test(s), 'default back label in the wide strip')
   assert(/GitHub/.test(s) || /acme\/api/.test(s), 'repo name shown')
   // a repo ref without a usable web URL renders a span, not a link
   tree = await mount((p) => mod.RepoStatusStrip(p), { tone: 'anchor', label: '当前项目', showBack: false, repo: '', variant: 'inline' })

@@ -333,7 +333,8 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert(/bold/.test(s) && /@you/.test(s), 'root body rendered through markdown (bold, mention)')
     assert(/条回复/.test(s), 'reply thread has a toggle')
     assert(/reply here/.test(s), 'the reply is visible by default')
-    assert(/AGENT/.test(s), 'agent badge shown')
+    // The badge is a pill that reads "Agent" (DESIGN.md: no all-caps labels).
+    assert(/rl-agent-badge/.test(flat(tree)) && /Agent 起草/.test(flat(tree)), 'agent badge shown')
     assert(/later/.test(s), 'a same-author follow-up renders')
     const toggle = findButton(tree, /条回复/)
     toggle.props.onClick()
