@@ -122,6 +122,25 @@ await t('registers exactly ONE right-sidebar tab (接力): the views are navigat
   assert.equal(c.regs.some((r) => r.opts.name === 'main'), false)
   assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.panellist'), false)
 })
+await t('global inbox: registers the left-sidebar footer entry and the collapsed-rail badge (no main/sidebar takeover)', () => {
+  const c = makeClientCtx()
+  mod.apply(c.ctx)
+  const footer = c.regs.find((r) => r.opts.name === 'sidebar.footer.action')
+  assert.ok(footer, 'sidebar.footer.action registered')
+  assert.equal(footer.opts.id, 'relay-inbox')
+  assert.equal(typeof footer.component, 'function')
+  assert.equal(footer.opts.label, '收件箱')
+  const injected = footer.opts.inject()
+  assert.equal(typeof injected.open, 'function')
+  injected.open()
+  assert.deepEqual(c.opened, ['relay'], 'clicking the entry opens the Relay tab')
+  const toggle = c.regs.find((r) => r.opts.name === 'sidebar.toggle.badge')
+  assert.ok(toggle, 'sidebar.toggle.badge registered')
+  assert.equal(typeof toggle.component, 'function')
+  // still no hijack of the main panel or the whole left sidebar
+  assert.equal(c.regs.some((r) => r.opts.name === 'main' || r.opts.name === 'sidebar'), false)
+})
+
 await t('the Session-header action opens the one tab', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)

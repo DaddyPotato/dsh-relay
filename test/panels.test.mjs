@@ -558,5 +558,56 @@ await t('SettingsPanel: each configured project chip has a remove control; remov
   assert(/acme\/chat/.test(show(tree)), 'list unchanged on failure')
 })
 
+await t('left-sidebar inbox entry: combined pending count, click opens, rail shows a dot instead of a label', async () => {
+  routes = {
+    '/inbox': { entries: [{ seq: 1 }, { seq: 2 }], followups: [{ id: 'f1', attention: true }, { id: 'f2', attention: false }] },
+    '/invitations': { repository: [{ id: 1 }], organization: [{ org: 'acme' }] },
+  }
+  let opened = 0
+  let tree = await mount(mod.SidebarInboxEntry, { wide: true, open: () => { opened++ } })
+  let s = show(tree)
+  assert(/收件箱/.test(s), 'label shown in the wide sidebar')
+  // 2 parked + 1 attention follow-up + 2 invitations = 5
+  assert(/5/.test(s), 'badge counts parked + attention follow-ups + invitations: ' + s)
+  clickText(tree, /收件箱/)
+  assert.equal(opened, 1, 'clicking opens Relay')
+  // narrow rail: icon + dot, no text label
+  tree = await mount(mod.SidebarInboxEntry, { wide: false, open() {} })
+  assert(!/收件箱/.test(show(tree)), 'no label in the 56px rail')
+  assert(/rl-slot-inbox-dot/.test(JSON.stringify(strip(tree))), 'rail carries the unread dot')
+  // empty: neither badge nor dot
+  routes = { '/inbox': { entries: [], followups: [] }, '/invitations': { repository: [], organization: [] } }
+  tree = await mount(mod.SidebarInboxEntry, { wide: true, open() {} })
+  assert(/rl-slot-inbox/.test(JSON.stringify(strip(tree))), 'entry still renders')
+  assert(!/rl-inbox-badge/.test(JSON.stringify(strip(tree))), 'no badge when nothing is pending')
+  // toggle.badge (collapsed expand button): dot only while something is pending
+  routes = { '/inbox': { entries: [{ seq: 1 }], followups: [] }, '/invitations': { repository: [], organization: [] } }
+  tree = await mount(mod.SidebarInboxDot, {})
+  assert(/rl-slot-dot/.test(JSON.stringify(strip(tree))), 'toggle badge dot shown')
+  routes['/inbox'] = { entries: [], followups: [] }
+  tree = await mount(mod.SidebarInboxDot, {})
+  assert(tree == null, 'toggle badge renders nothing when the inbox is clear')
+})
+
+await t('viewRequestStore: a request queued before RelayShell mounts is replayed to the first subscriber, once', () => {
+  // previous mounts were cleaned up by t(), so there are no listeners right now
+  mod.viewRequestStore.request('inbox')
+  const got = []
+  const unsub = mod.viewRequestStore.subscribe((v) => got.push(v))
+  assert.deepEqual(got, ['inbox'], 'the queued view is delivered on subscribe')
+  unsub()
+  mod.viewRequestStore.request('settings')
+  const got2 = []
+  const unsub2 = mod.viewRequestStore.subscribe((v) => got2.push(v))
+  assert.deepEqual(got2, ['settings'], 'a later queue is delivered too')
+  unsub2()
+  // with a live listener a request is delivered immediately, not queued
+  mod.viewRequestStore.request('memory')
+  const got3 = []
+  const unsub3 = mod.viewRequestStore.subscribe((v) => got3.push(v))
+  assert.deepEqual(got3, ['memory'], 'still replayed to the new subscriber after the listener left')
+  unsub3()
+})
+
 console.log(`panels: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)

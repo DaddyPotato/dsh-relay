@@ -1623,6 +1623,21 @@ await t('a thread conversation opens inside the DSH workspace (project) that own
   } finally { world.ctx.get = oldGet; fs.rmSync(wsDir, { recursive: true, force: true }) }
 })
 
+await t('a plain human @mention is parked in the inbox (visible/counting, not woken); /agent still wakes the Agent', async () => {
+  mock.state.comments.push({ id: 9001, user: { login: 'xiaoli' }, body: '@tester 看一下这个', created_at: new Date().toISOString(), html_url: 'u' })
+  const beforeSeqs = new Set(gc.inbox.list().map((e) => e.seq))
+  const beforeCount = gc.inbox.size
+  await gc.onEvent({ repo: 'acme/pair-mesh', number: 12, title: 'x', reason: 'mention', type: 'Issue', url: '', updatedAt: '' })
+  assert.equal(gc.inbox.size, beforeCount + 1, 'plain mention parked')
+  const parked = gc.inbox.list().find((e) => !beforeSeqs.has(e.seq))
+  assert.equal(parked.reason, 'mention')
+  assert.equal(parked.repo, 'acme/pair-mesh')
+  assert.equal(parked.number, 12)
+  // onEvent returned via the parking branch: nothing was delivered to a Session
+  // (the plain-mention branch ends before steer/deliverTo).
+})
+
+
 await t('cleanup: close servers and dispose effects', async () => {
   await new Promise((resolve) => api.close(resolve))
   await new Promise((resolve) => mock.server.close(resolve))

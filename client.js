@@ -374,6 +374,8 @@ window.__ModuleLoader__.load({
       " 的一次进度询问。": "’s one-time check-in only.",
       "更多": "More",
       "默认项目": "Default projects",
+      "条待处理": " pending",
+      "收件箱": "Inbox",
       "移除项目": "Remove project",
       "移除项目「{name}」？只会从 Relay 列表移除，不会删除仓库或记忆。": "Remove project \"{name}\"? This only removes it from Relay — the repository and memory are untouched.",
       "已移除项目": "Project removed",
@@ -2397,7 +2399,15 @@ a.rl-btn-mini { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .rl-root *, .rl-root *::before, .rl-root *::after, .rl-header-action, .rl-header-action * { transition: none !important; animation: none !important; }
   .rl-scroll { scroll-behavior: auto; }
-}
+}.rl-header-action.rl-slot-inbox { display: inline-flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 10px; text-align: left; font-size: var(--rl-fs-12-5); font-weight: 600; color: var(--rl-ink); }
+.rl-header-action.rl-slot-inbox:hover { background: var(--rl-hover); }
+.rl-header-action.rl-slot-inbox svg { color: var(--rl-accent); }
+.rl-slot-inbox-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-header-action.rl-slot-inbox .rl-inbox-badge { flex: 0 0 auto; margin-left: auto; }
+.rl-header-action.rl-slot-inbox.is-rail { width: 36px; height: 36px; min-height: 36px; padding: 0; justify-content: center; }
+.rl-slot-inbox-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--rl-accent); box-shadow: 0 0 0 2px var(--rl-bg); }
+.rl-slot-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--rl-accent); flex: 0 0 auto; }
+
 `
 
     function SkeletonList({ rows = 5 } = {}) {
@@ -4622,11 +4632,21 @@ a.rl-btn-mini { text-decoration: none; }
 
     /** Other parts ask the shell to show a view; the shell subscribes. */
     const viewRequestStore = (() => {
-      let current = null
+      let pendingView = null
       const listeners = new Set()
+      const deliver = (v) => { for (const fn of [...listeners]) { try { fn(v) } catch { /* one listener must not stop the rest */ } } }
       return {
-        request(v) { current = v; for (const fn of listeners) fn(v) },
-        subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+        // If the Relay tab is not mounted yet (we just asked to open it), keep
+        // the view request for the first subscriber, then consume it.
+        request(v) {
+          if (listeners.size) { deliver(v); return }
+          pendingView = v
+        },
+        subscribe(fn) {
+          listeners.add(fn)
+          if (pendingView) { const v = pendingView; pendingView = null; fn(v) }
+          return () => { listeners.delete(fn) }
+        },
       }
     })()
 
@@ -6205,8 +6225,13 @@ a.rl-btn-mini { text-decoration: none; }
       })
     }
 
-    /** Non-interactive unread count shown in the sidebar row (sidebar.panellist.trailing). */
-    function InboxBadge() {
+    /**
+     * Pending count shared by every unread affordance (session header badge,
+     * relay sidebar 跟进, the global left-sidebar inbox entry and its rail
+     * dot): parked notifications + follow-ups needing attention + pending
+     * repository/organization invitations. One source, one poll.
+     */
+    function usePendingCount() {
       const [count, setCount] = useState(0)
       useEffect(() => {
         let cancelled = false
@@ -6223,8 +6248,42 @@ a.rl-btn-mini { text-decoration: none; }
         const timer = setInterval(load, 12000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [])
+      return count
+    }
+
+    /** Non-interactive unread count shown in the sidebar row (sidebar.panellist.trailing). */
+    function InboxBadge() {
+      const count = usePendingCount()
       if (!count) return null
       return h('span', { className: 'rl-inbox-badge', 'aria-label': count + ' 条待处理' }, count > 99 ? '99+' : String(count))
+    }
+
+    /**
+     * DSH left-sidebar footer entry (sidebar.footer.action): a global, cross-
+     * session shortcut into the inbox. It only opens the current Session's
+     * Relay tab on the 跟进 view — triage stays in the right pane.
+     */
+    function SidebarInboxEntry({ wide, open }) {
+      const count = usePendingCount()
+      const label = tr('收件箱')
+      const aria = count ? label + ' · ' + count : label
+      return h('button', {
+        type: 'button', className: 'rl-header-action rl-slot-inbox' + (wide ? ' is-wide' : ' is-rail'),
+        title: aria, 'aria-label': aria,
+        onClick: () => { if (typeof open === 'function') open() },
+      },
+        h(InboxIcon, { size: 18 }),
+        wide ? h('span', { className: 'rl-slot-inbox-label' }, label) : null,
+        wide && count ? h('span', { className: 'rl-inbox-badge', 'aria-label': count + ' 条待处理' }, count > 99 ? '99+' : String(count)) : null,
+        !wide && count ? h('span', { className: 'rl-slot-inbox-dot', 'aria-hidden': 'true' }) : null,
+      )
+    }
+
+    /** Collapsed-rail dot for sidebar.toggle.badge (the narrow expand button). */
+    function SidebarInboxDot() {
+      const count = usePendingCount()
+      if (!count) return null
+      return h('span', { className: 'rl-slot-dot', title: count + ' 条待处理' })
     }
 
     /** Personal follow-ups and repository notifications share the sidebar, not the Agent queue. */
@@ -6667,6 +6726,9 @@ a.rl-btn-mini { text-decoration: none; }
       ChannelEditForm,
       UserCard,
       TasksView, RequestsView, PermissionsView, TaskProposeForm, Welcome,
+      SidebarInboxEntry,
+      SidebarInboxDot,
+      viewRequestStore,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the
@@ -6702,6 +6764,26 @@ a.rl-btn-mini { text-decoration: none; }
           name: 'sidebar.right.pane.tab',
           key: TAB_ID,
         }, RelayShell)))
+        // Global inbox entry in DSH's left sidebar foot (above Settings), plus
+        // the dot on the collapsed rail's expand button. Root-scoped: visible
+        // from every Session. Clicking opens Relay on the current Session and
+        // asks it for the 跟进 view (replayed if the tab mounts a moment later).
+        ctx.effect(() => ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'relay-inbox',
+          order: -10,
+          label: tr('收件箱'),
+          inject: () => ({
+            open: () => {
+              track('tab.relay')
+              try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ }
+              viewRequestStore.request('inbox')
+            },
+          }),
+        }, SidebarInboxEntry)))
+        ctx.effect(() => ctx.slots.inject('sidebar.toggle.badge', () => ctx.slots.register({
+          name: 'sidebar.toggle.badge',
+        }, SidebarInboxDot)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'relay-open',

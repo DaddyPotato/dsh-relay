@@ -846,7 +846,11 @@ export function apply(ctx, config) {
         }
         const route = mentionRoute(text, viewerLogin)
         if (route !== 'agent') {
-          log('relay: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `${ev.repo}#${ev.number}`)
+          // A plain @me is for the human: park it in the inbox so it counts
+          // and shows in 待处理, but do NOT wake the Agent. Adding "/agent"
+          // after the mention is what wakes the Agent instead.
+          const parked = inbox.push(ev)
+          log('relay: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `#${parked.seq}`, `${ev.repo}#${ev.number}`)
           return
         }
         const channelLabel = String(config.channelLabel ?? 'channel').trim() || 'channel'
