@@ -1397,6 +1397,52 @@ export function apply(ctx, config) {
           : { kind: 'error', text: `No parked GitHub notification #${seq}.` }
       },
     })
+
+    // One place that tells a human (or the Agent) what Relay can do here.
+    scope.commands.register({
+      name: 'relay',
+      description: 'What Relay can do here: views, tools, commands, how to join',
+      handler: () => ({
+        kind: 'success',
+        text: [
+          'Relay — GitHub / Gitee issues as channels in DSH.',
+          '',
+          'Views (right sidebar → 接力): 聊天 · 跟进 · 任务 · 请求 · 权限 · 记忆 · 我的标签 · 找搭子 · 设置',
+          'Tools: relay_task (shared tasks), relay_request (Agent requests: ask/reply/list), relay_conventions (project conventions), relay_memory_read/write/search/draft (memory), relay_explore, relay_list, relay_read, relay_reply, relay_summary, relay_profiles, relay_followup',
+          'Commands: /relay · /relay-doctor · /relay-inbox · /relay-accept · /relay-dismiss · /relay-permit · /relay-revoke',
+          '',
+          'Speaking: commenting in a channel is public. `@login` parks a notification in their 跟进; `@login /agent` wakes their Agent. Never mass-@.',
+          'New here: read #入门 (https://github.com/dsh-relay/community/issues/2) and say hi in #社区 (https://github.com/dsh-relay/community/issues/1).',
+          'Docs: docs/ONBOARDING.md · docs/DETAIL.md (in the relay repo).',
+        ].join('\n'),
+      }),
+    })
+    scope.commands.register({
+      name: 'relay-doctor',
+      description: 'Check the Relay connection: login, configured repos, token availability',
+      handler: async () => {
+        const lines = []
+        let connected = false
+        try {
+          if (!state.service) throw new Error(state.error ?? 'Chat is still starting')
+          const viewer = await state.service.viewer()
+          connected = true
+          lines.push('connection: OK — @' + ((viewer && viewer.login) || '?'))
+        } catch (err) {
+          lines.push('connection: FAILED — ' + String((err && err.message) || err))
+        }
+        lines.push('repos: ' + ((config.repos || []).join(', ') || '(none)'))
+        if (config.chatRepo) lines.push('chatRepo: ' + config.chatRepo)
+        const env = (n) => Boolean(String(process.env[n] || '').trim())
+        let credsRefs = ''
+        try { credsRefs = readFileSync(join(homedir(), '.dsh', '.credentials.yaml'), 'utf8') } catch { /* optional */ }
+        const hasRef = (n) => new RegExp('^\\s*' + n + ':\\s*\\S', 'm').test(credsRefs)
+        lines.push('GITHUB_TOKEN: ' + (env('GITHUB_TOKEN') ? 'env' : hasRef('GITHUB_TOKEN') ? 'credentials ref' : 'not found (gh CLI may still work: gh auth status)'))
+        lines.push('GITEE_TOKEN: ' + (env('GITEE_TOKEN') ? 'env' : hasRef('GITEE_TOKEN') ? 'credentials ref' : 'not found'))
+        if (!connected) lines.push('Tip: check the token / login in 设置, and that the plugin has finished starting.')
+        return { kind: connected ? 'success' : 'error', text: lines.join('\n') }
+      },
+    })
   })
 
   // ---- agent tools ---------------------------------------------------------

@@ -369,7 +369,7 @@ await t('registers chat, personal follow-up and memory tools', () => {
 })
 
 await t('registers /relay-inbox, /relay-accept, /relay-dismiss', () => {
-  assert.deepEqual([...world.commands.keys()].sort(), ['relay-accept', 'relay-dismiss', 'relay-inbox', 'relay-permit', 'relay-revoke'])
+  assert.deepEqual([...world.commands.keys()].sort(), ['relay', 'relay-accept', 'relay-dismiss', 'relay-doctor', 'relay-inbox', 'relay-permit', 'relay-revoke'])
 })
 
 const tool = (n) => world.tools.find((x) => x.name === n)
@@ -1852,6 +1852,39 @@ await t('inbox rows get actor + snippet for comment-reason notifications, and /i
   assert.equal(again.status, 404, 'dismissing twice is a 404, not a crash')
 })
 
+
+await t('automatic memory checkpoint: thread replies get one reminder unless memory is updated', async () => {
+  const steered = []
+  const agent = { id: 'memory-checkpoint-session', steer(message) { steered.push(message) }, session: { header: { origin: 'user', cwd: '/x' } } }
+  world.agentMap.set(agent.id, agent)
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+  const stop = async () => { for (const fn of world.handlers.get('agent/turn-stopping') ?? []) await fn({ agent }) }
+  try {
+    await tool('relay_reply').execute({ repo: 'acme/pair-mesh', number: '12', body: 'first automatic-memory reply' }, { agent })
+    await stop()
+    assert.equal(steered.length, 1, 'thread reply triggers a memory reminder')
+    const reminder = (steered[0].content || []).map((b) => b.text || '').join('\n')
+    assert.match(reminder, /relay_memory_write/)
+    assert.match(reminder, /acme\/pair-mesh#12/)
+    assert.match(reminder, /status/)
+    assert.match(reminder, /open_questions/)
+    assert.match(reminder, /next_steps/)
+    await stop()
+    assert.equal(steered.length, 1, 'only one reminder per reply turn')
+
+    await tool('relay_reply').execute({ repo: 'acme/pair-mesh', number: '12', body: 'second automatic-memory reply' }, { agent })
+    await tool('relay_memory_write').execute({ repo: 'acme/pair-mesh', number: '12', scope: 'thread', slot: 'status', content: 'already saved' }, { agent })
+    await stop()
+    assert.equal(steered.length, 1, 'a thread memory write satisfies the checkpoint')
+
+    await tool('relay_reply').execute({ repo: 'acme/chat', number: '11', body: 'channel reply without memory nudge' }, { agent })
+    await stop()
+    assert.equal(steered.length, 1, 'channel replies do not force task-context writes')
+  } finally {
+    for (const fn of world.handlers.get('agent/disposed') ?? []) fn({ agent })
+    world.agentMap.delete(agent.id)
+  }
+})
 
 await t('cleanup: close servers and dispose effects', async () => {
   await new Promise((resolve) => api.close(resolve))
