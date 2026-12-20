@@ -118,28 +118,42 @@ await t('registers exactly ONE right-sidebar tab (接力): the views are navigat
   assert.equal(bodies.length, 1, `one pane body, got ${bodies.map((r) => r.opts.key).join(', ')}`)
   assert.equal(bodies[0].opts.key, '@dsh-relay/relay')
   assert.equal(typeof bodies[0].component, 'function')
-  // Nothing takes over the main panel or the left sidebar.
-  assert.equal(c.regs.some((r) => r.opts.name === 'main'), false)
-  assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.panellist'), false)
+  // The only main-panel occupant is the inbox page keyed relay-inbox (the
+  // global 收件箱 nav row); the conversation panel itself is untouched.
+  assert.deepEqual(c.regs.filter((r) => r.opts.name === 'main').map((r) => r.opts.key), ['relay-inbox'])
+  assert.deepEqual(c.regs.filter((r) => r.opts.name === 'sidebar.panellist').map((r) => r.opts.id), ['relay-inbox'])
 })
-await t('global inbox: registers the left-sidebar footer entry (no main/sidebar takeover; the rail dot lives in the entry)', () => {
+await t('global inbox: a left-nav row below Automation tasks (order 20) opens the relay-inbox main panel; no footer entry', () => {
   const c = makeClientCtx()
   mod.apply(c.ctx)
-  const footer = c.regs.find((r) => r.opts.name === 'sidebar.footer.action')
-  assert.ok(footer, 'sidebar.footer.action registered')
-  assert.equal(footer.opts.id, 'relay-inbox')
-  assert.equal(typeof footer.component, 'function')
-  assert.equal(footer.opts.label, '收件箱')
-  const injected = footer.opts.inject()
-  assert.equal(typeof injected.open, 'function')
-  injected.open()
-  assert.deepEqual(c.opened, ['relay'], 'clicking the entry opens the Relay tab')
+  const nav = c.regs.find((r) => r.opts.name === 'sidebar.panellist')
+  assert.ok(nav, 'sidebar.panellist registered')
+  assert.equal(nav.opts.id, 'relay-inbox')
+  assert.equal(nav.opts.order, 20, 'after Plugins (0) and Automation tasks (10)')
+  assert.equal(nav.opts.label, '收件箱')
+  assert.equal(typeof nav.component, 'function')
+  const count = c.regs.find((r) => r.opts.name === 'sidebar.panellist.trailing')
+  assert.ok(count, 'pending count registered for the nav row')
+  assert.equal(count.opts.id, 'relay-inbox')
+  const main = c.regs.find((r) => r.opts.name === 'main')
+  assert.ok(main, 'main panel registered')
+  assert.equal(main.opts.key, 'relay-inbox')
+  assert.equal(typeof main.component, 'function')
+  const injected = main.opts.inject()
+  assert.equal(typeof injected.go, 'function')
+  assert.equal(typeof injected.openThread, 'function')
+  const got = []
+  const unsub = mod.viewRequestStore.subscribe((v) => got.push(v))
+  injected.go('tasks')
+  unsub()
+  assert.deepEqual(c.opened, ['relay'], 'shortcuts open the Relay tab')
+  assert.ok(got.includes('tasks'), 'and ask it for the requested view')
+  assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.footer.action'), false, 'the old footer entry is gone')
   // sidebar.toggle.badge is a single slot whose built-in occupant is the
   // desktop update badge; registering there at priority 0 broke the whole
-  // client plugin. The rail dot is part of SidebarInboxEntry (wide:false) instead.
+  // client plugin. The rail has no separate dot on this nav row.
   assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.toggle.badge'), false, 'does not occupy the built-in single sidebar.toggle.badge slot')
-  // still no hijack of the main panel or the whole left sidebar
-  assert.equal(c.regs.some((r) => r.opts.name === 'main' || r.opts.name === 'sidebar'), false)
+  assert.equal(c.regs.some((r) => r.opts.name === 'sidebar'), false, 'does not replace the whole left sidebar')
 })
 
 await t('the Session-header action opens the one tab', () => {

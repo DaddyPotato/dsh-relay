@@ -558,28 +558,26 @@ await t('SettingsPanel: each configured project chip has a remove control; remov
   assert(/acme\/chat/.test(show(tree)), 'list unchanged on failure')
 })
 
-await t('left-sidebar inbox entry: combined pending count, click opens, rail shows a dot instead of a label', async () => {
+await t('left-nav inbox row: pending count badge (wide only), quiet when clear; glyph and the 跟进 main page render', async () => {
   routes = {
     '/inbox': { entries: [{ seq: 1 }, { seq: 2 }], followups: [{ id: 'f1', attention: true }, { id: 'f2', attention: false }] },
     '/invitations': { repository: [{ id: 1 }], organization: [{ org: 'acme' }] },
   }
-  let opened = 0
-  let tree = await mount(mod.SidebarInboxEntry, { wide: true, open: () => { opened++ } })
+  let tree = await mount(mod.SidebarInboxCount, { wide: true })
   let s = show(tree)
-  assert(/收件箱/.test(s), 'label shown in the wide sidebar')
   // 2 parked + 1 attention follow-up + 2 invitations = 5
   assert(/5/.test(s), 'badge counts parked + attention follow-ups + invitations: ' + s)
-  clickText(tree, /收件箱/)
-  assert.equal(opened, 1, 'clicking opens Relay')
-  // narrow rail: icon + dot, no text label
-  tree = await mount(mod.SidebarInboxEntry, { wide: false, open() {} })
-  assert(!/收件箱/.test(show(tree)), 'no label in the 56px rail')
-  assert(/rl-slot-inbox-dot/.test(JSON.stringify(strip(tree))), 'rail carries the unread dot')
-  // empty: neither badge nor dot
+  assert(/rl-inbox-badge/.test(JSON.stringify(strip(tree))), 'uses the shared pending badge')
+  tree = await mount(mod.SidebarInboxCount, { wide: false })
+  assert(tree == null || !/5/.test(show(tree)), 'the rail shows no number')
   routes = { '/inbox': { entries: [], followups: [] }, '/invitations': { repository: [], organization: [] } }
-  tree = await mount(mod.SidebarInboxEntry, { wide: true, open() {} })
-  assert(/rl-slot-inbox/.test(JSON.stringify(strip(tree))), 'entry still renders')
+  tree = await mount(mod.SidebarInboxCount, { wide: true })
   assert(!/rl-inbox-badge/.test(JSON.stringify(strip(tree))), 'no badge when nothing is pending')
+  tree = await mount(mod.SidebarInboxIcon, { size: 16 })
+  assert(/"type":"svg"/.test(JSON.stringify(tree)), 'the nav glyph is an svg sized by the sidebar')
+  routes = { '/inbox': { entries: [], followups: [] }, '/invitations': { repository: [], organization: [] }, '/tasks': { tasks: [] }, '/agent-activity': { entries: [] } }
+  tree = await mount(mod.RelayInboxPage, { go() {}, openThread() {} })
+  assert(/跟进/.test(show(tree)), 'the relay-inbox main panel renders the 跟进 page')
 })
 
 await t('viewRequestStore: a request queued before RelayShell mounts is replayed to the first subscriber, once', () => {

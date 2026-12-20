@@ -1618,7 +1618,7 @@ window.__ModuleLoader__.load({
    depth and motion are Soft Wave's own. No override layers: a rule lives
    here once, under the section that owns it.
    ===================================================================== */
-.rl-root, .rl-header-action {
+.rl-root, .rl-header-action, .rl-nav-count {
   /* Color — host aliases */
   --rl-bg: var(--dsw-alias-bg-base);
   --rl-surface: var(--dsw-alias-bg-layer-1);
@@ -2414,14 +2414,8 @@ a.rl-btn-mini { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .rl-root *, .rl-root *::before, .rl-root *::after, .rl-header-action, .rl-header-action * { transition: none !important; animation: none !important; }
   .rl-scroll { scroll-behavior: auto; }
-}.rl-header-action.rl-slot-inbox { display: inline-flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 10px; text-align: left; font-size: var(--rl-fs-12-5); font-weight: 600; color: var(--rl-ink); }
-.rl-header-action.rl-slot-inbox:hover { background: var(--rl-hover); }
-.rl-header-action.rl-slot-inbox svg { color: var(--rl-accent); }
-.rl-slot-inbox-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-header-action.rl-slot-inbox .rl-inbox-badge { flex: 0 0 auto; margin-left: auto; }
-.rl-header-action.rl-slot-inbox.is-rail { width: 36px; height: 36px; min-height: 36px; padding: 0; justify-content: center; }
-.rl-slot-inbox-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--rl-accent); box-shadow: 0 0 0 2px var(--rl-bg); }
-.rl-slot-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--rl-accent); flex: 0 0 auto; }
+}.rl-nav-count { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.rl-nav-count .rl-inbox-badge { margin-left: auto; font-variant-numeric: tabular-nums; }
 
 `
 
@@ -6281,25 +6275,28 @@ a.rl-btn-mini { text-decoration: none; }
       return h('span', { className: 'rl-inbox-badge', 'aria-label': count + ' 条待处理' }, count > 99 ? '99+' : String(count))
     }
 
-    /**
-     * DSH left-sidebar footer entry (sidebar.footer.action): a global, cross-
-     * session shortcut into the inbox. It only opens the current Session's
-     * Relay tab on the 跟进 view — triage stays in the right pane.
-     */
-    function SidebarInboxEntry({ wide, open }) {
+    /** Inbox glyph for the left navigation row (sidebar.panellist, below Automation tasks). */
+    function SidebarInboxIcon({ size }) {
+      return h(InboxIcon, { size })
+    }
+
+    /** Pending count at the end of the Inbox navigation row (sidebar.panellist.trailing). */
+    function SidebarInboxCount({ wide }) {
       const count = usePendingCount()
-      const label = tr('收件箱')
-      const aria = count ? label + ' · ' + count : label
-      return h('button', {
-        type: 'button', className: 'rl-header-action rl-slot-inbox' + (wide ? ' is-wide' : ' is-rail'),
-        title: aria, 'aria-label': aria,
-        onClick: () => { if (typeof open === 'function') open() },
-      },
-        h(InboxIcon, { size: 18 }),
-        wide ? h('span', { className: 'rl-slot-inbox-label' }, label) : null,
-        wide && count ? h('span', { className: 'rl-inbox-badge', 'aria-label': count + ' 条待处理' }, count > 99 ? '99+' : String(count)) : null,
-        !wide && count ? h('span', { className: 'rl-slot-inbox-dot', 'aria-hidden': 'true' }) : null,
-      )
+      if (!count || !wide) return null
+      const text = count > 99 ? '99+' : String(count)
+      return h('span', { className: 'rl-nav-count' },
+        h('span', { className: 'rl-inbox-badge', 'aria-label': count + ' 条待处理', title: count + ' 条待处理' }, text))
+    }
+
+    /**
+     * 跟进 as a DSH main panel: the left-nav 收件箱 row selects this panel
+     * (main key = INBOX_PANEL_ID). Opening a thread, or the tasks / requests /
+     * permissions shortcuts, hands over to the Relay tab of the current
+     * Session, exactly like the former footer entry did.
+     */
+    function RelayInboxPage({ go, openThread }) {
+      return h(InboxPanel, { onOpenView: go, openThread })
     }
 
     /** Personal follow-ups and repository notifications share the sidebar, not the Agent queue. */
@@ -6743,7 +6740,10 @@ a.rl-btn-mini { text-decoration: none; }
       ChannelEditForm,
       UserCard,
       TasksView, RequestsView, PermissionsView, TaskProposeForm, Welcome,
-      SidebarInboxEntry,
+      SidebarInboxIcon,
+      SidebarInboxCount,
+      RelayInboxPage,
+      INBOX_PANEL_ID,
       viewRequestStore,
       // The tab itself is contributed through the right-sidebar registry; the
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
@@ -6780,23 +6780,35 @@ a.rl-btn-mini { text-decoration: none; }
           name: 'sidebar.right.pane.tab',
           key: TAB_ID,
         }, RelayShell)))
-        // Global inbox entry in DSH's left sidebar foot (above Settings), plus
-        // the dot on the collapsed rail's expand button. Root-scoped: visible
-        // from every Session. Clicking opens Relay on the current Session and
-        // asks it for the 跟进 view (replayed if the tab mounts a moment later).
-        ctx.effect(() => ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-          name: 'sidebar.footer.action',
-          id: 'relay-inbox',
-          order: -10,
+        // Global 收件箱 row in DSH's left navigation, right below Automation
+        // tasks: Plugins is order 0, Automation tasks 10, Inbox 20. The row
+        // selects the `relay-inbox` main panel (see RelayInboxPage below).
+        const openRelayView = (view) => {
+          track('tab.relay')
+          try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ }
+          viewRequestStore.request(view)
+        }
+        ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: INBOX_PANEL_ID,
+          order: 20,
           label: tr('收件箱'),
+        }, SidebarInboxIcon)))
+        ctx.effect(() => ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+          name: 'sidebar.panellist.trailing',
+          id: INBOX_PANEL_ID,
+        }, SidebarInboxCount)))
+        ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: INBOX_PANEL_ID,
           inject: () => ({
-            open: () => {
-              track('tab.relay')
-              try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ }
-              viewRequestStore.request('inbox')
+            go: (view) => openRelayView(view),
+            openThread: (t) => {
+              if (t && t.repo) inboxJumpStore.set({ repo: t.repo, number: t.number })
+              openRelayView('chat')
             },
           }),
-        }, SidebarInboxEntry)))
+        }, RelayInboxPage)))
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'relay-open',
