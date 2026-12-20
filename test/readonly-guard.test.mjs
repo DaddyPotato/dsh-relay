@@ -1,6 +1,6 @@
 // Read-only sandbox for an Agent serving a collaboration request.
 import assert from 'node:assert/strict'
-import { readOnlyVerdict, RequestWindows, READONLY_TOOLS } from '../lib/readonly-guard.js'
+import { readOnlyVerdict, externalReadOnlyVerdict, RequestWindows, READONLY_TOOLS } from '../lib/readonly-guard.js'
 
 let passed = 0
 const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
@@ -21,6 +21,15 @@ await t('verdict: read faces and the request reply pass; everything else is refu
   assert.ok(READONLY_TOOLS.has('relay_read') && !READONLY_TOOLS.has('bash'))
 })
 
+await t('external mention verdict: public Relay reply allowed, local files and host tools refused', () => {
+  for (const n of ['relay_read', 'relay_list', 'relay_reply', 'relay_explore', 'relay_profiles']) assert.equal(externalReadOnlyVerdict(n, {}), null, n + ' allowed')
+  assert.equal(externalReadOnlyVerdict('relay_task', { action: 'list' }), null)
+  assert.match(externalReadOnlyVerdict('relay_task', { action: 'create' }), /action "create"/)
+  assert.match(externalReadOnlyVerdict('read', {}), /not available.*external mention/)
+  assert.match(externalReadOnlyVerdict('grep', {}), /external mention/)
+  assert.match(externalReadOnlyVerdict('bash', {}), /read-only.*bash/)
+})
+
 await t('windows: open on delivery, closes on human input, on step budget or on timeout; guard only touches open windows', () => {
   let now = 0
   const w = new RequestWindows({ maxSteps: 3, maxMs: 1000, now: () => now })
@@ -33,13 +42,19 @@ await t('windows: open on delivery, closes on human input, on step budget or on 
   assert.equal(g(exec('relay_read', {}, 's1')), undefined)
   assert.equal(g(exec('bash', {}, 's2')), undefined, 'another Session is untouched')
   assert.equal(w.step('s1'), true); assert.equal(w.step('s1'), true)
-  assert.equal(w.step('s1'), false, 'third step spends the budget')
-  assert.equal(w.isOpen('s1'), false)
+  assert.equal(w.step('s1'), true, 'third step marks the budget spent without lifting the window')
+  assert.equal(w.isOpen('s1'), true)
+  assert.match(g(exec('relay_read', {}, 's1')), /step budget spent/, 'no tools after the budget, even read-only ones')
   w.open('s1'); w.close('s1'); assert.equal(w.isOpen('s1'), false, 'human input closes it')
   w.open('s1'); now = 5000; assert.equal(w.isOpen('s1'), false, 'timeout closes it')
   assert.equal(g(exec('bash', {}, 's1')), undefined)
   w.list().forEach((x) => w.close(x.sessionId)); w.open(''); assert.equal(w.list().length, 0, 'no Session id: no window')
   assert.equal(g({ name: 'bash', arguments: {} }), undefined, 'no agent: untouched')
+  w.open('s3', { reason: 'mention' })
+  assert.equal(g(exec('relay_reply', {}, 's3')), undefined, 'mention wake may reply publicly')
+  assert.match(g(exec('read', {}, 's3')), /external mention/, 'mention wake cannot read arbitrary local files')
+  assert.match(g(exec('bash', {}, 's3')), /read-only/)
+  w.close('s3')
 })
 
 console.log(`read-only guard: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

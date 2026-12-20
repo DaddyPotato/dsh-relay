@@ -1132,7 +1132,11 @@ export function apply(ctx, config) {
 
   /** Deliver one event into a Session by id; returns { messageId } or { error }. */
   const deliverTo = async (sessionId, ev) => {
-    if (ev.reason === 'request' || ev.reason === 'answered') requestWindows.open(sessionId, { reason: ev.reason })
+    // Every Relay-originated wake starts from external content (a public
+    // mention, assignment, comment, request or manual thread wake). Keep the
+    // same read-only sandbox until the human replies, not only for Agent
+    // Requests; a plain @account 🤖 must not become an unsandboxed DSH turn.
+    requestWindows.open(sessionId, { reason: ev.reason || 'event' })
     const shared = ev.repo ? await conventionsDigest(ev.repo).catch(() => '') : ''
     const remote = ev.reason === 'request' || ev.reason === 'answered'
     const previous = remote ? remoteTurns.get(sessionId) : null

@@ -217,7 +217,7 @@ PR 线程顶部只有一个判断：**意图对不对**。卡片读这条 PR 自
 
 **共享约定**（`.pair/CONVENTIONS.md`，在仓库里）：讨论里定下的东西，让自己的 Agent 用 `relay_conventions propose` 提议；在「跟进」或面板里确认后才写进仓库，带确认人和时间。同伴的 Agent 被请求唤醒时会读到同一份；「欢迎」页也先显示它。GitHub / Gitee 都通过 contents API 写。
 
-**只读模式**：Agent 被协作请求叫醒后只能读和回答（`relay_read / relay_list / relay_memory_read / relay_conventions read / relay_request reply`），改文件、跑命令、发普通评论都会被拒绝，直到你在这个对话里说话或它用完步数。
+**只读模式**：Agent 被任何 Relay 事件唤醒（普通 mention、通知、任务、Agent 请求）都会进入只读窗口，直到你在这个对话里说话或超时。被 mention / 通知唤醒时只能读公开线程、公开网页和调用 `relay_reply` 回复；**本机文件 `read / glob / grep`、Shell、写文件和改代码都会被拒绝**，即使线程会话开在仓库的 DSH 项目里。Agent Request 的读权限仍按上面的行为表：公开可读、未提交的本地代码要问你，私人/本机文件拒绝。步数用完只停止继续调工具，不会把沙箱解除给 Agent 写权限。
 
 **转为任务**：消息悬停菜单「转为任务」→ 确认标题 / 负责人 / 依赖 / 验收 → 「保存为待确认」。此时什么都不创建；到「任务」里点「创建」才会建 Issue。
 
