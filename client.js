@@ -6175,7 +6175,19 @@ a.rl-btn-mini { text-decoration: none; }
         setChannels((prev) => [issue, ...prev.filter((c) => c.number !== issue.number)])
         setSelected(issue.number)
         setDraft(''); setSendError(''); setWakeNote(''); setDetail(null)
-        api('/channels?repo=' + encodeURIComponent(repo)).then((d) => setChannels(d.channels || [])).catch(() => {})
+        // GitHub's label-filtered list can lag behind the successful create.
+        // Keep the freshly created channel visible until a refresh includes it,
+        // then reconcile with the server (and retry the list shortly after).
+        const refresh = (keepOptimistic) => api('/channels?repo=' + encodeURIComponent(repo)).then((d) => {
+          const list = d.channels || []
+          setChannels((prev) => {
+            if (!keepOptimistic || list.some((c) => String(c.number) === String(issue.number))) return list
+            return [issue, ...list.filter((c) => String(c.number) !== String(issue.number))]
+          })
+        }).catch(() => {})
+        refresh(true)
+        setTimeout(() => { refresh(true) }, 1200)
+        setTimeout(() => { refresh(false) }, 4000)
       }, [repo])
 
       const switchMode = (m) => {
