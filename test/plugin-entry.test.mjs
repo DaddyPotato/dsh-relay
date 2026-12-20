@@ -1474,6 +1474,26 @@ await t('collaboration: relay_task update accepts a parent and links it as a Git
   await assert.rejects(() => tool('relay_task').execute({ action: 'update', repo: 'acme/pair-mesh', number: '13', parent: 'not a ref' }, {}), /invalid parent/)
 })
 
+await t('collaboration: relay_task claim is a short lease with a visible thread note; renew extends, release gives it back, another login cannot steal a live claim', async () => {
+  const claimed = await tool('relay_task').execute({ action: 'claim', repo: 'acme/pair-mesh', number: '13' }, {})
+  assert.equal(claimed.task.owner, 'tester')
+  assert.equal(claimed.task.status, 'in_progress')
+  assert.ok(claimed.task.leaseUntil > Date.now(), 'lease is in the future')
+  const note = () => (mock.state.otherComments?.get('13') || []).map((c) => c.body).join('\n')
+  assert.match(note(), /开始处理这个任务 · 认领租期至/, 'claim marker comment posted in the task thread')
+  await assert.rejects(() => tool('relay_task').execute({ action: 'claim', repo: 'acme/pair-mesh', number: '13', login: 'xiaoli' }, {}), /已被 @tester 认领/)
+  const renewed = await tool('relay_task').execute({ action: 'renew', repo: 'acme/pair-mesh', number: '13' }, {})
+  assert.ok(renewed.task.leaseUntil >= claimed.task.leaseUntil, 'renew extends the lease')
+  await assert.rejects(() => tool('relay_task').execute({ action: 'renew', repo: 'acme/pair-mesh', number: '13', login: 'xiaoli' }, {}), /只有负责人可以续期/)
+  const released = await tool('relay_task').execute({ action: 'release', repo: 'acme/pair-mesh', number: '13' }, {})
+  assert.equal(released.task.owner, ''); assert.equal(released.task.status, 'todo'); assert.equal(released.task.leaseUntil, 0)
+  assert.match(note(), /已释放认领，任务回到待认领/, 'release note posted')
+  const stolen = await tool('relay_task').execute({ action: 'claim', repo: 'acme/pair-mesh', number: '13', login: 'xiaoli' }, {})
+  assert.equal(stolen.task.owner, 'xiaoli', 'after release someone else can claim')
+  await tool('relay_task').execute({ action: 'release', repo: 'acme/pair-mesh', number: '13', login: 'xiaoli' }, {})
+  await assert.rejects(() => tool('relay_task').execute({ action: 'bogus', repo: 'acme/pair-mesh', number: '13' }, {}), /action must be.*renew.*release/)
+})
+
 await t('collaboration: relay_request asks with a marker, the reply comes back to the requesting Session, list/close work', async () => {
   const asked = await tool('relay_request').execute({ action: 'ask', repo: 'acme/pair-mesh', number: '12', to: 'xiaoli', kind: 'ask', text: '登录接口确定了吗？' }, { agent: { id: 'sess-requester' } })
   assert.match(asked.request.id, /^r[a-f0-9]{10}$/)

@@ -203,6 +203,54 @@ await t('tasks: list without hierarchy support (Gitee) stays flat; parent there 
   assert.equal(router.issues.size, before, 'no orphan issue is created when the parent cannot be linked')
 })
 
+await t('tasks: claim is a short lease — a live claim blocks others, renew extends it, expiry lets another claim, release clears it', async () => {
+  const router = fakeRouter(); const projects = new Projects([{ name: 'login', repos: ['acme/frontend'] }])
+  let clock = 1_000_000
+  const tasks = new Tasks({ router, projects, leaseMs: 10 * 60 * 1000, now: () => clock })
+  const task = await tasks.create({ repo: 'acme/frontend', title: '登录页' })
+  const claimed = await tasks.claim('acme/frontend', task.number, 'alice')
+  assert.equal(claimed.owner, 'alice'); assert.equal(claimed.executor, 'alice'); assert.equal(claimed.status, 'in_progress')
+  assert.equal(claimed.claimedAt, clock); assert.equal(claimed.leaseUntil, clock + 10 * 60 * 1000)
+  await assert.rejects(() => tasks.claim('acme/frontend', task.number, 'bob'), /已被 @alice 认领/)
+  assert.equal(router.issues.get(`acme/frontend#${task.number}`).owner, undefined)
+  // owner can claim again = renew
+  clock += 5 * 60 * 1000
+  const renewed = await tasks.renew('acme/frontend', task.number, 'alice')
+  assert.equal(renewed.leaseUntil, clock + 10 * 60 * 1000)
+  await assert.rejects(() => tasks.renew('acme/frontend', task.number, 'bob'), /只有负责人可以续期/)
+  // expired: list flags it and another user can take over
+  clock = renewed.leaseUntil + 1
+  const list = await tasks.list({ project: 'login' })
+  assert.equal(list.find((t) => t.id === task.id).leaseExpired, true)
+  await assert.rejects(() => tasks.renew('acme/frontend', task.number, 'alice'), /已过期/)
+  const bob = await tasks.claim('acme/frontend', task.number, 'bob')
+  assert.equal(bob.owner, 'bob'); assert.equal(bob.leaseUntil, clock + 10 * 60 * 1000)
+  // release by the owner clears owner/executor/status and the assignee
+  const released = await tasks.release('acme/frontend', task.number, 'bob')
+  assert.equal(released.owner, ''); assert.equal(released.executor, ''); assert.equal(released.status, 'todo')
+  assert.equal(released.leaseUntil, 0); assert.equal(released.claimedAt, 0)
+  assert.deepEqual(router.issues.get(`acme/frontend#${task.number}`).assignees, [])
+  await assert.rejects(() => tasks.release('acme/frontend', task.number, 'alice'), /没有被认领|not claimed/)
+})
+
+await t('tasks: releaseExpired only clears expired claims (fresh or done tasks stay) and reports the previous owner', async () => {
+  const router = fakeRouter(); const projects = new Projects([{ name: 'login', repos: ['acme/frontend'] }])
+  let clock = 5_000_000
+  const tasks = new Tasks({ router, projects, leaseMs: 10 * 60 * 1000, now: () => clock })
+  const stale = await tasks.create({ repo: 'acme/frontend', title: '过期的' })
+  await tasks.claim('acme/frontend', stale.number, 'alice')
+  clock += 11 * 60 * 1000
+  const fresh = await tasks.create({ repo: 'acme/frontend', title: '新认领的' })
+  await tasks.claim('acme/frontend', fresh.number, 'bob')
+  const released = await tasks.releaseExpired()
+  assert.equal(released.length, 1)
+  assert.equal(released[0].id, `acme/frontend#${stale.number}`)
+  assert.equal(released[0].previousOwner, 'alice')
+  const list = await tasks.list({ project: 'login' })
+  assert.equal(list.find((t) => t.id === `acme/frontend#${stale.number}`).owner, '')
+  assert.equal(list.find((t) => t.id === `acme/frontend#${fresh.number}`).owner, 'bob')
+})
+
 await t('tasks: a dependency blocks the task until it is done (by task id or deliverable)', () => {
   const a = { id: 'acme/frontend#1', status: 'waiting', deps: ['acme/api#12'] }
   const b = { id: 'acme/api#12', status: 'in_progress', deps: [] }

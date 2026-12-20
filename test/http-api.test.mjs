@@ -391,6 +391,24 @@ test('POST /upload/image decodes base64, passes raw bytes to uploadImage, and gu
   assert.equal(bad.status, 400); assert.match(bad.__body.error, /only image/)
 })
 
+test('POST /tasks/renew and /tasks/release need their deps, validate repo+number, forward and map errors', async () => {
+  const payload = { repo: 'a/b', number: 7 }
+  assert.equal((await drive(base(), '/tasks/renew', { method: 'POST', body: payload })).status, 503)
+  assert.equal((await drive(base(), '/tasks/release', { method: 'POST', body: payload })).status, 503)
+  const seen = []
+  const deps = base({
+    taskRenew: async (r, n) => { seen.push(['renew', r, n]); return { id: r + '#' + n, leaseUntil: 123 } },
+    taskRelease: async (r, n) => { seen.push(['release', r, n]); return { id: r + '#' + n, owner: '' } },
+  })
+  assert.deepEqual((await drive(deps, '/tasks/renew', { method: 'POST', body: payload })).__body, { task: { id: 'a/b#7', leaseUntil: 123 } })
+  assert.deepEqual((await drive(deps, '/tasks/release', { method: 'POST', body: { repo: 'a/b', number: '7' } })).__body, { task: { id: 'a/b#7', owner: '' } })
+  assert.deepEqual(seen, [['renew', 'a/b', '7'], ['release', 'a/b', '7']])
+  assert.equal((await drive(deps, '/tasks/renew', { method: 'POST', body: { repo: 'a/b' } })).status, 400)
+  const failing = base({ taskRelease: async () => { throw new Error('任务由 @alice 认领，只有负责人可以释放') } })
+  const bad = await drive(failing, '/tasks/release', { method: 'POST', body: payload })
+  assert.equal(bad.status, 400); assert.match(bad.__body.error, /只有负责人/)
+})
+
 test('conventions: read merges proposals; propose validates; approve/reject need an id and map errors', async () => {
   assert.equal((await drive(base(), '/conventions')).status, 503)
   const deps = base({

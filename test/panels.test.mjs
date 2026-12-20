@@ -496,6 +496,38 @@ await t('TasksView: sub-issues fold under their parent with progress; collapse, 
   assert(post && post.body.number === '2' && post.body.parent === '', '移出 posts an empty parent: ' + JSON.stringify(post))
 })
 
+await t('TasksView: live claims show their lease; only the owner sees 续期/释放; an expired claim is claimable again', async () => {
+  const future = Date.now() + 10 * 60 * 1000
+  routes = {
+    '/me': { viewer: { login: 'me' }, viewers: { github: { login: 'me' }, gitee: { login: 'me-gitee' } } },
+    '/tasks': { tasks: [
+      { id: 'acme/api#1', repo: 'acme/api', number: '1', title: '我在做', owner: 'me', status: 'in_progress', deps: [], leaseUntil: future },
+      { id: 'acme/api#2', repo: 'acme/api', number: '2', title: '别人在做', owner: 'other', status: 'in_progress', deps: [], leaseUntil: future },
+      { id: 'acme/api#3', repo: 'acme/api', number: '3', title: '过期了', owner: 'other', status: 'in_progress', deps: [], leaseUntil: Date.now() - 1000, leaseExpired: true },
+    ], proposals: [] },
+    '/tasks/renew': { task: {} },
+    '/tasks/release': { task: {} },
+    '/tasks/claim': { task: {} },
+  }
+  let tree = await mount(mod.TasksView, { openThread() {} })
+  const s = show(tree)
+  assert(/租期至/.test(s), 'live claim shows its lease time: ' + s)
+  assert(/认领已过期/.test(s), 'expired claim is labelled expired')
+  const renewBtns = findAll(tree, (n) => n.type === 'button' && texts(n).join('') === '续期')
+  const releaseBtns = findAll(tree, (n) => n.type === 'button' && texts(n).join('') === '释放')
+  assert(renewBtns.length === 1 && releaseBtns.length === 1, 'only the owner sees 续期 / 释放')
+  const claim = findAll(tree, (n) => n.type === 'button' && texts(n).join('') === '认领')
+  assert(claim.length === 1, 'only the expired claim offers 认领 again')
+  clickText(tree, /^续期$/)
+  tree = await settle(mod.TasksView, { openThread() {} })
+  assert(calls.some((c) => c.method === 'POST' && c.u.includes('/tasks/renew') && c.body.number === '1'), '续期 posts /tasks/renew')
+  assert(/已续期 acme\/api#1/.test(show(tree)), 'renew note shown')
+  clickText(tree, /^释放$/)
+  tree = await settle(mod.TasksView, { openThread() {} })
+  assert(calls.some((c) => c.method === 'POST' && c.u.includes('/tasks/release') && c.body.number === '1'), '释放 posts /tasks/release')
+  assert(/已释放 acme\/api#1/.test(show(tree)), 'release note shown')
+})
+
 await t('RequestsView: empty, error, answered vs. pending rows, and openThread', async () => {
   routes = { '/requests': fail(503, 'no book') }
   let tree = await mount(mod.RequestsView, { openThread() {} })

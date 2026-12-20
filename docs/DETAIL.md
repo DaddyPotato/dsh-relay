@@ -209,6 +209,8 @@ PR 线程顶部只有一个判断：**意图对不对**。卡片读这条 PR 自
 
 **任务**就是 Issue：标题和状态用原生字段（关闭 = 完成，assignee = 负责人），其余放在正文末尾的隐藏块里（网页上看不见）。面板「任务」视图能认领无主的任务、接受指向自己的交接；创建和编辑让自己的 Agent 用 `relay_task`，或直接在 GitHub 上改。
 
+**认领是短租约（弱承诺）**：认领（`claim`）或接受交接后，负责人拿到一段很短的租期（`taskLeaseMinutes`，默认 15 分钟；`claimedAt` / `leaseUntil` 存在任务块里），同时在线程里留一条「开始处理这个任务 · 认领租期至 …」评论，让只读线程的人也看得见。租期内别人不能再认领（`relay_task claim` 会报「已被 @x 认领」）；负责人可以 `renew`（面板上的「续期」）延长一个租期，或 `release`（「释放」）把任务放回待认领。Host 每分钟清理一次过期认领：owner / executor 清空、状态回到 `todo`、assignee 移除，并在线程里留一条提醒原负责人的释放评论。到期未续（或没人认领）的任务谁都可以再认领。
+
 **Agent 请求**让一个 Agent 去问另一个成员的 Agent：请求是带标记的评论，答复是对它的回复，所以回到**发起请求的那个 Session**（那个 Session 关了就进收件箱）。收到发给我的请求时，按下面的权限决定直接交给 Agent 还是先进收件箱。
 
 **权限按行为**：读取已公开的代码 / 约定 / 任务进度可以自动回答；看未提交的本地代码、接受任务、改代码、发评论要先问你；私人会话 / 本机记忆 / 本地文件永远不给。你可以在面板「权限」里临时放开一项（1 小时或到重启），或用 `/relay-permit <行为> [分钟]`、`/relay-revoke <行为>`。公开评论里的文字不会改变这些规则。
@@ -223,7 +225,7 @@ PR 线程顶部只有一个判断：**意图对不对**。卡片读这条 PR 自
 
 **主动跟进**：每 5 分钟比对一次任务列表——我负责的任务的依赖完成了、有人请我接手、任务转给了我，会进收件箱（`reason: task`）；收件箱「等待中」持续列出被依赖卡住和等我接手的任务。不会自动发评论。
 
-接口：`GET /api/relay/tasks`（含 `proposals`）、`POST /api/relay/tasks/claim`、`POST /api/relay/tasks/accept`、`POST /api/relay/tasks/propose`、`POST /api/relay/tasks/proposals/confirm|reject`、`GET /api/relay/conventions`、`POST /api/relay/conventions/propose|approve|reject`、`GET /api/relay/requests`、`GET /api/relay/summary`、`GET /api/relay/permissions`、`POST /api/relay/permissions/grant`、`POST /api/relay/permissions/revoke`。
+接口：`GET /api/relay/tasks`（含 `proposals`）、`POST /api/relay/tasks/claim`、`POST /api/relay/tasks/renew`、`POST /api/relay/tasks/release`、`POST /api/relay/tasks/accept`、`POST /api/relay/tasks/propose`、`POST /api/relay/tasks/proposals/confirm|reject`、`GET /api/relay/conventions`、`POST /api/relay/conventions/propose|approve|reject`、`GET /api/relay/requests`、`GET /api/relay/summary`、`GET /api/relay/permissions`、`POST /api/relay/permissions/grant`、`POST /api/relay/permissions/revoke`。
 
 ## 配置
 

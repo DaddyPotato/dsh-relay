@@ -375,6 +375,10 @@ window.__ModuleLoader__.load({
       " 的一次进度询问。": "’s one-time check-in only.",
       "更多": "More",
       "默认项目": "Default projects",
+      "租期至": "Lease until",
+      "释放": "Release",
+      "续期": "Renew",
+      "认领已过期": "Claim expired",
       "上传没有返回图片地址": "The upload returned no image URL",
       "当前环境无法读取图片": "Images cannot be read in this environment",
       "只能发送图片": "Only images can be sent",
@@ -7034,6 +7038,20 @@ a.rl-btn-mini { text-decoration: none; }
       const [mergeFor, setMergeFor] = useState('')
       const [mergeParent, setMergeParent] = useState('')
       const [newParentTitle, setNewParentTitle] = useState('')
+      // Who am I? A short claim can be renewed / released only by its owner.
+      const [myLogins, setMyLogins] = useState([])
+      useEffect(() => {
+        let cancelled = false
+        api('/me').then((d) => {
+          if (cancelled || !d) return
+          const set = new Set()
+          const add = (v) => { if (v && v.login) set.add(String(v.login).toLowerCase()) }
+          add(d.viewer)
+          if (d.viewers && typeof d.viewers === 'object') Object.values(d.viewers).forEach(add)
+          setMyLogins([...set])
+        }).catch(() => {})
+        return () => { cancelled = true }
+      }, [])
       const load = () => api('/tasks').then((d) => { setTasks(d.tasks || []); setProposals(d.proposals || []); setError('') }).catch((e) => setError(String((e && e.message) || e)))
       useEffect(() => { let cancelled = false; api('/tasks').then((d) => { if (!cancelled) { setTasks(d.tasks || []); setProposals(d.proposals || []); setError('') } }).catch((e) => { if (!cancelled) setError(String((e && e.message) || e)) }); return () => { cancelled = true } }, [])
       const decide = async (path, id, okNote) => {
@@ -7081,12 +7099,20 @@ a.rl-btn-mini { text-decoration: none; }
         const mergeOpen = mergeFor === t.id
         const blockedParents = descendants(t)
         const candidates = allTasks.filter((x) => x.id !== t.id && !blockedParents.has(x.id))
+        const mine = Boolean(t.owner) && myLogins.includes(String(t.owner).toLowerCase())
+        const expired = Boolean(t.owner) && (t.leaseExpired === true || (Number(t.leaseUntil) > 0 && Number(t.leaseUntil) <= Date.now()))
+        const claimable = !t.owner || expired
+        let leaseText = ''
+        if (t.owner) {
+          if (expired) leaseText = ' · 认领已过期'
+          else if (Number(t.leaseUntil) > 0) { try { leaseText = ' · 租期至 ' + new Date(Number(t.leaseUntil)).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' }) } catch { leaseText = ' · 租期至 ' + new Date(Number(t.leaseUntil)).toISOString() } }
+        }
         return h('div', { key: t.id, className: 'rl-task-node' + (depth ? ' is-child' : '') },
           h('div', { className: 'rl-inbox-row' + (t.status === 'done' ? ' is-done' : '') },
             h('span', { className: 'rl-inbox-kind' + (t.status === 'done' ? ' rl-inbox-kind-muted' : '') }, TASK_STATUS_LABELS[t.status] || t.status),
             h('button', { type: 'button', className: 'rl-inbox-main rl-inbox-main-button', onClick: () => openThread && openThread(t) },
               h('span', { className: 'rl-inbox-title' }, t.title),
-              h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.owner ? ' · 负责人 @' + t.owner : '') + (total ? ' · 子任务 ' + completed + '/' + total : '') + (t.parent && !byId.has(t.parent) ? ' · 父 ' + t.parent : '') + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · 请求 @' + t.handoffTo + ' 接手' : '')),
+              h('span', { className: 'rl-inbox-meta' }, t.repo + ' #' + t.number + (t.owner ? ' · 负责人 @' + t.owner : '') + leaseText + (total ? ' · 子任务 ' + completed + '/' + total : '') + (t.parent && !byId.has(t.parent) ? ' · 父 ' + t.parent : '') + (t.deps && t.deps.length ? ' · 等 ' + t.deps.join('、') : '') + (t.handoffTo ? ' · 请求 @' + t.handoffTo + ' 接手' : '')),
             ),
             h('span', { className: 'rl-inbox-actions' },
               kids.length
@@ -7094,7 +7120,13 @@ a.rl-btn-mini { text-decoration: none; }
                 : null,
               t.handoffTo
                 ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/accept', { repo: t.repo, number: t.number }, '已接手 ' + t.repo + '#' + t.number) }, '接手')
-                : (!t.owner ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/claim', { repo: t.repo, number: t.number }, '已认领 ' + t.repo + '#' + t.number) }, '认领') : null),
+                : (claimable ? h('button', { type: 'button', className: 'rl-btn rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/claim', { repo: t.repo, number: t.number }, '已认领 ' + t.repo + '#' + t.number) }, '认领') : null),
+              t.owner && !expired && mine
+                ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/renew', { repo: t.repo, number: t.number }, '已续期 ' + t.repo + '#' + t.number) }, '续期')
+                : null,
+              t.owner && !expired && mine
+                ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/release', { repo: t.repo, number: t.number }, '已释放 ' + t.repo + '#' + t.number) }, '释放')
+                : null,
               t.parent
                 ? h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy !== '', onClick: () => act('/tasks/parent', { repo: t.repo, number: t.number, parent: '' }, '已移出父任务') }, '移出')
                 : h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: busy !== '', 'aria-expanded': mergeOpen ? 'true' : 'false', onClick: () => toggleMerge(t) }, '归并'),
