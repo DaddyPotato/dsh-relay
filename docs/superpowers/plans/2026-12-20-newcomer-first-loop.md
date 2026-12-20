@@ -4,6 +4,24 @@
 
 **现状（2026-12-20）**：`relay_task` 工具与「任务」视图已经能按仓库 / 项目列 `relay-task` issue、创建、认领（owner + in_progress）、交接、接受交接、依赖阻塞判断；有「待确认」提案；收件箱有「等待中」。缺：新人看不到「什么我能做」；认领是强承诺（只有一个 owner 字段）；贡献没有记录。
 
+## 已拆成 issues（dsh-relay/dsh-relay）
+
+- **新人入口 / 待认领任务板**
+  - [#1 任务视图：「待认领」置顶分组](https://github.com/dsh-relay/dsh-relay/issues/1) — good first issue
+  - [#2 任务卡显示 good first issue / help wanted 标签](https://github.com/dsh-relay/dsh-relay/issues/2) — good first issue
+  - [#3 被依赖卡住的任务显示「等 …」并且不能认领](https://github.com/dsh-relay/dsh-relay/issues/3)
+  - [#4 给「任务」一个更显眼的入口，并显示待认领数](https://github.com/dsh-relay/dsh-relay/issues/4) — good first issue
+- **弱承诺**
+  - [#5 任务的 signups（报名）数据模型 —— lib/tasks.js](https://github.com/dsh-relay/dsh-relay/issues/5)
+  - [#6 relay_task 的 signup / withdraw 动作 + HTTP 路由](https://github.com/dsh-relay/dsh-relay/issues/6) — 依赖 #5
+  - [#7 TasksView 显示「报名 N」+「我来」/「撤了」按钮](https://github.com/dsh-relay/dsh-relay/issues/7) — 依赖 #6
+- **贡献账本**
+  - [#8 lib/contributions.js 纯函数汇总](https://github.com/dsh-relay/dsh-relay/issues/8) — good first issue
+  - [#9 Host 路由 GET /contributions?repo=](https://github.com/dsh-relay/dsh-relay/issues/9) — 依赖 #8
+  - [#11 「成员」视图加「贡献」分区](https://github.com/dsh-relay/dsh-relay/issues/11) — 依赖 #9
+
+认领：在 issue 下回一句「我来」，或在接力的「任务」视图点「认领」（`dsh-relay/dsh-relay` 已加入 relay 的 repos）。
+
 ## 顺序
 
 1. 新人入口 / 待认领任务板
