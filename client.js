@@ -2254,7 +2254,10 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-inbox-page { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--rl-bg); }
 .rl-inbox-page > .rl-page-bar .rl-inbox-badge { margin-left: 2px; }
 .rl-inbox-section { display: flex; flex-direction: column; gap: 8px; }
-.rl-inbox-preview { display: block; min-width: 0; color: var(--rl-ink); font-size: var(--rl-fs-12-5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The preview is a nowrap flex child of a column with align-items: flex-start:
+   without a width ceiling it sizes to max-content and runs under the row's
+   actions. max-width: 100% lets overflow:hidden + ellipsis actually apply. */
+.rl-inbox-preview { display: block; min-width: 0; max-width: 100%; color: var(--rl-ink); font-size: var(--rl-fs-12-5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-inbox-quiet { border-top: 1px solid var(--rl-rule); padding-top: 8px; }
 .rl-quiet-toggle { appearance: none; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; }
 .rl-quiet-toggle:hover { color: var(--rl-ink); }
