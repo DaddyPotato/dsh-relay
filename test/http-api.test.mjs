@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import test from 'node:test'
 import { createApiHandler, readJsonBody } from '../lib/http-api.js'
+import { Inbox } from '../lib/inbox.js'
 
 function mockReqRes(path, { method = 'GET', body, headers = {} } = {}) {
   const raw = body === undefined ? '' : (typeof body === 'string' ? body : JSON.stringify(body))
@@ -355,6 +356,20 @@ test('GET /image serves only .relay/attachments bytes through readImage with a c
   assert.equal((await drive(failing, '/image?repo=a&path=' + encodeURIComponent('.relay/attachments/x.png'))).status, 404)
 })
 
+test('GET /update reports the check result without pushing an actionable inbox entry', async () => {
+  const pushed = []
+  const inbox = { list: () => [], push: (e) => { pushed.push(e); return { seq: 1, ...e } } }
+  const deps = base({
+    inbox,
+    updateCheck: async () => ({ current: '0.1.4', latest: '0.1.6', hasUpdate: true, url: 'https://www.npmjs.com/package/@dsh-relay/relay' }),
+  })
+  const r = await drive(deps, '/update')
+  assert.equal(r.status, 200)
+  assert.equal(r.__body.hasUpdate, true)
+  assert.equal(r.__body.latest, '0.1.6')
+  assert.equal(pushed.length, 0, 'an update notice stays a banner, not a 需要你处理 inbox row')
+})
+
 test('POST /upload/image decodes base64, passes raw bytes to uploadImage, and guards empty/oversized data', async () => {
   const payload = { repo: 'a/b', name: 'x.png', contentType: 'image/png', data: Buffer.from('hello').toString('base64') }
   assert.equal((await drive(base(), '/upload/image', { method: 'POST', body: payload })).status, 503)
@@ -514,6 +529,31 @@ test('POST /wake anchors a manual wake to the comment being replied to and carri
     assert.match(r.__body.error, /replyTo/)
   }
   assert.equal(wakes.length, before, 'a bad reply target wakes nobody')
+})
+
+test('inbox lifecycle: opening marks seen only; a reply in the thread resolves mention/comment entries and keeps assignments', async () => {
+  const inbox = new Inbox()
+  const mention = inbox.push({ repo: 'github:acme/a', number: '3', title: '#社区', reason: 'mention', preview: { author: 'lei', body: '在吗' } })
+  const otherRepo = inbox.push({ repo: 'gitee:lei/other', number: 'IL1', title: '任务', reason: 'comment' })
+  const assigned = inbox.push({ repo: 'acme/a', number: '3', title: '#社区', reason: 'assigned' })
+  const svc = fakeService({
+    postComment: { repo: 'acme/a', number: 3, comment: { id: 9, author: 'me', body: '我来回复' } },
+    getThread: { repo: 'acme/a', number: 3, thread: { title: '#社区', isPull: false, url: 'u', updatedAt: 't' }, comments: [] },
+  })
+  const deps = base({ inbox, getService: () => svc, deliverEvent: async () => ({ messageId: 'm1' }) })
+  // Opening the thread is seen, not handled: the entry stays pending.
+  let r = await drive(deps, '/inbox/seen', { method: 'POST', body: { seq: mention.seq } })
+  assert.equal(r.status, 200)
+  assert.ok(typeof r.__body.seenAt === 'number')
+  r = await drive(deps, '/inbox')
+  assert.equal(r.__body.entries.find((e) => e.seq === mention.seq).seenAt, inbox.list().find((e) => e.seq === mention.seq).seenAt)
+  assert.equal(inbox.list().length, 3, 'seeing it does not consume it')
+  assert.equal((await drive(deps, '/inbox/seen', { method: 'POST', body: { seq: 999 } })).status, 404)
+  assert.equal((await drive(deps, '/inbox/seen', { method: 'POST', body: { seq: 0 } })).status, 400)
+  // Replying in the thread handles its mention/comment notifications.
+  r = await drive(deps, '/comment', { method: 'POST', body: { repo: 'acme/a', number: 3, body: '我来回复' } })
+  assert.equal(r.status, 200)
+  assert.deepEqual(inbox.list().map((e) => e.seq), [otherRepo.seq, assigned.seq], 'same-thread mention resolved; other repo and assignment intact')
 })
 
 test('POST /wake carries an explicit instruction note (trimmed, capped) separately from the draft', async () => {

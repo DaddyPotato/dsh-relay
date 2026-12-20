@@ -1095,7 +1095,7 @@ export function apply(ctx, config) {
           // after the mention is what wakes the Agent instead. Keep who said
           // it and a short excerpt so the inbox row explains itself.
           if (latest && viewerLogin && String(latest.author || '').toLowerCase() === String(viewerLogin).toLowerCase()) return
-          const parked = inbox.push({ ...ev, ...(latest ? { preview: { author: String(latest.author || ''), body: inboxSnippet(latest.body) } } : {}) })
+          const parked = inbox.push({ ...ev, ...(latest ? { preview: { author: String(latest.author || ''), body: inboxSnippet(latest.body) }, triggerId: String(latest.id) } : {}) })
           log('relay: mention is for the human, not the Agent (add “/agent” after @you to wake the Agent)', `#${parked.seq}`, `${ev.repo}#${ev.number}`)
           return
         }
@@ -1136,7 +1136,7 @@ export function apply(ctx, config) {
         const { comments, thread } = await state.service.getThread({ repo: ev.repo, number: ev.number })
         const last = comments.length ? comments[comments.length - 1] : null
         if (last) {
-          parkedEvent = { ...ev, preview: { author: String(last.author || ''), body: inboxSnippet(last.body) } }
+          parkedEvent = { ...ev, preview: { author: String(last.author || ''), body: inboxSnippet(last.body) }, triggerId: String(last.id) }
           // My own comment is not news for me — never park it in my inbox.
           if (selfLogin && String(last.author || '').toLowerCase() === String(selfLogin).toLowerCase()) ownActivity = true
         }
@@ -1587,6 +1587,9 @@ export function apply(ctx, config) {
       await personal.checkReply(repo, args.number, args.body)
       const replyBody = await withReplyMention(repo, args.number, args.replyTo, args.body)
       const res = await state.service.postComment({ repo, number: args.number, body: replyBody, replyTo: args.replyTo, agent: true })
+      // Posting an answer in the thread settles its pending mention / comment
+      // notifications: they should not keep asking the human after the reply.
+      try { inbox.resolveReplied(res.repo || repo, res.number || args.number) } catch { /* best-effort */ }
       activity.record({
         kind: 'reply', repo: res.repo, number: res.number, commentId: res.comment?.id ?? null,
         replyTo: args.replyTo || null, author: res.comment?.author || '', body: replyBody,

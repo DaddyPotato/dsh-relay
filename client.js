@@ -147,6 +147,7 @@ window.__ModuleLoader__.load({
       "创建第一个频道": "Create first channel",
       "已关闭": "Closed",
       "有未读": "Unread",
+      "未读": "Unread",
       "取消订阅这个频道": "Unsubscribe from this channel",
       "订阅这个频道": "Subscribe to this channel",
       "取消置顶": "Unpin",
@@ -2380,6 +2381,8 @@ button.rl-inbox-main { appearance: none; padding: 0; border: 0; background: tran
 .rl-inbox-notify-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .rl-inbox-notify-foot > .rl-inbox-meta { flex: 1 1 auto; min-width: 0; }
 .rl-inbox-notify-foot > .rl-inbox-actions { flex: 0 0 auto; margin-left: auto; }
+.rl-inbox-unread-dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--rl-accent); vertical-align: middle; }
+.rl-inbox-notify.is-seen .rl-inbox-title { color: var(--rl-muted); font-weight: 500; }
 .rl-inbox-main-button:hover .rl-inbox-title { color: var(--rl-accent-ink); }
 .rl-inbox-title { color: var(--rl-ink); font-size: var(--rl-fs-13-5); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .rl-inbox-meta { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -7338,6 +7341,18 @@ a.rl-btn-mini { text-decoration: none; }
         track('inbox.open_thread')
         if (typeof openThread === 'function') openThread({ repo: e.repo, number: e.number, title: e.title || '' })
       }
+      // Opening a pending notification is "seen", not "handled": it stays in
+      // the queue until a reply is posted (代回 or manually in the thread) or
+      // the human ignores it.
+      const openInboxEntry = (e) => {
+        if (!e) return
+        if (!e.seenAt) {
+          const seenAt = Date.now()
+          setInbox((prev) => prev.map((x) => x.seq === e.seq ? { ...x, seenAt } : x))
+          api('/inbox/seen', { method: 'POST', body: { seq: e.seq } }).catch(() => {})
+        }
+        openEntry(e)
+      }
       const inviteAct = async (kind, target, accept) => {
         if (inviteBusy) return
         const key = kind + ':' + target
@@ -7445,15 +7460,15 @@ a.rl-btn-mini { text-decoration: none; }
             loading
               ? h(SkeletonList, { rows: 2 })
               : inbox.length
-                ? h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: 'inbox:' + e.seq, className: 'rl-inbox-row rl-inbox-notify' },
+                ? h('div', { className: 'rl-inbox-list' }, inbox.map((e) => h('div', { key: 'inbox:' + e.seq, className: 'rl-inbox-row rl-inbox-notify' + (e.seenAt ? ' is-seen' : ' is-unread') },
                     h('span', { className: 'rl-inbox-kind' }, INBOX_REASONS[e.reason] || e.reason || '通知'),
                     // The body takes the full width beside the kind chip: title
                     // and preview are one line each at full width; meta and the
                     // two actions share the foot, so the buttons never squeeze
                     // the preview down to a stub.
                     h('div', { className: 'rl-inbox-notify-body' },
-                      h('button', { type: 'button', className: 'rl-inbox-main', onClick: () => openEntry(e) },
-                        h('span', { className: 'rl-inbox-title' }, e.title || (e.repo + '#' + e.number)),
+                      h('button', { type: 'button', className: 'rl-inbox-main', onClick: () => openInboxEntry(e) },
+                        h('span', { className: 'rl-inbox-title' }, !e.seenAt ? h('span', { className: 'rl-inbox-unread-dot', title: '未读', 'aria-label': '未读' }) : null, e.title || (e.repo + '#' + e.number)),
                         e.preview ? h('span', { className: 'rl-inbox-preview' },
                           (e.preview.author ? '@' + e.preview.author + '：' : '') + String(e.preview.body || '')) : null,
                       ),

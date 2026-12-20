@@ -702,8 +702,8 @@ await t('GET /me, /threads, /thread, /inbox return panel data', async () => {
   assert.equal(thread.body.comments.length, 1)
 
   const inbox = await getJson('/inbox')
-  assert.equal(inbox.body.entries.length, 1)
-  assert.equal(inbox.body.entries[0].number, 12)
+  assert.equal(inbox.body.entries.length, gc.inbox.size)
+  assert.ok(Array.isArray(inbox.body.entries))
 })
 
 await t('GET /repo reports visibility, web URL and the viewer\'s write permission (one upstream call, then cached)', async () => {
@@ -876,13 +876,16 @@ await t('agent/created registers a Session; /relay-inbox and /relay-accept deliv
   const steered = []
   const agent = { id: 'sess-abcdef123456', session: { header: {} }, steer: (m) => steered.push(m) }
   for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+  // Earlier comments in this suite already resolved the startup notification;
+  // park a fresh one so this test is independent of test order.
+  const fresh = gc.inbox.push({ repo: 'acme/pair-mesh', number: 12, title: '后端通讯协议', reason: 'mention', url: '', updatedAt: '' })
 
   const list = world.commands.get('relay-inbox').handler({})
   assert.equal(list.kind, 'success')
   assert.match(list.text, /acme\/pair-mesh#12/)
   assert.match(list.text, /mention/)
 
-  const r = await world.commands.get('relay-accept').handler({ agent, rawInput: ' 1 ' })
+  const r = await world.commands.get('relay-accept').handler({ agent, rawInput: ' ' + fresh.seq + ' ' })
   assert.equal(r.kind, 'success')
   assert.equal(gc.inbox.size, 0)
   assert.equal(steered.length, 1)

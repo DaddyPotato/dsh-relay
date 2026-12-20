@@ -727,10 +727,12 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
     let parked = [entry]
     const opened = []
     const posts = []
+    const seen = []
     const p = { sessionId: 'sess-abc', openThread: (e) => opened.push(e) }
     globalThis.fetch = async (url, init = {}) => {
       const u = String(url)
       if (init.method === 'POST' && u.includes('/inbox/dismiss')) { posts.push(JSON.parse(init.body)); parked = []; return ok({ ok: true, seq: 3 }) }
+      if (init.method === 'POST' && u.includes('/inbox/seen')) { seen.push(JSON.parse(init.body)); return ok({ ok: true, seq: 3, seenAt: Date.now() }) }
       if (u.includes('/inbox')) return ok({ entries: parked, followups: [] })
       if (u.includes('/agent-activity')) return ok({ entries: [] })
       return ok({})
@@ -755,6 +757,7 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
     assert.equal(opened[0].repo, 'acme/chat')
     assert.equal(opened[0].number, 11)
     assert.equal(posts.length, 0, 'opening only previews; it does not consume the notification')
+    assert.deepEqual(seen, [{ seq: 3 }], 'opening records seen without resolving')
     findButton(tree, /^忽略$/).props.onClick()
     await new Promise((r) => setTimeout(r, 40))
     tree = await settle(Panel, p)
