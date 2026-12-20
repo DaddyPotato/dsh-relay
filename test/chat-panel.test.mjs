@@ -184,6 +184,48 @@ await t('ready state: project tree from the git remote, team channels from the c
   assert(/频道/.test(f) && /Issue \/ PR/.test(f), 'project sections present')
 })
 
+await t('a multi-repo workspace opens no unrelated default, then keeps its Session while switching threads', async () => {
+  const oldFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => String(url).includes('/project?')
+    ? ok({ cwd: '/work/product', workspace: { id: 'ws1', title: '登录项目' }, session: { title: '前端开发' }, repo: null, repos: ['proj/app', 'proj/api'] })
+    : oldFetch(url, init)
+  try {
+    let tree = await mount(base)
+    assert(!calls.some(x => x.u.includes('/thread?')), 'no auto-opened thread')
+    assert(flat(tree).includes('前端开发'), 'DSH workspace is present at the root')
+    const rows = findAll(tree, n => n.type === 'button' && /rl-project-row/.test(n.props.className || ''))
+    assert(rows.some(r => buttonText(r).includes('api')), 'second checkout is selectable without import')
+    rows.find(r => buttonText(r).includes('app')).props.onClick()
+    tree = await settle(base)
+    assert(flat(tree).includes('proj/app#4') && flat(tree).includes('项目内'), 'local project thread')
+    rowByText(tree, '大厅').props.onClick()
+    tree = await settle(base)
+    const bar = findAll(tree, n => n.props?.className === 'rl-project-context')[0]
+    for (const label of ['登录项目', '前端开发', '外部线程', 'acme/team#11']) assert(deepText(bar).join('').includes(label), label)
+  } finally { globalThis.fetch = oldFetch }
+})
+
+await t('drafting inserts a thread reference in the original DSH composer; a locked editor or another Session cannot lose text', async () => {
+  const inserted = []
+  const span = { start: 8, end: 8 }
+  const props = { ...base, inputActions: { captureInsertion: () => span, insertText: (text, at) => { inserted.push({ text, at }); return true } } }
+  let tree = await mount(props)
+  const editor = () => findAll(tree, n => n.type === 'textarea' && n.props['aria-label'] === '写评论')[0]
+  editor().props.onChange({ target: { value: '未发送草稿' } })
+  tree = await settle(props)
+  clickText(tree, /让 Agent 起草/)
+  tree = await settle(props)
+  assert(inserted.length === 1 && inserted[0].at === span, 'DSH insertion used the current editor revision')
+  const prompt = inserted[0].text
+  for (const fragment of ['proj/app#4', 'relay_read', '当前', '只起草']) assert(prompt.includes(fragment), fragment)
+  assert(!/未发送草稿|A bug/.test(prompt) && editor().props.value === '未发送草稿', 'no raw remote text or private draft in the instruction')
+  props.inputActions.insertText = () => false
+  clickText(tree, /让 Agent 起草/)
+  tree = await settle(props)
+  assert(flat(tree).includes('未能插入'), 'failed insertion is visible')
+  assert(!calls.some(x => x.u.includes('/wake') || x.u.includes('/comment')), 'no publish or wake')
+})
+
 
 
 

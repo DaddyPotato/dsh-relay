@@ -843,25 +843,99 @@ await t('GET /project resolves the active Session cwd git remote to a GitHub rep
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-chat-proj-'))
   execFileSync('git', ['-C', dir, 'init', '-q'])
   execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'git@github.com:acme/pair-mesh.git'])
-  world.agentMap.set('sess-proj-1', { id: 'sess-proj-1', session: { header: { cwd: dir } } })
-  const r = await getJson('/project?sessionId=sess-proj-1')
-  assert.equal(r.status, 200)
-  assert.equal(r.body.repo, 'acme/pair-mesh')
-  assert.equal(r.body.cwd, dir)
-
-  // A directory with no git remote resolves to null, not an error.
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-chat-plain-'))
-  world.agentMap.set('sess-plain-1', { id: 'sess-plain-1', session: { header: { cwd: plain } } })
-  const p = await getJson('/project?sessionId=sess-plain-1')
-  assert.equal(p.status, 200)
-  assert.equal(p.body.repo, null)
+  const getBefore = world.ctx.get
+  world.ctx.get = (key) => {
+    if (key === 'workspaceRegistry') return { list: () => [
+      { id: 'ws-repo', path: dir, title: '登录项目' },
+      { id: 'ws-plain', path: plain, title: '无远端项目' },
+    ] }
+    if (key === 'sessionTitle') return { get: () => ({ title: '登录页 Session' }) }
+    return getBefore(key)
+  }
+  try {
+    world.agentMap.set('sess-proj-1', { id: 'sess-proj-1', session: { header: { cwd: dir } } })
+    const r = await getJson('/project?sessionId=sess-proj-1')
+    assert.equal(r.status, 200)
+    assert.equal(r.body.repo, 'acme/pair-mesh')
+    assert.equal(r.body.cwd, dir)
+    assert.deepEqual(r.body.workspace, { id: 'ws-repo', title: '登录项目', path: dir, checkout: dir })
+    assert.equal(r.body.session.title, '登录页 Session')
 
-  const bad = await getJson('/project?sessionId=does-not-exist')
-  assert.equal(bad.status, 400)
-  assert.match(bad.body.error, /unknown or inactive Session/)
+    // A workspace root remains useful even when it has no git remote.
+    world.agentMap.set('sess-plain-1', { id: 'sess-plain-1', session: { header: { cwd: plain } } })
+    const p = await getJson('/project?sessionId=sess-plain-1')
+    assert.equal(p.status, 200)
+    assert.equal(p.body.repo, null)
+    assert.equal(p.body.workspace.title, '无远端项目')
+    const atRoot = { agent: world.agentMap.get('sess-plain-1') }
+    await assert.rejects(tool('relay_reply').execute({ number: '12', body: '不会发到默认仓库' }, atRoot), /repo is required/)
+    for (const name of ['web', 'api']) {
+      const checkout = path.join(plain, name)
+      fs.mkdirSync(checkout)
+      execFileSync('git', ['-C', checkout, 'init', '-q'])
+      execFileSync('git', ['-C', checkout, 'remote', 'add', 'origin', `git@github.com:acme/${name}.git`])
+    }
+    const root = await getJson('/project?sessionId=sess-plain-1')
+    assert.equal(root.body.repo, null, 'multiple checkouts do not imply a preferred remote')
+    assert.deepEqual(root.body.repos, ['acme/api', 'acme/web'])
+    await assert.rejects(tool('relay_request').execute({ action: 'ask', number: '12', to: 'chen', text: '接口？' }, atRoot), /acme\/api.*acme\/web/)
+    await assert.rejects(tool('relay_memory_write').execute({ scope: 'workspace', slot: 'conventions', content: '不能写到其它项目' }, atRoot), /repo is required/)
+    const posts = mock.state.posts.length
+    await assert.rejects(tool('relay_reply').execute({ number: '12', body: '不要猜仓库' }, atRoot), /repo is required/)
+    assert.equal(mock.state.posts.length, posts)
+    const local = await tool('relay_read').execute({ number: '12' }, { agent: world.agentMap.get('sess-proj-1') })
+    assert.equal(local.repo, 'acme/pair-mesh')
+    const src = path.join(plain, 'web', 'src')
+    fs.mkdirSync(src)
+    world.agentMap.set('sess-web', { id: 'sess-web', session: { header: { cwd: src } } })
+    const sub = await getJson('/project?sessionId=sess-web')
+    assert.equal(sub.body.workspace.id, 'ws-plain')
+    assert.equal(sub.body.workspace.checkout, path.join(plain, 'web'))
+    assert.equal(sub.body.repo, 'acme/web')
+    assert.deepEqual(sub.body.repos, root.body.repos)
 
-  fs.rmSync(dir, { recursive: true, force: true })
-  fs.rmSync(plain, { recursive: true, force: true })
+    // An external thread belongs to the local work that asked, not to another
+    // workspace that happens to have a checkout of the target repository.
+    const request = await gc.requestBook.add({ id: 'rabc12345', repo: 'acme/pair-mesh', number: 12,
+      from: 'tester', to: 'xiaoli', sessionId: 'sess-plain-1', workspaceId: 'ws-plain', kind: 'ask' })
+    const follow = await gc.followups.add({ sessionId: 'sess-plain-1', kind: 'remind', title: '等验证码联调', at: new Date(Date.now() + 60000).toISOString() })
+    const reminder = { kind: 'remind', title: '确认登录错误码', at: new Date(Date.now() + 120000).toISOString() }
+    const saved = await postJson('/followups', { ...reminder, sessionId: 'sess-plain-1', workspaceId: 'ws-repo' })
+    assert.equal(saved.body.workspaceId, 'ws-plain', 'the Host looks up the session, ignoring client workspace hints')
+    const another = await tool('relay_followup').execute({ action: 'add', ...reminder }, { agent: world.agentMap.get('sess-proj-1') })
+    assert.notEqual(another.items[0].id, saved.body.id)
+    try {
+      const summary = async id => tool('relay_summary').execute({}, { agent: world.agentMap.get(id) })
+      const here = await summary('sess-web')
+      assert.ok(here.requests.waiting.some(r => r.id === request.id))
+      assert.match(here.lines.join('\n'), /等验证码联调/)
+      const other = await summary('sess-proj-1')
+      assert.ok(!other.requests.waiting.some(r => r.id === request.id))
+      assert.doesNotMatch(other.lines.join('\n'), /等验证码联调/)
+      const api = await getJson('/summary?sessionId=sess-web')
+      assert.deepEqual(api.body.lines, here.lines)
+      world.agentMap.delete('sess-plain-1')
+      const items = await tool('relay_followup').execute({ action: 'list' }, { agent: world.agentMap.get('sess-web') })
+      assert.deepEqual(items.items.map(r => r.id), [saved.body.id], 'saved workspace survives a closed Session')
+      assert.deepEqual((await summary('sess-web')).followups.waiting.map(r => r.id), [saved.body.id])
+      assert.equal((await getJson('/summary?sessionId=unknown')).status, 400)
+    } finally {
+      await gc.requestBook.close(request.id)
+      await gc.followups.act(follow.id, 'cancel')
+      await gc.followups.act(saved.body.id, 'cancel')
+      await gc.followups.act(another.items[0].id, 'cancel')
+    }
+
+    const bad = await getJson('/project?sessionId=does-not-exist')
+    assert.equal(bad.status, 400)
+    assert.match(bad.body.error, /unknown or inactive Session/)
+  } finally {
+    world.ctx.get = getBefore
+    for (const id of ['sess-proj-1', 'sess-plain-1', 'sess-web']) world.agentMap.delete(id)
+    fs.rmSync(dir, { recursive: true, force: true })
+    fs.rmSync(plain, { recursive: true, force: true })
+  }
 })
 
 await t('GET /branches lists branches with last commit and the matching open PR', async () => {
@@ -906,7 +980,8 @@ await t('agent/created registers a Session; /relay-inbox and /relay-accept deliv
   assert.equal(r.kind, 'success')
   assert.equal(gc.inbox.size, 0)
   assert.equal(steered.length, 1)
-  assert.match(steered[0].content[0].text, /GitHub mention in acme\/pair-mesh#12/)
+  assert.match(steered[0].content[0].text, /GitHub acme\/pair-mesh#12/)
+  assert.equal(gc.requestWindows.isOpen(agent.id), true, 'command delivery uses the same guard as the inbox button')
   assert.match(steered[0].content[1].text, /后端通讯协议/)
 })
 
@@ -937,7 +1012,7 @@ await t('POST /wake delivers the thread to the default Session', async () => {
   assert.equal(r.body.ok, true)
 })
 
-await t('wake messages carry the local memory digest plus the update-memory instruction', async () => {
+await t('only an explicit local wake carries the local memory digest, never an external mention', async () => {
   const steered = []
   const agent = { id: 'sess-memory-abcdef', session: { header: {} }, steer: (m) => steered.push(m) }
   for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
@@ -951,6 +1026,10 @@ await t('wake messages carry the local memory digest plus the update-memory inst
   assert.match(text, /用中文回复/)
   assert.match(text, /relay_memory_write/)
   assert.match(text, /status \/ open_questions \/ next_steps/)
+  await gc.deliverEvent({ repo: 'acme/pair-mesh', number: 12, title: '外部问题', reason: 'mention' }, agent.id)
+  assert.doesNotMatch(steered.at(-1).content[1].text, /用中文回复|relay_memory_write/)
+  const externalRead = await tool('relay_read').execute({ repo: 'acme/pair-mesh', number: '12' }, { agent })
+  assert.equal(externalRead.memory, '')
 })
 
 await t('POST /wake tells the Agent which comment the user is replying to, and carries the unsent draft', async () => {

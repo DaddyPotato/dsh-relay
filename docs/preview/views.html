@@ -133,7 +133,8 @@ const slots = {
 const bodies = {
   '/me': me,
   '/setup/status': { viewers: { github: { login: 'octocat' } }, connected: true, repos: [P, T], github: true, gitee: false },
-  '/project': { sessionId: 'sess-1', cwd: '/home/example/work/acme-app', repo: P },
+  '/project': { sessionId: 'sess-1', cwd: '/home/example/work/acme-app', repo: P, repos: [P, 'acme/api'],
+    workspace: { id: 'ws-app', title: 'Acme', path: '/home/example/work' }, session: { title: '登录页联调' } },
   // Repository visibility: the 公开/私有 badge on a channel follows its repo.
   '/repo': (url) => {
     const repo = decodeURIComponent((/[?&]repo=([^&]+)/.exec(url) || [])[1] || '')
@@ -294,7 +295,7 @@ async function frame(caption, Component, props, { cls, after, over } = {}) {
   return box
 }
 const shell = (name, extra = {}) => { localStorage.setItem('dsh-relay/view', name); return [mod.RelayShell, { sessionId: 'sess-1', ...extra }] }
-const chat = (extra = {}) => [mod.ChatPanel, { sessionId: 'sess-1', openSettings() {}, ...extra }]
+const chat = (extra = {}) => [mod.ChatPanel, { sessionId: 'sess-1', inputActions: { captureInsertion: () => ({ start: 0 }), insertText: () => false }, openSettings() {}, ...extra }]
 const inbox = (extra = {}) => [mod.InboxPanel, { sessionId: 'sess-1', onOpenView() {}, onBack() {}, ...extra }]
 const emptyRepo = { '/channels': { channels: [] }, '/threads': { threads: [] } }
 // The standalone pages read the current repo from the store the chat panel fills.

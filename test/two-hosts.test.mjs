@@ -17,6 +17,9 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import crypto from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { apply } from '../index.js'
 
 let passed = 0
@@ -156,17 +159,18 @@ function makeSession(id, cwd = '/tmp') {
 
 async function startHost({ token, repo, trackerUrl, sessions, config = {} }) {
   const world = makeCtx()
+  const dir = mkdtempSync(join(tmpdir(), 'relay-host-'))
   for (const s of sessions) world.agentMap.set(s.agent.id, s.agent)
   apply(world.ctx, {
     repos: [repo], token, apiBase: trackerUrl, pollSeconds: 3600, watchSeconds: 3600,
-    inbound: 'inbox', httpApi: true, memoryFile: `/tmp/relay-e2e-${token}-${process.pid}-memory.json`,
-    followupFile: `/tmp/relay-e2e-${token}-followups.json`, usageFile: `/tmp/relay-e2e-${token}-usage.json`,
+    inbound: 'inbox', httpApi: true, memoryFile: join(dir, 'memory.json'),
+    followupFile: join(dir, 'followups.json'), usageFile: join(dir, 'usage.json'),
     followupProjects: [{ name: 'login', repos: ['acme/frontend', 'acme/api'] }], ...config,
   })
   const relay = world.ctx.relay
   await relay.state.ready
   for (const fn of world.handlers.get('agent/created') ?? []) for (const s of sessions) fn({ agent: s.agent })
-  return { world, relay, tool: (n) => world.tools.find((x) => x.name === n) }
+  return { world, relay, dir, tool: (n) => world.tools.find((x) => x.name === n) }
 }
 
 console.log('two hosts, one tracker')
@@ -219,6 +223,8 @@ try {
     const reqComment = tracker.state.comments.get(12).find((c) => c.author === 'alice' && /"kind":"ask"/.test(c.body))
     assert.ok(reqComment, 'the ask comment exists')
     await B.tool('relay_request').execute({ action: 'reply', repo: REPO, number: '12', requestCommentId: String(reqComment.id), text: '@alice 已实现未推送：POST /auth/login，返回 accessToken / expiresIn；错误码还没定。' }, { agent: chenBack.agent })
+    // One GitHub notification can cover more than one new comment.
+    tracker.state.comments.get(12).push({ id: ++tracker.state.nextCommentId, author: 'other', body: '我也在看这个接口', created_at: new Date().toISOString() })
     // alice's watcher poll → reply routed back
     await A.relay.state.watcher.pollOnce()
     assert.ok(await waitFor(() => /收到 @chen 的答复/.test(aliceFront.text())), 'the answer reached the asking Session: ' + aliceFront.text().slice(-300))
@@ -226,6 +232,7 @@ try {
     const row = (await A.relay.requestBook.list({ status: 'answered' }))[0]
     assert.ok(row, 'request book marked answered')
     assert.match(row.answer, /POST \/auth\/login/)
+    assert.doesNotMatch(aliceFront.text(), /我也在看这个接口/)
   })
 
   await t('relayed task work spans the project: chen creates a backend task, alice lists it under the project and claims a frontend one blocked on it', async () => {
@@ -284,9 +291,38 @@ try {
     assert.equal(B.relay.permissions.decide('read.local'), 'allow')
     assert.equal(A.relay.permissions.decide('read.local'), 'ask')
   })
+
+  await t('after closing the original Session the answer stays in the inbox with its local source, never in another Session', async () => {
+    aliceFront.agent.session.header.title = '本机登录页讨论'
+    A.world.ctx.get = key => key === 'workspaceRegistry' ? { list: () => [{ id: 'ws-alice', path: '/tmp/frontend', title: '私人项目名' }] } : undefined
+    const { request } = await A.tool('relay_request').execute({ action: 'ask', repo: REPO, number: '12', to: 'chen', text: '还需要验证码吗？' }, { agent: aliceFront.agent })
+    const published = tracker.state.comments.get(12).find(c => c.id === request.commentId)
+    assert.doesNotMatch(published.body, /ws-alice|私人项目名|本机登录页讨论|sess-alice-front|\/tmp\/frontend/)
+    for (const fn of A.world.handlers.get('agent/disposed') ?? []) fn({ agent: aliceFront.agent })
+    A.world.agentMap.delete(aliceFront.agent.id)
+    await B.tool('relay_request').execute({ action: 'reply', repo: REPO, number: '12', requestCommentId: String(request.commentId), text: '@alice 需要验证码' }, { agent: chenBack.agent })
+    await A.relay.onEvent({ repo: REPO, number: 12, reason: 'mention' })
+    const entry = A.relay.inbox.list().find(e => e.requestId === request.id)
+    assert.equal(entry?.reason, 'answered')
+    assert.equal(entry.sessionId, aliceFront.agent.id)
+    assert.equal(entry.workspaceId, 'ws-alice')
+    assert.match(entry.answer, /需要验证码/)
+    assert.doesNotMatch(aliceOther.text(), /需要验证码/)
+    assert.ok((await A.relay.deliverEvent(entry, aliceOther.agent.id)).error)
+    assert.doesNotMatch(aliceOther.text(), /需要验证码/)
+    await A.relay.onEvent({ repo: REPO, number: 12, reason: 'mention' })
+    assert.equal(A.relay.inbox.list().filter(e => e.requestId === request.id).length, 1)
+    A.world.agentMap.set(aliceFront.agent.id, aliceFront.agent)
+    for (const fn of A.world.handlers.get('agent/created') ?? []) fn({ agent: aliceFront.agent })
+    const accepted = await A.world.commands.get('relay-accept').handler({ agent: aliceOther.agent, rawInput: String(entry.seq) })
+    assert.equal(accepted.kind, 'success')
+    assert.match(aliceFront.text(), /需要验证码/)
+    assert.doesNotMatch(aliceOther.text(), /需要验证码/)
+  })
 } finally {
   for (const h of [A, B]) if (h) for (const d of h.world.effects) if (typeof d === 'function') d()
   await new Promise((r) => tracker.server.close(r))
+  for (const host of [A, B]) if (host) rmSync(host.dir, { recursive: true, force: true })
 }
 
 console.log(`two hosts: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

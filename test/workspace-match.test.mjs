@@ -1,6 +1,6 @@
 // DSH workspace ↔ Relay repo: which registered project a thread's repo belongs to.
 import assert from 'node:assert/strict'
-import { qualifyRepoRef, findWorkspaceForRepo, sameDirectory } from '../lib/workspace-match.js'
+import { qualifyRepoRef, findWorkspaceForRepo, findWorkspaceForDirectory, sameDirectory } from '../lib/workspace-match.js'
 
 let passed = 0
 const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m) } catch (e) { console.error('  FAIL', m, '\n', e); process.exitCode = 1 } }
@@ -73,6 +73,26 @@ await t('findWorkspaceForRepo: skips malformed workspace rows, tolerates every s
   // sameDirectory on missing / only-slashes inputs
   assert.equal(sameDirectory('/', '/'), true)
   assert.equal(sameDirectory(undefined, '/a'), false)
+})
+
+await t('findWorkspaceForDirectory: a workspace root remains available when it has no git remote', () => {
+  const workspaces = [{ id: 'ws-root', path: '/work/product', title: '登录系统' }, { id: 'ws-other', path: '/work/other', title: '其他' }]
+  assert.deepEqual(findWorkspaceForDirectory('/work/product', { workspaces }), {
+    id: 'ws-root', path: '/work/product', title: '登录系统', checkout: '/work/product',
+  })
+  assert.deepEqual(findWorkspaceForDirectory('/work/product/', { workspaces }), {
+    id: 'ws-root', path: '/work/product', title: '登录系统', checkout: '/work/product/',
+  })
+  assert.equal(findWorkspaceForDirectory('/work/missing', { workspaces }), null)
+  assert.equal(findWorkspaceForDirectory('', { workspaces }), null)
+})
+
+await t('nested directories use the closest registered workspace, not a matching prefix or the first clone', () => {
+  const workspaces = [null, { id: 'root', path: '/work' }, { id: 'app', path: '/work/app' }]
+  assert.equal(findWorkspaceForDirectory('/work/app/web/src', { workspaces }).id, 'app')
+  assert.equal(findWorkspaceForDirectory('/work/apple', { workspaces }).id, 'root')
+  assert.equal(findWorkspaceForDirectory('/work/app/../other', { workspaces }).id, 'root')
+  assert.equal(findWorkspaceForDirectory('/work-elsewhere', { workspaces }), null)
 })
 
 console.log(`workspace match: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

@@ -8,17 +8,25 @@ const t = async (m, fn) => { try { await fn(); passed++; console.log('  ok  ', m
 console.log('read-only guard')
 
 await t('verdict: read faces and the request reply pass; everything else is refused with a reason the model can act on', () => {
-  for (const n of ['relay_read', 'relay_list', 'relay_memory_read', 'relay_summary', 'read', 'glob', 'grep']) assert.equal(readOnlyVerdict(n, {}), null, n + ' allowed')
+  for (const n of ['relay_read', 'relay_list', 'read', 'glob', 'grep']) assert.equal(readOnlyVerdict(n, {}), null, n + ' allowed')
   assert.equal(readOnlyVerdict('relay_conventions', { action: 'read' }), null)
   assert.equal(readOnlyVerdict('relay_request', { action: 'reply' }), null)
   assert.equal(readOnlyVerdict('relay_task', { action: 'list' }), null)
-  assert.equal(readOnlyVerdict('relay_conventions', { action: 'propose' }), null, 'a convention proposal is local until a human approves')
+  assert.match(readOnlyVerdict('relay_conventions', { action: 'propose' }), /read-only/)
   assert.match(readOnlyVerdict('bash', {}), /read-only.*bash/)
   assert.match(readOnlyVerdict('write', {}), /read-only/)
   assert.match(readOnlyVerdict('relay_reply', {}), /read-only/, 'a public comment is a write')
   assert.match(readOnlyVerdict('relay_task', { action: 'create' }), /action "create"/)
   assert.match(readOnlyVerdict('relay_request', { action: 'ask' }), /action "ask"/)
   assert.ok(READONLY_TOOLS.has('relay_read') && !READONLY_TOOLS.has('bash'))
+})
+
+await t('external wakes cannot access the local request book, pending proposals, work summary or personal notes', () => {
+  for (const verdict of [readOnlyVerdict, externalReadOnlyVerdict]) {
+    for (const name of ['relay_summary', 'relay_request', 'relay_followup', 'relay_memory_read', 'relay_memory_search', 'relay_conventions']) {
+      assert.match(verdict(name, { action: 'list' }), /read-only/, name)
+    }
+  }
 })
 
 await t('external mention verdict: public Relay reply allowed, local files and host tools refused', () => {

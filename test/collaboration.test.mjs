@@ -138,6 +138,7 @@ await t('tasks: create writes a relay-task issue with the block and the owner as
 await t('tasks: list spans the whole project across repos; a plain issue is ignored', async () => {
   const router = fakeRouter(); const projects = new Projects([{ name: 'login', repos: ['acme/frontend', 'acme/api'] }])
   const tasks = new Tasks({ router, projects })
+  assert.deepEqual(await tasks.list({ repos: [] }), [], 'empty workspace never expands to configured projects')
   await tasks.create({ repo: 'acme/frontend', title: '前端' })
   await tasks.create({ repo: 'acme/api', title: '后端' })
   router.issues.set('acme/frontend#500', { repo: 'acme/frontend', number: 500, title: '普通 issue', state: 'open', body: '', labels: [], assignees: [] })
@@ -315,6 +316,24 @@ await t('requests: the local book remembers what was asked and the answer that c
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+await t('requests: match by provider, account, sender, thread and parent even after restart; consume once', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-req-'))
+  try {
+    const file = join(dir, 'requests.json')
+    const id = newRequestId()
+    await new RequestBook({ file }).add({ id, repo: 'acme/api', provider: 'gitee', number: 'I12', commentId: 10, kind: 'ask', from: 'alice', to: 'chen', sessionId: 'front', workspaceId: 'ws' })
+    const book = new RequestBook({ file })
+    const comment = { id: 11, replyTo: '10', author: 'CHEN', body: 'ok' }
+    const reply = { repo: 'gitee:Acme/api', number: 'I12', provider: 'github', login: 'alice', comments: [comment] }
+    for (const wrong of [{ repo: 'acme/api' }, { number: 'I13' }, { login: 'bob' }, { comments: [{ ...comment, author: 'bob' }] }, { comments: [{ ...comment, replyTo: 9 }] }]) {
+      assert.deepEqual(await book.receive({ ...reply, ...wrong }), [])
+    }
+    const [[first], [second]] = await Promise.all([book.receive(reply), book.receive(reply)])
+    assert.equal(first.row.id, id); assert.equal(first.row.workspaceId, 'ws'); assert.equal(first.row.answer, 'ok')
+    assert.equal(second.duplicate, true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 // ---- Permissions ---------------------------------------------------------------
 await t('permissions: defaults — read-only answer is allowed without asking; local reads and actions ask; private is denied', () => {
   const p = new Permissions()
@@ -380,12 +399,16 @@ await t('digest: "今天还有什么没弄完" lists open tasks with blockers, w
     { id: 'r1', kind: 'ask', repo: 'acme/api', number: 12, to: 'chen', status: 'sent' },
     { id: 'r2', kind: 'ask', repo: 'acme/api', number: 13, to: 'chen', status: 'answered', answer: '已确认' },
   ]
-  const followups = [{ id: 'f1', status: 'approval', attention: false }, { id: 'f2', status: 'ready', attention: true }]
+  const followups = [{ id: 'f1', status: 'approval', attention: true }, { id: 'f2', status: 'ready', attention: true },
+    { id: 'f3', status: 'sent', peer: 'chen', title: '确认验证码', repo: 'github:acme/api', number: '12' }]
   const d = buildWorkDigest({ tasks, requests, followups, now: 500 })
   assert.equal(d.tasks.open, 2); assert.equal(d.tasks.done, 1)
   assert.equal(d.tasks.blocked.length, 1); assert.deepEqual(d.tasks.blocked[0].waitingOn, ['acme/api#12'])
   assert.equal(d.requests.waiting.length, 1); assert.equal(d.requests.answered.length, 1)
+  assert.equal(d.followups.due.length, 1, 'do not double count an approval as a reminder')
+  assert.equal(d.followups.waiting.length, 1)
   const text = d.lines.join('\n')
+  assert.match(text, /确认验证码.*@chen/)
   assert.match(text, /登录页/); assert.match(text, /等待 acme\/api#12/); assert.match(text, /已收到答复/); assert.match(text, /待你批准/)
 })
 

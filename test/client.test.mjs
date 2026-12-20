@@ -22,16 +22,9 @@ await t('loader registration uses the package name as id', () => {
 })
 
 const makeReact = () => {
-  let idx = 0
-  const initials = [
-    { phase: 'loading' }, '', '', [], false, '', null, null, false, '', '', false, '', false, // 15 useState
-    'threads', '', [], false, '', false, false, // mode, threadRepo, channels, channelsLoading, channelsError, newChannelOpen, editingChannel
-    '', null, false, '', {}, {}, [], // searchInput, searchResults, searching, searchError, readMap, muted, pinned
-    false, // menuOpen
-  ]
   return {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
-    useState: (init) => [idx < initials.length ? initials[idx++] : init, () => {}],
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
     useEffect: () => {},
     useCallback: (fn) => fn,
     useRef: (v) => ({ current: v }),
@@ -212,6 +205,22 @@ await t('channelName strips the leading # the user typed, so storage never carri
 })
 
 // ---- repository selection precedence (pure) --------------------------------
+
+await t('project context distinguishes checkouts, providers and thread numbers without losing the Session', () => {
+  const context = { cwd: '/work/login/web', workspace: { title: '登录系统' }, session: { title: '登录页' }, repo: 'acme/web', repos: ['acme/web', 'acme/api'] }
+  const show = (props) => JSON.stringify(mod.ProjectContextLine({ context, activeRepo: 'github:ACME/api', number: 42, ...props }))
+  for (const fragment of ['登录系统', '登录页', 'login/web', 'ACME/api#42', '项目内']) assert.ok(show().includes(fragment), fragment)
+  assert.match(show({ activeRepo: 'gitee:acme/web' }), /外部线程/)
+  assert.match(show({ provider: 'gitee', activeRepo: 'gitee:acme/api' }), /项目内/)
+  assert.match(show({ provider: 'gitee' }), /外部线程/)
+  assert.match(show({ context: { workspace: context.workspace, cwd: '/work/login' }, activeRepo: '' }), /登录系统/)
+  assert.doesNotMatch(show({ number: null }), /当前线程/)
+  assert.equal(mod.ProjectContextLine({ context: null }), null)
+})
+
+await t('a local workspace without a remote never selects the unrelated default chat repository', () => {
+  assert.deepEqual(mod.chooseRepo({ hasSession: true, hasWorkspace: true, chatRepo: 'outside/chat', repos: ['x/y'] }), { repo: '', source: '' })
+})
 
 await t('chooseRepo: a manual pick wins over everything and sticks', () => {
   const r = mod.chooseRepo({ chatRepo: 'acme/chat', repos: ['a/b'], projectRepo: 'x/y', manual: 'me/picked', hasSession: true })
