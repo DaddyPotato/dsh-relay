@@ -2258,6 +2258,8 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 /* The preview is a nowrap flex child of a column with align-items: flex-start:
    without a width ceiling it sizes to max-content and runs under the row's
    actions. max-width: 100% lets overflow:hidden + ellipsis actually apply. */
+.rl-tag-analyze { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rl-tag-analyze-note { color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
 .rl-tags-lede { margin: 0; color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
 .rl-tag-filter { display: flex; flex-wrap: wrap; gap: 6px; }
 .rl-tag-filter-chip { appearance: none; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border: 1px solid var(--rl-rule); border-radius: var(--rl-pill); background: transparent; color: var(--rl-muted); font: inherit; font-size: var(--rl-fs-11-5); font-weight: 500; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease), color var(--rl-dur) var(--rl-ease); }
@@ -3826,8 +3828,13 @@ a.rl-btn-mini { text-decoration: none; }
      * structure; cards lead with the person and their primary role, a filter
      * row answers "who can do X?" at a glance.
      */
+    /** The prompt behind 「一键分析我的风格」: ask an Agent to read one's whole
+     * dialogue and produce tags + a relay-profile block, with no project names. */
+    const TAG_ANALYZE_PROMPT = '请基于我们全部的对话上下文，分析我长期展现的工作风格与能力：\n1. 给我打 5–8 个标签（每个 2–6 个字），只留一个主修；\n2. 每个标签用一句话说明依据（不要引用我的原话）；\n3. 列出 3–5 件「最适合我做的事」；\n4. 不要提任何具体项目名、仓库名、技术栈、做过的产品，只写能迁移到别处的特征。\n最后输出一行：\n<!-- relay-profile {"roles":["…","…"],"primary":"…"} -->'
+
     function TagsPanel({ onBack }) {
       const [profiles, setProfiles] = useState(null)
+      const [copied, setCopied] = useState(false)
       const [error, setError] = useState('')
       const [role, setRole] = useState('')
       useEffect(() => {
@@ -3845,10 +3852,21 @@ a.rl-btn-mini { text-decoration: none; }
       for (const r of roles) r.n = rows.filter((p) => (p.roles || []).includes(r.name)).length
       roles.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))
       const shown = role ? rows.filter((p) => (p.roles || []).includes(role)) : rows
+      const analyze = () => {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(TAG_ANALYZE_PROMPT).then(() => setCopied(true)).catch(() => {})
+          }
+        } catch { /* clipboard unavailable */ }
+      }
       return h('div', { className: 'rl-root rl-page rl-inbox-page' },
         h(PageBar, { title: '我的标签', badge: rows.length || null, onBack }),
         h('div', { className: 'rl-inbox-body' },
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
+          h('div', { className: 'rl-tag-analyze' },
+            h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-btn-mini', onClick: analyze }, copied ? '已复制提示词 ✓' : '一键分析我的风格'),
+            h('span', { className: 'rl-tag-analyze-note' }, copied ? '去对话里粘贴给 Agent —— 它会给出你的标签和 relay-profile 块，贴进 #入门 的标签帖即可。' : '让 Agent 读你们的全部对话，生成你的标签（不给它看项目名）。'),
+          ),
           profiles === null ? h(SkeletonList, { rows: 2 })
             : rows.length === 0
               ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有人贴标签。去 #入门 回复一条「……的标签」，末尾附上 relay-profile 块（或让 Agent 帮你填）。'))
