@@ -62,7 +62,7 @@ followupProjects:
 
    在输入框里先点了某条评论的「回复」再点「让 Agent 处理」，唤醒会带上那条评论的 id、作者、摘要，以及输入框里还没发出的草稿。Agent 的提示会点明用户在回给谁，并要求它用 `relay_reply` 的 `replyTo` 接在那条评论下面。面板里发出的回复带 `@自己 /agent` 自发提及时，也同样带上被回复的那条评论。
 
-   这个专属对话会开在这条线程的仓库所属的 **DSH workspace（项目）** 里：按仓库的 git remote 去匹配已注册的 workspace 目录（该目录本身或它下一层的 git 检出）——例如 `gitee:Levinthal/dsh-relay` 匹配到 `结对编程` 这个 workspace，就用 `sessionController.create({ workspaceId })` 在它下面建会话，会话会出现在 DSH 侧栏那个项目里。匹配不到时，退而用你发起「让 Agent 处理」时所在的那个 DSH workspace（`/wake`、`/inbox/accept` 带的 sessionId 所在的项目）；从定时轮询/后台唤醒（没有当前会话）再退回默认工作目录。之前建在 profile 目录下（不属于任何项目）的旧线程会话，下次唤醒会自动改到匹配的 workspace 里重开。
+   这个专属对话会开在这条线程的仓库所属的 **DSH workspace（项目）** 里：按仓库的 git remote 去匹配已注册的 workspace 目录（该目录本身或它下一层的 git 检出）——例如 `gitee:Levinthal/dsh-relay` 匹配到 `结对编程` 这个 workspace，就用 `sessionController.create({ workspaceId })` 在它下面建会话，会话会出现在 DSH 侧栏那个项目里。匹配不到时不再悄悄落到你当前所在的项目：本地发起的唤醒（「让 Agent 处理」/ 收件箱「放行」）会先弹一条确认——「这个仓库还没有本地项目。要 clone 到 `<path>` 并创建项目吗？」——点「创建项目」才会用已有的 gh / GITEE_TOKEN 凭据 `git clone`（clone 后把 origin 还原成不带凭据的 HTTPS 地址），再把该目录注册成新 workspace 并在里面建会话；点「不用，放到未分组」则把对话建到默认（未分组）目录。GitHub 通知轮询 / 后台触发的投递永远不 clone，没有匹配项目就直接落未分组。之前建在 profile 目录下（不属于任何项目）的旧线程会话，下次唤醒会自动改到匹配的 workspace 里重开。
 
    把 `inbound` 设为 `steer` 可跳过「跟进」直接投递——只建议在完全信任的环境用。
 

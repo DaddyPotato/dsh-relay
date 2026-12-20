@@ -301,5 +301,75 @@ await t('a configured project row has a remove control (the Session remote one d
   }
 })
 
+await t('wake with no matching project asks: 创建项目 clones, retries, and success is announced', async () => {
+  const realFetch = globalThis.fetch
+  let wakeCount = 0, createCount = 0
+  let createBody = null, retryBody = null
+  try {
+    let tree = await mount(base)
+    rowByText(tree, 'A bug').props.onClick()
+    tree = await settle(base)
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (init.method === 'POST' && u.includes('/wake')) {
+        wakeCount++
+        if (wakeCount === 1) return ok({ ok: true, needsProject: true, repo: 'proj/app', number: 4, title: 'A bug', suggestedPath: '/Users/x/Documents/app' })
+        retryBody = JSON.parse(init.body)
+        return ok({ ok: true, sessionId: 'sess-thread-1' })
+      }
+      if (init.method === 'POST' && u.includes('/project/create')) {
+        createCount++
+        createBody = JSON.parse(init.body)
+        return ok({ ok: true, path: '/Users/x/Documents/app', workspaceId: 'ws-1' })
+      }
+      return realFetch(url, init)
+    }
+    clickText(tree, /让 Agent 处理/)
+    tree = await settle(base)
+    assert(/rl-project-offer/.test(flat(tree)), 'the project prompt is shown after needsProject')
+    assert(/\/Users\/x\/Documents\/app/.test(flat(tree)), 'the prompt names the suggested clone path')
+    assert(/创建项目/.test(flat(tree)) && /未分组/.test(flat(tree)), 'both answers are offered')
+    assert(wakeCount === 1 && createCount === 0, 'nothing is created before the answer')
+    clickText(tree, /^创建项目$/)
+    tree = await settle(base)
+    assert(createCount === 1 && createBody.repo === 'proj/app', 'POST /project/create with the repo')
+    assert(wakeCount === 2, 'the wake is retried after the project exists')
+    assert(retryBody && !retryBody.ungrouped, 'the retry is a normal wake')
+    assert(/已交给这条线程的 Agent/.test(flat(tree)), 'success is announced')
+    assert(!/rl-project-offer/.test(flat(tree)), 'the prompt is gone')
+  } finally { globalThis.fetch = realFetch }
+})
+
+await t('wake with no matching project: 不用，放到未分组 retries the wake with ungrouped:true and creates nothing', async () => {
+  const realFetch = globalThis.fetch
+  let wakeCount = 0, createCount = 0
+  let retryBody = null
+  try {
+    let tree = await mount(base)
+    rowByText(tree, 'A bug').props.onClick()
+    tree = await settle(base)
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (init.method === 'POST' && u.includes('/wake')) {
+        wakeCount++
+        if (wakeCount === 1) return ok({ ok: true, needsProject: true, repo: 'proj/app', number: 4, title: 'A bug', suggestedPath: '/Users/x/Documents/app' })
+        retryBody = JSON.parse(init.body)
+        return ok({ ok: true, sessionId: 'sess-thread-2' })
+      }
+      if (init.method === 'POST' && u.includes('/project/create')) { createCount++; return ok({ ok: true, path: '/x' }) }
+      return realFetch(url, init)
+    }
+    clickText(tree, /让 Agent 处理/)
+    tree = await settle(base)
+    assert(/rl-project-offer/.test(flat(tree)), 'prompt shown')
+    clickText(tree, /未分组/)
+    tree = await settle(base)
+    assert(createCount === 0, 'nothing was cloned')
+    assert(wakeCount === 2 && retryBody && retryBody.ungrouped === true, 'the retry asks for the ungrouped conversation')
+    assert(!/rl-project-offer/.test(flat(tree)), 'prompt gone')
+    assert(/已交给这条线程的 Agent/.test(flat(tree)), 'delivered')
+  } finally { globalThis.fetch = realFetch }
+})
+
 console.log(`chat panel: ${passed} passed${failed ? ` (${failed} failed)` : ''}`)
 process.exit(failed ? 1 : 0)

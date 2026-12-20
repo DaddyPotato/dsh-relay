@@ -722,6 +722,76 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
     assert.deepEqual(posts, [8, 9], 'retry sends the refreshed seq, not the stale one')
   })
 
+  await t('InboxPanel: 放行 with no local project shows the prompt; 创建项目 clones then retries the accept with the same seq', async () => {
+    const entry = { seq: 21, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now() - 1000 }
+    let parked = [entry]
+    const opened = []
+    const p = { sessionId: 'sess-abc', openThread: (e) => opened.push(e) }
+    const accepts = []
+    let createCalls = 0
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (init.method === 'POST' && u.includes('/inbox/accept')) {
+        const b = JSON.parse(init.body); accepts.push(b)
+        if (accepts.length === 1) {
+          return { ok: false, status: 409, json: async () => ({ error: 'this repository has no local project yet', needsProject: true, seq: 21, repo: 'acme/chat', number: 11, title: '#大厅', suggestedPath: '/Users/x/Documents/chat' }), text: async () => '' }
+        }
+        parked = []
+        return ok({ ok: true, seq: 21, sessionId: 'sess-abc', messageId: 'm1' })
+      }
+      if (init.method === 'POST' && u.includes('/project/create')) { createCalls++; return ok({ ok: true, path: '/Users/x/Documents/chat' }) }
+      if (u.includes('/inbox')) return ok({ entries: parked, followups: [] })
+      if (u.includes('/agent-activity')) return ok({ entries: [] })
+      return ok({})
+    }
+    let tree = await mount(Panel, p)
+    findButton(tree, /^放行$/).props.onClick()
+    tree = await settle(Panel, p, 6)
+    assert(accepts.length === 1, 'accept tried once')
+    assert(/rl-project-offer/.test(JSON.stringify(strip(tree))), 'the project prompt is shown')
+    assert(/\/Users\/x\/Documents\/chat/.test(show(tree)), 'the prompt shows the suggested clone path')
+    assert(opened.length === 0, 'no jump before the answer')
+    findButton(tree, /^创建项目$/).props.onClick()
+    tree = await settle(Panel, p, 6)
+    assert(createCalls === 1, 'POST /project/create')
+    assert(accepts.length === 2 && accepts[1].seq === 21 && accepts[1].ungrouped === undefined, 'accept retried with the same seq after the project exists')
+    assert(opened.length === 1, 'jumped to the thread after the retried accept')
+  })
+
+  await t('InboxPanel: the needsProject prompt declined (未分组) retries the accept with ungrouped:true and clones nothing', async () => {
+    const entry = { seq: 22, repo: 'acme/chat', number: 11, title: '#大厅', reason: 'mention', url: 'u', receivedAt: Date.now() - 1000 }
+    let parked = [entry]
+    const opened = []
+    const p = { sessionId: 'sess-abc', openThread: (e) => opened.push(e) }
+    const accepts = []
+    let createCalls = 0
+    let accepted = false
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (init.method === 'POST' && u.includes('/inbox/accept')) {
+        const b = JSON.parse(init.body); accepts.push(b)
+        if (!accepted && b.ungrouped !== true) {
+          return { ok: false, status: 409, json: async () => ({ error: 'this repository has no local project yet', needsProject: true, seq: 22, repo: 'acme/chat', number: 11, title: '#大厅', suggestedPath: '/Users/x/Documents/chat' }), text: async () => '' }
+        }
+        accepted = true; parked = []
+        return ok({ ok: true, seq: 22, sessionId: 'sess-abc', messageId: 'm1' })
+      }
+      if (init.method === 'POST' && u.includes('/project/create')) { createCalls++; return ok({ ok: true }) }
+      if (u.includes('/inbox')) return ok({ entries: parked, followups: [] })
+      if (u.includes('/agent-activity')) return ok({ entries: [] })
+      return ok({})
+    }
+    let tree = await mount(Panel, p)
+    findButton(tree, /^放行$/).props.onClick()
+    tree = await settle(Panel, p, 6)
+    assert(/rl-project-offer/.test(JSON.stringify(strip(tree))), 'prompt shown')
+    findButton(tree, /未分组/).props.onClick()
+    tree = await settle(Panel, p, 6)
+    assert(createCalls === 0, 'nothing cloned')
+    assert(accepts.length === 2 && accepts[1].ungrouped === true, 'accept retried with ungrouped:true')
+    assert(opened.length === 1, 'delivered into the ungrouped conversation')
+  })
+
   globalThis.fetch = mainFetch
 }
 await t('Settings holds the occasional tools (分支/成员/记忆/Agent 动态); the header has no 更多 menu', async () => {

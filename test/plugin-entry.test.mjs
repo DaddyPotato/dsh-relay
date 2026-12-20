@@ -1647,8 +1647,9 @@ await t('POST /inbox/accept delivers a parked mention into the thread conversati
   } finally { world.ctx.get = oldGet }
 })
 
-await t('a thread conversation opens inside the DSH workspace (project) that owns its repo; an ungrouped one is re-homed', async () => {
+await t('thread wake without a matching project asks first: decline → ungrouped, create project → its workspace; re-home when a workspace appears', async () => {
   const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-workspace-'))
+  const newProjectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-newproject-'))
   const checkout = path.join(wsDir, 'pair-mesh')
   fs.mkdirSync(checkout)
   execFileSync('git', ['-C', checkout, 'init', '-q'])
@@ -1656,28 +1657,48 @@ await t('a thread conversation opens inside the DSH workspace (project) that own
   const created = []
   const woke = []
   let workspaceKnown = false
+  const extraWorkspaces = []
   const oldGet = world.ctx.get
   world.ctx.get = (k) => {
     if (k === 'sessionController') return {
       async create(request) {
         const id = 'sess-ws-' + (created.length + 1)
         created.push({ id, request })
-        const cwd = request.workspaceId ? wsDir : (request.cwd || '/Users/someone/.dsh/profiles/desktop')
+        const cwd = request.workspaceId ? (request.workspaceId === 'ws-relay' ? wsDir : path.join(newProjectRoot, 'unknown-repo')) : (request.cwd || '/Users/someone/.dsh/profiles/desktop')
         const agent = { id, session: { header: { cwd } }, steer: (m) => woke.push({ id, m }) }
         world.agentMap.set(id, agent)
         for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
         return { sessionId: id }
       },
     }
-    if (k === 'workspaceRegistry') return { list: () => workspaceKnown ? [{ id: 'ws-relay', path: wsDir, title: '结对编程' }] : [] }
+    if (k === 'workspaceRegistry') return {
+      list: () => workspaceKnown ? [{ id: 'ws-relay', path: wsDir, title: '结对编程' }, ...extraWorkspaces] : [],
+      async create(path) { const ws = { id: 'ws-new-' + (extraWorkspaces.length + 1), path, title: path.split('/').pop() }; extraWorkspaces.push(ws); return ws },
+    }
     return oldGet(k)
   }
   try {
     const ev = { repo: 'acme/pair-mesh', number: 31, title: '登录页', reason: 'manual', type: 'Issue', url: '', updatedAt: '' }
-    const first = await gc.deliverEvent(ev)
-    assert.equal(first.error, undefined, JSON.stringify(first))
-    assert.deepEqual(created[0].request, {}, 'no workspace yet: the old default-cwd path')
+    // No workspace owns this repo yet: the wake is a question, not a delivery.
+    const need = await gc.deliverEvent(ev)
+    assert.equal(need.needsProject, true, 'needsProject reported')
+    assert.equal(need.repo, 'acme/pair-mesh')
+    assert.equal(typeof need.suggestedPath, 'string')
+    assert.ok(need.suggestedPath.length > 0, 'a suggested clone path is offered')
+    assert.equal(created.length, 0, 'nothing created before the human answered')
 
+    // Human chose "不用，放到未分组": the conversation goes to the default (ungrouped) place.
+    const first = await gc.deliverEvent(ev, '', { ungrouped: true })
+    assert.equal(first.error, undefined, JSON.stringify(first))
+    assert.deepEqual(created[0].request, {}, 'declined: default-cwd (ungrouped) conversation')
+    assert.equal(first.sessionId, created[0].id)
+    // Once the thread has its conversation, later wakes do not ask again.
+    const again = await gc.deliverEvent(ev)
+    assert.equal(again.needsProject, undefined)
+    assert.equal(again.sessionId, created[0].id)
+    assert.equal(created.length, 1)
+
+    // A workspace now owns the repo: the conversation is re-homed there.
     workspaceKnown = true
     const second = await gc.deliverEvent({ ...ev, reason: 'mention' })
     assert.equal(created.length, 2, 'a new conversation in the workspace')
@@ -1689,19 +1710,67 @@ await t('a thread conversation opens inside the DSH workspace (project) that own
     assert.equal(created.length, 2, 'reused while its cwd is the workspace')
     assert.equal(third.sessionId, created[1].id)
 
-    const other = await gc.deliverEvent({ repo: 'acme/unknown-repo', number: 32, title: 'x', reason: 'manual' })
+    // No hint fallback anymore: an unrelated workspace does not absorb the thread.
+    const other = await gc.deliverEvent({ repo: 'acme/unknown-repo', number: 32, title: 'x', reason: 'manual' }, 'sess-human')
+    assert.equal(other.needsProject, true, 'asks even when the human sits in some workspace')
+    assert.equal(created.length, 2, 'still nothing created before the answer')
+    const ungrouped = await gc.deliverEvent({ repo: 'acme/unknown-repo', number: 33, title: '来自 workspace', reason: 'manual' }, 'sess-human', { ungrouped: true })
     assert.equal(created.length, 3)
-    assert.deepEqual(created[2].request, {}, 'a repo in no workspace, no hint: the old default path')
-    assert.equal(other.error, undefined)
+    assert.deepEqual(created[2].request, {}, 'declined: ungrouped, not the requesting session workspace')
+    assert.equal(ungrouped.sessionId, created[2].id)
 
-    // A repo with no local checkout still lands in the workspace the human is in.
-    world.agentMap.set('sess-human', { id: 'sess-human', session: { header: { cwd: wsDir } }, steer: () => {} })
-    const hinted = await gc.deliverEvent({ repo: 'acme/unknown-repo', number: 33, title: 'from a workspace', reason: 'manual' }, 'sess-human')
+    // Human agreed to "创建项目": clone into the target and register a workspace.
+    const calls = []
+    const target = path.join(newProjectRoot, 'unknown-repo')
+    const runGit = async (args) => {
+      calls.push(args)
+      if (args[0] === 'clone') {
+        const dir = args[3]
+        fs.mkdirSync(dir, { recursive: true })
+        execFileSync('git', ['-C', dir, 'init', '-q'])
+        execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/acme/unknown-repo.git'])
+      }
+    }
+    const project = await gc.createProjectForRepo('acme/unknown-repo', { runGit, target })
+    assert.equal(project.ok, true)
+    assert.equal(project.path, target)
+    assert.equal(project.workspaceId, 'ws-new-1')
+    assert.equal(calls[0][0], 'clone')
+    assert.ok(calls[0][2].endsWith('github.com/acme/unknown-repo.git'), 'clones the repo URL')
+    assert.ok(calls.some((c) => c[0] === '-C' && c[2] === 'remote' && c[3] === 'set-url' && c[4] === 'origin' && c[5] === 'https://github.com/acme/unknown-repo.git'), 'origin reset to the clean URL')
+    assert.equal(extraWorkspaces.length, 1, 'workspace registered')
+
+    // Now the repo matches the new project: wake delivers there with no question.
+    const afterCreate = await gc.deliverEvent({ repo: 'acme/unknown-repo', number: 34, title: 'new project', reason: 'manual' })
+    assert.equal(afterCreate.needsProject, undefined)
     assert.equal(created.length, 4)
-    assert.deepEqual(created[3].request, { workspaceId: 'ws-relay' }, 'fell back to the requesting session workspace')
-    assert.equal(hinted.sessionId, created[3].id)
-    world.agentMap.delete('sess-human')
-  } finally { world.ctx.get = oldGet; fs.rmSync(wsDir, { recursive: true, force: true }) }
+    assert.deepEqual(created[3].request, { workspaceId: 'ws-new-1' })
+    assert.equal(afterCreate.sessionId, created[3].id)
+    // A second create is a no-op that reports the matching project.
+    const again2 = await gc.createProjectForRepo('acme/unknown-repo', { runGit, target })
+    assert.equal(again2.already, true)
+    assert.equal(again2.workspaceId, 'ws-new-1')
+
+    // A failed clone names what happened but never leaks the embedded token.
+    const tokenBefore = gc.state.tokens && gc.state.tokens.github
+    if (gc.state) gc.state.tokens = { ...(gc.state.tokens || {}), github: 'sekret-token-123' }
+    try {
+      await assert.rejects(() => gc.createProjectForRepo('acme/private-one', {
+        target: path.join(newProjectRoot, 'private-one'),
+        runGit: async (args) => {
+          if (args[0] === 'clone') {
+            const e = new Error('git clone failed')
+            e.stderr = "fatal: unable to access 'https://x-access-token:sekret-token-123@github.com/acme/private-one.git/': Authentication failed"
+            throw e
+          }
+        },
+      }), (err) => {
+        assert.ok(!String(err.message).includes('sekret-token-123'), 'token redacted from the error')
+        assert.ok(String(err.message).includes('git clone failed'), 'the failure is still described')
+        return true
+      })
+    } finally { if (gc.state) gc.state.tokens = { ...(gc.state.tokens || {}), github: tokenBefore } }
+  } finally { world.ctx.get = oldGet; fs.rmSync(wsDir, { recursive: true, force: true }); fs.rmSync(newProjectRoot, { recursive: true, force: true }) }
 })
 
 await t('a plain human @mention is parked in the inbox (visible/counting, not woken); /agent still wakes the Agent', async () => {

@@ -1016,7 +1016,12 @@ window.__ModuleLoader__.load({
       })
       let data = null
       try { data = await res.json() } catch { /* non-JSON */ }
-      if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`)
+      if (!res.ok) {
+        const err = new Error((data && data.error) || `HTTP ${res.status}`)
+        err.payload = data && typeof data === 'object' ? data : null
+        err.status = res.status
+        throw err
+      }
       return data
     }
 
@@ -1446,7 +1451,8 @@ window.__ModuleLoader__.load({
     /** How an Agent names itself: the viewer's own is just "Agent"; someone else's is "@login 的 Agent". */
     function agentLabel(author, viewerLogin) {
       const who = String(author || '').trim()
-      if (!who || (viewerLogin && who.toLowerCase() === String(viewerLogin).toLowerCase())) return 'Agent'
+      // Every Agent is named after its owner — "Agent" alone would not say whose reply this is.
+      if (!who) return 'Agent'
       return who + ' 的 Agent'
     }
 
@@ -1977,6 +1983,10 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-msg-avatar { position: relative; flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: var(--rl-fs-12-5); font-weight: 600; line-height: 1; }
 .rl-msg-avatar-empty { visibility: hidden; }
 .rl-msg-avatar-agent svg { display: block; }
+.rl-msg-avatar.has-face { overflow: visible; }
+.rl-msg-avatar-img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.rl-agent-mark { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--rl-accent); color: #fff; box-shadow: 0 0 0 2px var(--rl-bg); }
+.rl-agent-mark svg { display: block; }
 .rl-msg-body { flex: 1; min-width: 0; }
 .rl-msg-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding-right: 36px; }
 .rl-msg-head-grouped { min-height: 0; padding: 0 0 2px; }
@@ -2046,6 +2056,10 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-reply-banner { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; min-height: 28px; padding: 2px 4px 2px 10px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-ink); font-size: var(--rl-fs-11-5); font-weight: 500; }
 .rl-reply-banner > svg { flex: 0 0 auto; color: var(--rl-accent-ink); }
 .rl-reply-banner-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-project-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid var(--rl-rule); border-radius: var(--rl-r-md); background: var(--rl-surface); font-size: var(--rl-fs-12-5); }
+.rl-project-offer-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.rl-project-offer-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95em; overflow-wrap: anywhere; }
+.rl-project-offer-actions { display: inline-flex; gap: 6px; flex: 0 0 auto; }
 .rl-reply-quote-toggle, .rl-reply-banner .rl-msg-act { height: 24px; }
 .rl-reply-quote-toggle[aria-pressed="true"] { background: var(--rl-bg); color: var(--rl-accent-ink); }
 .rl-composer-flash { align-self: flex-start; padding: 2px 10px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-size: var(--rl-fs-11-5); font-weight: 500; }
@@ -2606,7 +2620,7 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, repoInfo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase, onProposeTask }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, wakeOffer, onProjectChoice, projectBusy, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, repoInfo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase, onProposeTask }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const menuRef = useRef(null)
@@ -2895,25 +2909,32 @@ a.rl-btn-mini { text-decoration: none; }
         const editing = editingId === c.id
         const items = reactions[c.id] || []
         const marks = messageMarks(c, { grouped })
+        const facts = userCardFacts(c.author, comments, members, providerBase)
+        // An Agent reply wears its owner's face — the GitHub avatar — with an
+        // unmistakable spark badge on top. The name stays the owner's login.
+        const agentFace = marks.agent && facts && facts.avatarUrl ? facts.avatarUrl : ''
         return h('div', { key: c.id, className: 'rl-msg' + (grouped ? ' is-grouped' : '') + (marks.agent ? ' is-agent' : '') },
           grouped
             ? h('span', { className: 'rl-msg-avatar rl-msg-avatar-empty', 'aria-hidden': 'true' })
-            : h('span', { className: 'rl-msg-avatar' + (marks.agent ? ' rl-msg-avatar-agent' : ''), 'aria-hidden': 'true', style: { background: tone[0], color: tone[1] } },
-                marks.agent ? h(SparkIcon, { size: 15 }) : String(c.author || '?').slice(0, 1).toUpperCase(),
+            : h('span', { className: 'rl-msg-avatar' + (marks.agent ? ' rl-msg-avatar-agent' : '') + (agentFace ? ' has-face' : ''), 'aria-hidden': 'true', style: agentFace ? undefined : { background: tone[0], color: tone[1] } },
+                agentFace
+                  ? [h('img', { key: 'face', className: 'rl-msg-avatar-img', src: agentFace, alt: '' }),
+                     h('span', { key: 'mark', className: 'rl-agent-mark' }, h(SparkIcon, { size: 11 }))]
+                  : marks.agent ? h(SparkIcon, { size: 15 }) : String(c.author || '?').slice(0, 1).toUpperCase(),
               ),
           h('div', { className: 'rl-msg-body' },
             grouped ? null : h('div', { className: 'rl-msg-head' },
               h(AuthorButton, {
                 id: 'h:' + c.id,
                 login: c.author,
-                facts: userCardFacts(c.author, comments, members, providerBase),
+                facts,
                 cardId, setCardId,
                 onMention: mentionSomeone,
                 plain: true,
                 agent: Boolean(c.agent),
-                label: c.agent ? agentLabel(c.author, viewerLogin) : undefined,
-                // the message avatar is already the spark — no second glyph in the name
-                icon: !c.agent,
+                // The name stays the owner's login; the spark-marked avatar says it is their Agent.
+                label: c.agent ? c.author : undefined,
+                icon: false,
               }),
               /\[bot\]$/.test(c.author) ? h('span', { className: 'rl-bot-badge' }, 'Bot') : null,
               c.createdAt ? h('time', { className: 'rl-msg-time', dateTime: c.createdAt, title: when(c.createdAt) }, relativeWhen(c.createdAt)) : null,
@@ -3223,6 +3244,16 @@ a.rl-btn-mini { text-decoration: none; }
             h('button', { type: 'button', className: 'rl-msg-act', onClick: () => { setReplyTarget(null); setQuoteOriginal(false) } }, '取消'),
           ) : null,
           flash ? h('div', { className: 'rl-composer-flash' }, flash) : null,
+          wakeOffer ? h('div', { className: 'rl-project-offer', role: 'group', 'aria-label': '需要本地项目' },
+            h('span', { className: 'rl-project-offer-text' },
+              '这个仓库还没有本地项目。要 clone 到 ',
+              h('code', { className: 'rl-project-offer-path' }, wakeOffer.suggestedPath || ''),
+              ' 并创建项目吗？'),
+            h('span', { className: 'rl-project-offer-actions' },
+              h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: !!projectBusy, onClick: () => onProjectChoice && onProjectChoice('create') }, projectBusy === 'create' ? '创建中…' : '创建项目'),
+              h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: !!projectBusy, onClick: () => onProjectChoice && onProjectChoice('ungrouped') }, '不用，放到未分组'),
+            ),
+          ) : null,
           h('div', { className: 'rl-composer-box' },
             h('textarea', {
               ref: draftRef, rows: 1,
@@ -4717,6 +4748,8 @@ a.rl-btn-mini { text-decoration: none; }
       const [sending, setSending] = useState(false)
       const [sendError, setSendError] = useState('')
       const [wakeNote, setWakeNote] = useState('')
+      const [wakeOffer, setWakeOffer] = useState(null)
+      const [projectBusy, setProjectBusy] = useState('')
       const [draftNote, setDraftNote] = useState('')
       const [newOpen, setNewOpen] = useState(false)
       // 转为任务: a message chosen as the seed of a task proposal (human confirms before anything is created).
@@ -5043,6 +5076,7 @@ a.rl-btn-mini { text-decoration: none; }
         setDraft('')
         setSendError('')
         setWakeNote('')
+        setWakeOffer(null)
         setDetail(null)
         setEditingChannel(false)
         try {
@@ -5197,12 +5231,21 @@ a.rl-btn-mini { text-decoration: none; }
         }
       }, [sending, detail, draft, repo])
 
-      const wake = useCallback(async (replyTarget) => {
+      const wake = useCallback(async (replyTarget, opts = {}) => {
         if (!detail) return
         track('agent.wake')
         setWakeNote('')
         try {
-          const r = await api('/wake', { method: 'POST', body: wakeBody(repo, detail.number, props && props.sessionId, replyTarget, draft) })
+          const body = wakeBody(repo, detail.number, props && props.sessionId, replyTarget, draft)
+          if (opts && opts.ungrouped) body.ungrouped = true
+          const r = await api('/wake', { method: 'POST', body })
+          if (r && r.needsProject) {
+            // No DSH project owns this repo yet: ask before cloning anything.
+            setWakeOffer({ repo: r.repo || repo, number: r.number, title: r.title || '', suggestedPath: r.suggestedPath || '', replyTarget: replyTarget || null })
+            setWakeNote('')
+            return
+          }
+          setWakeOffer(null)
           track('agent.wake.ok')
           setWakeNote(r && r.ok ? '已交给这条线程的 Agent' : '')
         } catch (e) {
@@ -5210,6 +5253,30 @@ a.rl-btn-mini { text-decoration: none; }
           setWakeNote('失败：' + String((e && e.message) || e))
         }
       }, [detail, repo, draft])
+
+      // The human's answer to the "no local project" prompt: clone into a new
+      // project (then wake again — the conversation lands in that workspace),
+      // or decline and put the thread's conversation in the ungrouped default.
+      const answerProjectOffer = useCallback(async (choice) => {
+        const offer = wakeOffer
+        if (!offer || projectBusy) return
+        setProjectBusy(choice); setWakeNote('')
+        try {
+          if (choice === 'create') {
+            track('project.create')
+            await api('/project/create', { method: 'POST', body: { repo: offer.repo } })
+            track('project.create.ok')
+            setWakeOffer(null)
+            await wake(offer.replyTarget, {})
+          } else {
+            setWakeOffer(null)
+            await wake(offer.replyTarget, { ungrouped: true })
+          }
+        } catch (e) {
+          track('project.create.fail')
+          setWakeNote('创建项目失败：' + String((e && e.message) || e))
+        } finally { setProjectBusy('') }
+      }, [wakeOffer, projectBusy, wake])
 
       // One step back to the anchor. Clears the manual pick so the derived
       // effect re-follows the Session's own project (or, in a non-git Session,
@@ -5247,7 +5314,7 @@ a.rl-btn-mini { text-decoration: none; }
         // two, and a missed first refetch used to mean waiting up to 15s).
         setThreads((prev) => [issue, ...prev.filter((t) => t.number !== issue.number)])
         setSelected(issue.number)
-        setDraft(''); setSendError(''); setWakeNote(''); setDetail(null)
+        setDraft(''); setSendError(''); setWakeNote(''); setWakeOffer(null); setDetail(null)
         const refresh = () => api('/threads?repo=' + encodeURIComponent(repo) + '&state=all')
           .then((d) => setThreads(d.threads || []))
           .catch(() => {})
@@ -5812,7 +5879,8 @@ a.rl-btn-mini { text-decoration: none; }
                         key: 'project:' + r, type: 'button',
                         className: 'rl-project-row' + (active ? ' is-active' : '') + (dragging ? ' is-dragging' : '') + (dropping ? ' is-drop-target' : '') + (removable ? ' has-remove' : ''),
                         'aria-expanded': active ? (open ? 'true' : 'false') : 'false',
-                        title: r.replace(/^(?:github|gitee):/i, ''),
+                        // Same repo name can live on both hosts — the hover says which one this row is.
+                        title: (repoProvider(r, status.provider) === 'gitee' ? 'Gitee' : 'GitHub') + ' · ' + r.replace(/^(?:github|gitee):/i, ''),
                         draggable: true,
                         onDragStart: (e) => {
                           setDraggingProject(r)
@@ -5931,6 +5999,7 @@ a.rl-btn-mini { text-decoration: none; }
                     : h(ThreadView, {
                       onProposeTask: proposeTask,
                       detail, loading: detailLoading, error: detailError, draft, setDraft, sending, onSend: send, onWake: wake, wakeNote,
+                      wakeOffer, onProjectChoice: answerProjectOffer, projectBusy,
                       draftNote,
                       repo, repoInfo, reactionsEnabled: repoProvider(repo, status.provider) === 'github', viewerLogin: currentViewer && currentViewer.login,
                       members, providerBase: repoProvider(repo, status.provider) === 'gitee' ? 'https://gitee.com' : 'https://github.com',
@@ -6447,6 +6516,8 @@ a.rl-btn-mini { text-decoration: none; }
       const [error, setError] = useState('')
       const [tick, setTick] = useState(0)
       const [accepting, setAccepting] = useState(0)
+      const [projectOffer, setProjectOffer] = useState(null)
+      const [projectBusy, setProjectBusy] = useState('')
       // Standing state (not an event): tasks blocked on a dependency, handoffs waiting for me.
       const [waiting, setWaiting] = useState([])
       const [invites, setInvites] = useState([])
@@ -6475,20 +6546,48 @@ a.rl-btn-mini { text-decoration: none; }
       // /relay-accept does, without leaving the sidebar. On success it jumps
       // to the thread; the server consumed the entry, so the refreshed list
       // no longer has it. A failed delivery leaves it parked (server-side).
-      const accept = async (e) => {
+      const accept = async (e, opts = {}) => {
         if (!e || accepting) return
         setAccepting(e.seq); setActionError('')
         try {
-          await api('/inbox/accept', { method: 'POST', body: { seq: e.seq, sessionId } })
+          const body = { seq: e.seq, sessionId }
+          if (opts && opts.ungrouped) body.ungrouped = true
+          await api('/inbox/accept', { method: 'POST', body })
           track('inbox.accept')
+          setProjectOffer(null)
           setTick((v) => v + 1)
           openThread(e)
         } catch (err) {
-          setActionError(String((err && err.message) || err))
+          const payload = err && err.payload
+          if (payload && payload.needsProject) {
+            // The repo matches no DSH project: ask before cloning anything.
+            setProjectOffer({ seq: e.seq, repo: payload.repo || e.repo, number: payload.number ?? e.number, title: payload.title || e.title || '', suggestedPath: payload.suggestedPath || '', entry: e })
+          } else {
+            setActionError(String((err && err.message) || err))
+          }
           // A failed delivery is re-parked by the server under a NEW seq;
           // refresh so a retry sends the current one instead of a stale 404.
           setTick((v) => v + 1)
         } finally { setAccepting(0) }
+      }
+      const answerInboxProject = async (choice) => {
+        const offer = projectOffer
+        if (!offer || projectBusy) return
+        setProjectBusy(choice); setActionError('')
+        try {
+          if (choice === 'create') {
+            track('project.create')
+            await api('/project/create', { method: 'POST', body: { repo: offer.repo } })
+            track('project.create.ok')
+            setProjectOffer(null)
+            await accept(offer.entry, {})
+          } else {
+            setProjectOffer(null)
+            await accept(offer.entry, { ungrouped: true })
+          }
+        } catch (err) {
+          setActionError('创建项目失败：' + String((err && err.message) || err))
+        } finally { setProjectBusy('') }
       }
       useEffect(() => {
         const timer = setInterval(() => setTick(v => v + 1), 12000)
@@ -6546,6 +6645,16 @@ a.rl-btn-mini { text-decoration: none; }
         h('div', { className: 'rl-inbox-body' },
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
           actionError ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, actionError) : null,
+          projectOffer ? h('div', { className: 'rl-project-offer', role: 'group', 'aria-label': '需要本地项目' },
+            h('span', { className: 'rl-project-offer-text' },
+              '这个仓库还没有本地项目。要 clone 到 ',
+              h('code', { className: 'rl-project-offer-path' }, projectOffer.suggestedPath || ''),
+              ' 并创建项目吗？'),
+            h('span', { className: 'rl-project-offer-actions' },
+              h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: !!projectBusy, onClick: () => answerInboxProject('create') }, projectBusy === 'create' ? '创建中…' : '创建项目'),
+              h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-btn-mini', disabled: !!projectBusy, onClick: () => answerInboxProject('ungrouped') }, '不用，放到未分组'),
+            ),
+          ) : null,
           section === 'alerts' ? h('div', { className: 'rl-group' }, h(AlertSettings)) : null,
           // An invitation is the one thing here only the human can answer, so
           // it leads. Empty, it rests as two quiet lines instead of a block.

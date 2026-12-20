@@ -39,6 +39,7 @@ import { mentionRoute } from './lib/mentions.js'
 import { createApiHandler } from './lib/http-api.js'
 import { detectRepoRef , scanLocalRepos  } from './lib/project.js'
 import { findWorkspaceForRepo, sameDirectory } from './lib/workspace-match.js'
+import { cloneRepo, suggestProjectPath } from './lib/clone-project.js'
 import { WatchHub } from './lib/watch-hub.js'
 import { MemoryStore, SCOPE_SLOTS, SCOPE_LABELS, scopeKey, MAX_SLOT_CHARS } from './lib/memory-store.js'
 import { buildDigest, resolveScopes, searchMemory, DIGEST_BUDGETS } from './lib/memory-context.js'
@@ -290,6 +291,7 @@ export function apply(ctx, config) {
     watcher: null,
     viewer: null,
     stopWatcher: null,
+    tokens: {},
   }
 
   const followups = new Followups({
@@ -722,35 +724,83 @@ export function apply(ctx, config) {
   }
 
   /**
-   * The DSH workspace a human Session is in (its cwd equals the workspace
-   * directory). Used as the project hint when the thread's repo has no
-   * checkout inside any registered workspace.
+   * Does delivering this thread need a project decision from the human first?
+   *
+   * A DSH host has a Workspace registry: a thread conversation belongs in the
+   * project whose checkout owns the repo. When no workspace matches and the
+   * thread has no live conversation yet, calling the Agent must not silently
+   * fall back to an unrelated workspace — the panel asks whether to clone the
+   * repo into a new project instead. Hosts without a registry (headless, unit
+   * tests) keep the old default-directory behaviour.
    */
-  const workspaceForSession = (sessionId) => {
-    if (!sessionId) return null
+  const threadNeedsProject = async (ev) => {
     const reg = serviceOf('workspaceRegistry')
     if (!reg || typeof reg.list !== 'function') return null
-    const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sessionId) : undefined
-    const cwd = String(agent?.session?.header?.cwd || '')
-    if (!cwd) return null
-    let workspaces = []
-    try { workspaces = reg.list() || [] } catch { return null }
-    const hit = workspaces.find((w) => w && w.path && sameDirectory(w.path, cwd))
-    return hit ? { id: hit.id ?? null, path: hit.path, title: hit.title ?? '', checkout: '' } : null
+    if (!ev || !ev.repo || ev.reason === 'request' || ev.reason === 'answered') return null
+    await loadThreadSessions()
+    const known = threadSessions.get(threadKeyOf(ev))
+    if (known) {
+      const ctl = serviceOf('sessionController')
+      let live = typeof ctx.agents?.get === 'function' ? ctx.agents.get(known) : undefined
+      if (!live && ctl && typeof ctl.resolveAgent === 'function') {
+        try {
+          const resolved = await ctl.resolveAgent(known)
+          if (resolved && resolved.agent) live = resolved.agent
+        } catch { /* gone: it needs a project again */ }
+      }
+      if (live) return null
+    }
+    let project = null
+    try { project = await workspaceForRepo(ev.repo) } catch { project = null }
+    if (project) return null
+    return {
+      repo: ev.repo, number: ev.number, title: ev.title || '',
+      suggestedPath: suggestProjectPath(ev.repo, { defaultProvider: state.provider || config.provider || 'github' }),
+    }
   }
 
-  const threadSessionFor = async (ev, hintSessionId) => {
+  /**
+   * Clone the repo into a brand-new project (DSH workspace) — only ever
+   * called after the human confirmed the prompt. Returns the path and the
+   * workspace id; idempotent when the repo already matches a workspace.
+   */
+  const createProjectForRepo = async (repo, { runGit, target: targetOverride } = {}) => {
+    const defaultProvider = state.provider || config.provider || 'github'
+    const parsed = parseRepoRef(repo, defaultProvider)
+    if (!parsed.bare || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(parsed.bare)) throw new Error('invalid repository: ' + String(repo ?? ''))
+    const reg = serviceOf('workspaceRegistry')
+    if (!reg || typeof reg.create !== 'function') throw new Error('DSH workspaces are unavailable on this host')
+    const existing = await workspaceForRepo(parsed.ref).catch(() => null)
+    if (existing) return { ok: true, already: true, repo: parsed.ref, path: existing.checkout || existing.path, workspaceId: existing.id || null }
+    const target = targetOverride || suggestProjectPath(parsed.ref, { defaultProvider })
+    await cloneRepo({
+      repo: parsed.ref,
+      target,
+      defaultProvider,
+      tokens: state.tokens || {},
+      giteeLogin: state.viewers?.gitee?.login || '',
+      ...(runGit ? { runGit } : {}),
+    })
+    let ws = null
+    try { ws = await reg.create(target) } catch (err) {
+      throw new Error('cloned to ' + target + ' but DSH could not register the project: ' + String((err && err.message) || err))
+    }
+    return { ok: true, repo: parsed.ref, path: target, workspaceId: ws?.id ?? null, title: ws?.title || '' }
+  }
+
+  const threadSessionFor = async (ev, hintSessionId, options = {}) => {
     await loadThreadSessions()
     const ctl = serviceOf('sessionController')
     if (!ctl || typeof ctl.create !== 'function') return null
     const key = threadKeyOf(ev)
     // The conversation belongs to the project (DSH workspace) this thread's
     // repository lives in — not to an ungrouped chat at the profile dir.
+    // There is no fallback to "the workspace the human happens to be in":
+    // threadNeedsProject asks about that choice first. `options.ungrouped` is
+    // the human's answer — put the conversation in the default (ungrouped)
+    // place instead of asking again.
     let project = null
-    try { project = await workspaceForRepo(ev.repo) } catch { project = null }
-    // No local checkout of this repo inside a workspace: use the workspace
-    // the human is in when they hand the thread to the Agent.
-    if (!project) project = workspaceForSession(hintSessionId)
+    if (!options.ungrouped) { try { project = await workspaceForRepo(ev.repo) } catch { project = null } }
     const known = threadSessions.get(key)
     if (known) {
       let live = typeof ctx.agents?.get === 'function' ? ctx.agents.get(known) : undefined
@@ -818,12 +868,21 @@ export function apply(ctx, config) {
   }
 
   /** Deliver an event to the Session that owns the panel; fall back to the default Session. */
-  const deliverEvent = async (ev, sessionId) => {
+  const deliverEvent = async (ev, sessionId, options = {}) => {
     // A thread wake gets the thread's own conversation. Request / answer turns
     // stay where they started: their context and request book live there.
     if (ev && ev.reason !== 'request' && ev.reason !== 'answered') {
+      // A human-initiated wake whose repo matches no project gets a question
+      // first: the panel asks whether to clone into a new project or use the
+      // ungrouped conversation (options.ungrouped === true).
+      if (!options.ungrouped) {
+        try {
+          const need = await threadNeedsProject(ev)
+          if (need) return { needsProject: true, ...need }
+        } catch { /* the gate must never block delivery */ }
+      }
       try {
-        const threadSid = await threadSessionFor(ev, typeof sessionId === 'string' ? sessionId : '')
+        const threadSid = await threadSessionFor(ev, typeof sessionId === 'string' ? sessionId : '', { ungrouped: options.ungrouped === true })
         if (threadSid) return deliverTo(threadSid, ev)
       } catch (err) { warn('relay: could not open the thread conversation; using the Session', String(err?.message ?? err)) }
     }
@@ -1588,6 +1647,8 @@ export function apply(ctx, config) {
       memoryInitApply,
       memoryInitCancel,
       deliverEvent,
+      threadNeedsProject,
+      createProjectForRepo,
       getProject: resolveProject,
       scanLocalProjects,
       watchHub,
@@ -1781,6 +1842,7 @@ export function apply(ctx, config) {
     state.provider = provider
     state.error = null
     state.clients = clients
+    state.tokens = { github: githubToken || '', gitee: giteeToken || '' }
     state.github = clients.github || null
     const router = new ProviderRouter({
       clients, defaultProvider: provider,
@@ -1912,7 +1974,7 @@ export function apply(ctx, config) {
     return () => { disposed = true; clearInterval(timer) }
   })
 
-  ctx.effect(() => ctx.provide('relay', { inbox, followups, activity, memoryStore, state, onEvent, deliverEvent, formatEntry, projects, permissions, requestBook, tasksFor, dependencyWatcher, conventions, requestWindows, READONLY_TOOLS , memoryInitStart, memoryInitGet, memoryInitSubmit, memoryInitApply, memoryInitCancel, workspaceForRepo }))
+  ctx.effect(() => ctx.provide('relay', { inbox, followups, activity, memoryStore, state, onEvent, deliverEvent, threadNeedsProject, createProjectForRepo, formatEntry, projects, permissions, requestBook, tasksFor, dependencyWatcher, conventions, requestWindows, READONLY_TOOLS , memoryInitStart, memoryInitGet, memoryInitSubmit, memoryInitApply, memoryInitCancel, workspaceForRepo }))
   ctx.effect(() => {
     let disposed = false
     const check = () => {
