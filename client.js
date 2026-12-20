@@ -1922,6 +1922,10 @@ a.rl-btn { cursor: pointer; }
 .rl-page-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 48px; padding: 4px var(--rl-gutter); }
 .rl-page-bar .rl-shell-back { flex: 0 0 auto; width: 28px; height: 28px; min-height: 0; padding: 0; gap: 0; color: var(--rl-muted); }
 .rl-page-bar .rl-shell-back:hover:not(:disabled) { color: var(--rl-ink); }
+.rl-popout-dialog { position: fixed; right: 24px; bottom: 24px; z-index: 60; display: flex; flex-direction: column; width: min(460px, calc(100vw - 48px)); height: min(640px, calc(100vh - 100px)); background: var(--rl-bg); border: 1px solid var(--rl-line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.18); overflow: hidden; }
+.rl-popout-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--rl-line); }
+.rl-popout-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rl-fs-12-5); font-weight: 600; color: var(--rl-ink); }
+.rl-popout-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
 .rl-recruit-list { display: flex; flex-direction: column; gap: 4px; }
 .rl-recruit-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--rl-r-card); background: transparent; text-decoration: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
 .rl-recruit-body { padding: 4px 10px 10px; }
@@ -3538,13 +3542,7 @@ a.rl-btn-mini { text-decoration: none; }
             repo && detail ? h('button', {
               type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn',
               title: '在新窗口打开', 'aria-label': '在新窗口打开',
-              onClick: () => {
-                try {
-                  const url = API + '/popout?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(detail.number)
-                  const w = window.open(url, 'relay-thread-' + String(repo).replace(/[^A-Za-z0-9]+/g, '-') + '-' + detail.number, 'width=560,height=760,resizable=yes,scrollbars=yes')
-                  if (w) w.focus()
-                } catch { /* popup blocked */ }
-              },
+              onClick: () => popoutStore.open({ repo, number: detail.number, title: t.title }),
             }, h(ExternalIcon)) : null,
             channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
               h('button', {
@@ -5245,6 +5243,8 @@ a.rl-btn-mini { text-decoration: none; }
         setVisited((prev) => prev.has(v) ? prev : new Set(prev).add(v))
         setView(v)
       }), [])
+      const [popout, setPopout] = useState(null)
+      useEffect(() => popoutStore.subscribe(setPopout), [])
       const [lang, setLang] = useState(activeLang())
       useEffect(() => subscribeLang(() => setLang(activeLang())), [])
       const go = (v) => {
@@ -5282,6 +5282,17 @@ a.rl-btn-mini { text-decoration: none; }
             }, viewPane(v)),
           ),
         ),
+        popout ? h('div', { className: 'rl-popout-dialog', role: 'dialog', 'aria-label': '独立对话窗' },
+          h('div', { className: 'rl-popout-bar' },
+            h('span', { className: 'rl-popout-title' }, popout.title || ('#' + popout.number)),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn', 'aria-label': '关闭独立对话窗', title: '关闭', onClick: () => popoutStore.close() }, h(XIcon, { size: 14 })),
+          ),
+          h('iframe', {
+            className: 'rl-popout-frame',
+            src: API + '/popout?repo=' + encodeURIComponent(popout.repo) + '&number=' + encodeURIComponent(popout.number),
+            title: popout.title || 'Relay thread',
+          }),
+        ) : null,
         // In the chat view the gear lives at the foot of the sidebar instead
         // (or of the wizard / disconnected panel when the chat is not ready).
         view !== 'chat' ? h(SettingsGear, { onClick: () => go('settings'), active: view === 'settings' }) : null,
@@ -5289,6 +5300,20 @@ a.rl-btn-mini { text-decoration: none; }
     }
 
     /** Other parts ask the shell to show a view; the shell subscribes. */
+    // 独立对话窗：一个浮在 Relay 之上的 iframe 窗口（/api/relay/popout 的
+    // 同源页面，带会话 cookie）。不能用 window.open —— DSH 桌面壳会把它交给
+    // 系统浏览器（没有宿主会话），新窗口会 401。
+    const popoutStore = (() => {
+      let current = null
+      const listeners = new Set()
+      const emit = () => { for (const fn of [...listeners]) { try { fn(current) } catch { /* one listener must not stop the rest */ } } }
+      return {
+        open(v) { current = v; emit() },
+        close() { current = null; emit() },
+        subscribe(fn) { listeners.add(fn); fn(current); return () => { listeners.delete(fn) } },
+      }
+    })()
+
     const viewRequestStore = (() => {
       let pendingView = null
       const listeners = new Set()
