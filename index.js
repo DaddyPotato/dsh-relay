@@ -12,7 +12,7 @@
  *   - registers the panel's JSON API on DSH's own web server
  * The browser half lives in client.js.
  *
- * @module @local/dsh-relay
+ * @module @dsh-relay/relay
  */
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'

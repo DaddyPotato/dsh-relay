@@ -144,6 +144,17 @@ followupProjects:
   仓库超过 100 个分支时更早的分支可能不出现。没有计算相对 main 的领先/落后。
 - 30 秒刷新一次。
 
+## PR 意图卡
+
+PR 线程顶部只有一个判断：**意图对不对**。卡片读这条 PR 自己的描述（正文）、
+有多大（`N 个文件 · +X −Y`）、能不能落地（合并 / 草稿 / 有冲突 / 已合并 / 已关闭）。
+
+- 人不在这里读 diff：文件清单折叠在「看细节」里，只有文件名和 +/− 行数，不取 patch 文本。
+- 主操作是「合并」：`PUT /repos/{r}/pulls/{n}/merge`（merge commit）。成功后卡片就地变「已合并」；
+  有冲突或还是草稿时按钮禁用并写明原因；失败把 GitHub 的原因显示出来。
+- 代码写得对不对、要不要改，交给 Agent；人只回答「意图对不对」。
+- 目前只有 GitHub 支持 PR 详情与合并；没有 review / approve / checks 状态（那些仍去 GitHub 网页）。
+
 ## 与项目关联
 
 打开某个会话的「接力」标签页时，面板会带着当前 Session 的 id 问 Host：
@@ -300,6 +311,8 @@ refs:
 - `GET /api/relay/project?sessionId=…` → 该 Session 的 cwd 与其 git remote 解析出的 GitHub 仓库
 - `GET /api/relay/threads?repo=owner/name&state=all`
 - `GET /api/relay/thread?repo=…&number=12`
+- `GET /api/relay/pr?repo=…&number=12` → `{repo, number, pr:{number,title,body,state,draft,merged,additions,deletions,changedFiles,mergeable,mergeableState,author,headRef,baseRef,url,…}, files:[{filename,status,additions,deletions}]}` —— PR 意图卡：描述、规模、能否合并（不含 diff 文本）
+- `POST /api/relay/pr/merge` `{repo, number, method?}` → 合并 PR（GitHub merge API），返回 `{repo, number, merged, message}`
 - `GET /api/relay/branches?repo=…` → `{repo, defaultBranch, branches:[{name, sha, message, author, date, url, isDefault, pr}]}`
 - `POST /api/relay/comment` `{repo, number, body}`
 - `POST /api/relay/issue` `{repo, title, body}` → 新建 issue，返回 `{repo, issue}`
@@ -355,7 +368,7 @@ Agent 被唤醒（@ / 手动 / 通知）时，会把当前相关的本机记忆�
   - 新建 Issue 成功后，新 issue 会立刻插入列表并被选中（不等列表接口刷新）。
   - 真正的秒级推送要接 GitHub webhook（需要公网 HTTPS 入口 + 验签），尚未实现。
 - 评论最多取**最新 100 条**（旧的看不到）；拿一条 issue 当长期聊天室时不会卡在最早的消息上。
-- 只做议题和 PR 的**对话评论**；PR 的 diff / 正式评审 / 检查结果不在这里
+- PR 线程顶部是**意图卡**（正文 + 规模 + 合并按钮，见「PR 意图卡」）；PR 的 diff 文本 / 正式评审 / 检查结果不在这里
   （DSH 自带的「变更请求与工作树」插件覆盖那部分）。
 - 评论是纯文本展示（`white-space: pre-wrap`），不渲染 Markdown。
 - 收到的 GitHub 内容是**外部输入**：默认进「跟进」、由人放行，避免被 @ 直接

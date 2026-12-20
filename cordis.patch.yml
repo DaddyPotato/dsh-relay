@@ -1,6 +1,6 @@
 - insert:
     - id: relay
-      name: '@local/dsh-relay'
+      name: '@dsh-relay/relay'
       config:
         repos:
           - octocat/hello-world

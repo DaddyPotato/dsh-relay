@@ -75,12 +75,12 @@ mod.apply({
 mod.repoStore.set({ repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: 'acme/chat' })
 // The pane is one tab (RelayShell); its views are exported components.
 const PANEL_BY_KEY = {
-  '@local/dsh-relay': mod.RelayShell,
-  '@local/dsh-relay/branches': mod.BranchesPanel,
-  '@local/dsh-relay/members': mod.MembersPanel,
-  '@local/dsh-relay/memory': mod.MemoryPanel,
-  '@local/dsh-relay/activity': mod.AgentActivityPanel,
-  '@local/dsh-relay/inbox': mod.InboxPanel,
+  '@dsh-relay/relay': mod.RelayShell,
+  '@dsh-relay/relay/branches': mod.BranchesPanel,
+  '@dsh-relay/relay/members': mod.MembersPanel,
+  '@dsh-relay/relay/memory': mod.MemoryPanel,
+  '@dsh-relay/relay/activity': mod.AgentActivityPanel,
+  '@dsh-relay/relay/inbox': mod.InboxPanel,
 }
 const tab = (key) => PANEL_BY_KEY[key]
 
@@ -175,7 +175,7 @@ assert.deepEqual = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) t
 
 // ---- the tabs -------------------------------------------------------------------
 await t('BranchesPanel renders the branch list with default flag and PR', async () => {
-  const tree = await mount(tab('@local/dsh-relay/branches'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
+  const tree = await mount(tab('@dsh-relay/relay/branches'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
   assert(/main/.test(s) && /dev/.test(s), 'both branches listed')
   assert(/默认/.test(s), 'default branch flagged')
@@ -183,13 +183,13 @@ await t('BranchesPanel renders the branch list with default flag and PR', async 
   assert(/在网页打开/.test(s), 'web link offered')
   // Empty repo state
   globalThis.fetch = async () => ok({ defaultBranch: null, branches: [] })
-  const empty = await mount(tab('@local/dsh-relay/branches'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
+  const empty = await mount(tab('@dsh-relay/relay/branches'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   assert(/没有分支/.test(flat(empty)), 'empty state rendered')
   globalThis.fetch = mainFetch
 })
 
 await t('MembersPanel renders collaborators with roles and channel participants', async () => {
-  const tree = await mount(tab('@local/dsh-relay/members'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
+  const tree = await mount(tab('@dsh-relay/relay/members'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
   assert(/@me/.test(s) && /admin/.test(s), 'collaborator with role')
   assert(/@you/.test(s) && /You/.test(s), 'display name shown beside login')
@@ -197,7 +197,7 @@ await t('MembersPanel renders collaborators with roles and channel participants'
 })
 
 await t('MemoryPanel renders slots, edits one, saves, and restores a revision', async () => {
-  const Panel = tab('@local/dsh-relay/memory')
+  const Panel = tab('@dsh-relay/relay/memory')
   let tree = await mount(Panel, { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   let s = flat(tree)
   assert(/回复风格/.test(s), 'personal section rendered')
@@ -225,19 +225,19 @@ await t('MemoryPanel renders slots, edits one, saves, and restores a revision', 
 })
 
 await t('AgentActivityPanel lists replies, wakes and memory writes; forget removes one', async () => {
-  let tree = await mount(tab('@local/dsh-relay/activity'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
+  let tree = await mount(tab('@dsh-relay/relay/activity'), { sessionId: 's', facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
   assert(/agent said/.test(s), 'reply body shown')
   assert(/打开评论/.test(s), 'reply has an open link')
   assert(/处理了/.test(s), 'wake entry shown')
   assert(/更新了记忆/.test(s), 'memory entry shown')
   const forget = findAll(tree, (n) => n.type === 'button' && /忘记|移除|删除/.test((n.children ?? []).join('')))[0]
-  if (forget) { forget.props.onClick(); tree = await settle(tab('@local/dsh-relay/activity'), { sessionId: 's' }); assert(calls.some((c) => c.method === 'POST' && c.u.includes('/agent-activity/forget')), 'forget posted') }
+  if (forget) { forget.props.onClick(); tree = await settle(tab('@dsh-relay/relay/activity'), { sessionId: 's' }); assert(calls.some((c) => c.method === 'POST' && c.u.includes('/agent-activity/forget')), 'forget posted') }
 })
 
 await t('InboxPanel lists parked notifications and opens one', async () => {
   const opened = []
-  const tree = await mount(tab('@local/dsh-relay/inbox'), { sessionId: 's', openThread: (r, n) => opened.push([r, n]), facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
+  const tree = await mount(tab('@dsh-relay/relay/inbox'), { sessionId: 's', openThread: (r, n) => opened.push([r, n]), facts: { repo: 'acme/chat', repoSource: 'project', projectRepo: 'acme/chat', chatRepo: '' } })
   const s = flat(tree)
   assert(/#大厅/.test(s) && /提及/.test(s), 'parked entry listed with its reason')
   const open = findAll(tree, (n) => n.type === 'button' && /打开|查看|接受/.test((n.children ?? []).join('')))[0]
@@ -461,6 +461,21 @@ await t('UserCard: renders facts for a collaborator and offers a mention action'
     assert.equal(draft, '@me /agent ', 'agent mention inserts "@me /agent " (slash route, no emoji)')
   })
 
+  await t('channel header: a private repo gets one quiet lock + 私有; public stays unmarked (tooltip only)', async () => {
+    const ca = {
+      subscribed: true, onToggleSub() {}, pinned: false, onTogglePin() {}, onInvite() {}, onEdit() {},
+      collaborators: [], members: [], inviting: false, inviteNote: '',
+    }
+    const info = { repo: 'acme/chat', private: true, url: 'https://github.com/acme/chat', viewerCanWrite: true }
+    const tree = await mount(withTextarea(mk), { channelActions: ca, repoInfo: info })
+    const s = flat(tree)
+    assert(/rl-privacy-lock-header/.test(s), 'a quiet lock icon, not a badge pill or a word')
+    assert(/私有频道：只有这个仓库的成员能看到/.test(s), 'the mark explains itself')
+    const pub = await mount(withTextarea(mk), { channelActions: ca, repoInfo: { ...info, private: false } })
+    assert(!/rl-privacy-note/.test(flat(pub)), 'a public channel has no header visibility mark')
+    assert(/公开频道：所有人都能看到/.test(flat(pub)), 'public is a tooltip on the channel tag')
+  })
+
   await t('sendNow passes the reply target and author to onSend; empty drafts never send', async () => {
     draft = 'answering you'
     let tree = await mount(withTextarea(mk), {})
@@ -544,7 +559,7 @@ await t('renderMarkdown: tables, images, nested quotes, bad input and fences all
 
 // ---- InboxPanel states (followups row, actions, empty and error) ----------------
 {
-  const Panel = tab('@local/dsh-relay/inbox')
+  const Panel = tab('@dsh-relay/relay/inbox')
   const followup = { id: 'f1', kind: 'approval', kindLabel: 'approval', status: 'ready', attention: true, repo: 'acme/chat', number: 11, project: 'acme/chat', title: '合并前请确认', preview: '需要你点头的变更', reason: 'review', login: 'me', peer: 'you', answer: '', at: Date.now() - 1000, updated: Date.now(), affected: ['a.js'], affectedCount: 1, paths: ['a.js'], snooze: null }
   const mkFetch = ({ inbox = [], activity = [], followups = [followup], fail = false } = {}) => async (url, init = {}) => {
     const u = String(url); calls.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
@@ -932,7 +947,7 @@ await t('MemoryPanel: 项目记忆初始化 — start posts /memory/init, edit a
       return ok({})
     }
     const opened = []
-    let tree = await mount(tab('@local/dsh-relay/inbox'), { sessionId: 's', openThread: (t) => opened.push(t), onOpenView: () => {} })
+    let tree = await mount(tab('@dsh-relay/relay/inbox'), { sessionId: 's', openThread: (t) => opened.push(t), onOpenView: () => {} })
     const s = show(tree)
     assert(/等待中 · 2/.test(s), 'done tasks are not counted')
     assert(/等依赖/.test(s) && /等 acme\/api#32/.test(s), 'blocked task names its dependency')

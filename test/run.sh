@@ -30,6 +30,7 @@ for f in \
   test/client.test.mjs test/tabs.test.mjs test/chat-panel.test.mjs test/components.test.mjs test/lib-edges.test.mjs \
   test/wizard.test.mjs test/collaboration.test.mjs test/conventions.test.mjs test/readonly-guard.test.mjs test/task-proposals.test.mjs test/two-hosts.test.mjs \
   test/render.test.mjs \
+  test/pr-card.test.mjs \
   test/verify-message-row.mjs \
   test/verify-message-row-runtime.mjs \
   test/verify-popovers.mjs \

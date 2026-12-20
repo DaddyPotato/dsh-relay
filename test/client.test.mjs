@@ -17,7 +17,7 @@ const captured = loadClientModule()
 assert.ok(captured, 'window.__ModuleLoader__.load was called')
 
 await t('loader registration uses the package name as id', () => {
-  assert.equal(captured.id, '@local/dsh-relay')
+  assert.equal(captured.id, '@dsh-relay/relay')
   assert.equal(typeof captured.factory, 'function')
 })
 
@@ -116,7 +116,7 @@ await t('registers exactly ONE right-sidebar tab (接力): the views are navigat
   assert.equal(def.guide[0].title(), '接力')
   const bodies = c.regs.filter((r) => r.opts.name === 'sidebar.right.pane.tab')
   assert.equal(bodies.length, 1, `one pane body, got ${bodies.map((r) => r.opts.key).join(', ')}`)
-  assert.equal(bodies[0].opts.key, '@local/dsh-relay')
+  assert.equal(bodies[0].opts.key, '@dsh-relay/relay')
   assert.equal(typeof bodies[0].component, 'function')
   // Nothing takes over the main panel or the left sidebar.
   assert.equal(c.regs.some((r) => r.opts.name === 'main'), false)
@@ -142,11 +142,6 @@ await t('channelName strips the leading # the user typed, so storage never carri
   assert.equal(mod.channelName('#'), '')
   assert.equal(mod.channelName('C#'), 'C#', 'a # inside the name is part of the name')
   assert.equal(mod.channelName('issue #12 修复'), 'issue #12 修复')
-})
-await t('channelLabel adds the # back for display, and never doubles it on legacy titles', () => {
-  assert.equal(mod.channelLabel('后端'), '#后端')
-  assert.equal(mod.channelLabel('#后端'), '#后端', 'titles stored with a # before this change still render once')
-  assert.equal(mod.channelLabel(''), '')
 })
 
 // ---- repository selection precedence (pure) --------------------------------

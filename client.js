@@ -2,7 +2,7 @@
  * Browser half of dsh-relay.
  *
  * Contributes a right-sidebar tab (sidebarRightTabs kind `relay`, body
- * keyed `@local/dsh-relay` in `sidebar.right.pane.tab`) opened from a
+ * keyed `@dsh-relay/relay` in `sidebar.right.pane.tab`) opened from a
  * Session-header action button or the right-bar guide. It sits BESIDE the
  * conversation, so the DSH chat input stays visible. The tab is a plain GitHub
  * chat client: repository picker, issue/PR thread list, the conversation, and
@@ -13,7 +13,7 @@
  * factory whose id equals the package name; React comes from the module table.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-relay',
+  id: '@dsh-relay/relay',
   factory(require) {
     const React = require('react')
     const rawH = React.createElement
@@ -645,12 +645,6 @@ window.__ModuleLoader__.load({
      */
     function channelName(input) {
       return String(input ?? '').replace(/^\s*#+\s*/, '').trim()
-    }
-
-    /** Display form of a channel name: always exactly one leading `#`. */
-    function channelLabel(title) {
-      const name = channelName(title)
-      return name ? '#' + name : ''
     }
 
     /** The relay shell now carries the brand + title; chat shows no second title bar. */
@@ -1325,6 +1319,13 @@ window.__ModuleLoader__.load({
       return h(LineIcon, { size }, h('path', { d: 'M20 11a8 8 0 0 0-14.3-4.9L4 8' }), h('path', { d: 'M4 4v4h4' }), h('path', { d: 'M4 13a8 8 0 0 0 14.3 4.9L20 16' }), h('path', { d: 'M20 20v-4h-4' }))
     }
     /** Subscribe: the outline is "not subscribed", the fill is "subscribed". */
+    /** A quiet padlock: only where something is visible to members only. */
+    function LockIcon({ size = 12, className }) {
+      return h(LineIcon, { size, className },
+        h('rect', { x: 5, y: 11, width: 14, height: 9, rx: 2 }),
+        h('path', { d: 'M8 11V8a4 4 0 0 1 8 0v3' }),
+      )
+    }
     function StarIcon({ size = 15, filled }) {
       return h(LineIcon, { size },
         h('path', {
@@ -1824,6 +1825,10 @@ a.rl-repo-name:hover { color: var(--rl-accent-ink); }
 .rl-item-kicker { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rl-item-kicker .rl-badge { height: 16px; padding: 0 5px; }
 .rl-num { color: var(--rl-muted); font-size: var(--rl-fs-11-5); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rl-privacy-lock { display: inline-flex; align-items: center; flex: 0 0 auto; margin-left: 3px; color: var(--rl-muted); opacity: .7; }
+.rl-privacy-lock-header { margin-left: 0; opacity: .75; }
+.rl-channel-dot { display: inline-block; flex: 0 0 auto; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; }
+.rl-channel-name { display: inline; }
 .rl-item-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rl-item-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-item-time { flex: 0 0 auto; color: var(--rl-muted); font-size: var(--rl-fs-11); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -3002,7 +3007,7 @@ a.rl-btn-mini { text-decoration: none; }
             // A channel's name already reads "#lobby"; the issue number is
             // storage detail, so only issue/PR threads show "#12 · title".
             channelActions
-              ? h('span', { className: 'rl-grow' }, h('span', { className: 'rl-channel-tag', style: { background: channelTone[0], color: channelTone[1] } }, channelLabel(t.title)))
+              ? h('span', { className: 'rl-grow' }, h('span', { className: 'rl-channel-tag', style: { background: channelTone[0], color: channelTone[1] }, title: repoInfo && repoInfo.private === false ? '公开频道：所有人都能看到' : undefined }, channelName(t.title)))
               : h('span', { className: 'rl-grow' }, '#' + t.number + ' · ' + t.title),
             // The panel only shows the conversation; open the full issue/PR
             // on the provider for diffs, checks and everything else.
@@ -3011,8 +3016,10 @@ a.rl-btn-mini { text-decoration: none; }
               title: openLinkTitle({ provider: repoProvider(repo), private: repoInfo && repoInfo.private, login: viewerLogin }),
               'aria-label': '在 ' + (repoProvider(repo) === 'gitee' ? 'Gitee' : 'GitHub') + ' 打开 ' + ('#' + t.number),
             }, h(ExternalIcon)) : null,
-            channelActions && repoInfo && typeof repoInfo.private === 'boolean'
-              ? h('span', { className: 'rl-badge', title: repoInfo.private ? '私有频道：只有这个仓库的成员能看到' : '公开频道：所有人都能看到' }, repoInfo.private ? '私有' : '公开')
+            // Visibility is a quiet glyph, not a word: a lock on a private channel,
+            // explained on hover. 公开 is the default — the channel tag carries it as a tooltip.
+            channelActions && repoInfo && repoInfo.private === true
+              ? h('span', { className: 'rl-privacy-lock rl-privacy-lock-header', title: '私有频道：只有这个仓库的成员能看到', 'aria-label': '私有频道' }, h(LockIcon, { size: 13 }))
               : null,
             t.state !== 'open' ? h('span', { className: 'rl-badge' }, t.state) : null,
             repo && detail ? h(ThreadContextPanel, {
@@ -3147,7 +3154,7 @@ a.rl-btn-mini { text-decoration: none; }
           h('div', { className: 'rl-composer-box' },
             h('textarea', {
               ref: draftRef, rows: 1,
-              className: 'rl-textarea', value: draft, placeholder: channelActions ? '发消息到 ' + channelLabel(t.title) : '发消息到 ' + t.title, 'aria-label': '写评论',
+              className: 'rl-textarea', value: draft, placeholder: channelActions ? '发消息到 ' + channelName(t.title) : '发消息到 ' + t.title, 'aria-label': '写评论',
               onChange: (e) => setDraft(e.target.value),
               onKeyDown: (e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendNow() }
@@ -3302,9 +3309,15 @@ a.rl-btn-mini { text-decoration: none; }
           h('div', { className: 'rl-item-title' },
             h('span', { className: 'rl-grow' },
               c.pinned ? h('span', { className: 'rl-badge' }, '置顶') : null,
-              channelLabel(c.title),
-              c.private === true ? h('span', { className: 'rl-badge', title: '私有频道：只有这个仓库的成员能看到' }, '私有')
-                : c.private === false ? h('span', { className: 'rl-badge', title: '公开频道：所有人都能看到' }, '公开') : null,
+              // A channel's identity is its colour and its name — no # glyph (that belongs
+              // to issue numbers like #48). The dot is the channel's own colour, the same
+              // pastel that fills its tag in the header.
+              h('span', { className: 'rl-channel-dot', 'aria-hidden': 'true', style: { background: avatarTone(channelName(c.title))[1] } }),
+              h('span', { className: 'rl-channel-name' }, channelName(c.title)),
+              // Visibility belongs to the repository, not the channel. In the list only the
+              // exception — a private channel — earns a quiet lock; 公开 is the unmarked default.
+              // The word itself is said once, in the channel header.
+              c.private === true ? h('span', { className: 'rl-privacy-lock', title: '私有频道：只有这个仓库的成员能看到', 'aria-label': '私有频道' }, h(LockIcon, { size: 12 })) : null,
               // A closed channel issue is the repo owner's doing, not this
               // viewer's archive; name it plainly and keep the two apart.
               c.state && c.state !== 'open' ? h('span', { className: 'rl-badge' }, '已关闭') : null,
@@ -3573,7 +3586,7 @@ a.rl-btn-mini { text-decoration: none; }
             h('h3', { className: 'rl-section-title' }, '频道参与者'),
             h('select', { className: 'rl-select', value: channelNumber, 'aria-label': '频道', onChange: (e) => setChannelNumber(e.target.value) },
               h('option', { value: '' }, '选择频道'),
-              channels.map((c) => h('option', { key: c.number, value: String(c.number) }, channelLabel(c.title))),
+              channels.map((c) => h('option', { key: c.number, value: String(c.number) }, channelName(c.title))),
             ),
             channelNumber && data && data.participants
               ? h('div', { className: 'rl-member-list' },
@@ -6266,7 +6279,7 @@ a.rl-btn-mini { text-decoration: none; }
       )
     }
 
-    const TAB_ID = '@local/dsh-relay'
+    const TAB_ID = '@dsh-relay/relay'
     const TAB_KIND = 'relay'
 
     /** Compact button shown in the Session title row; opens the right-sidebar tab. */
@@ -6322,7 +6335,6 @@ a.rl-btn-mini { text-decoration: none; }
       userCardFacts,
       messageMarks,
       channelName,
-      channelLabel,
       // Panels, exported so tests can mount a view without the shell.
       RelayShell, ChatPanel, BranchesPanel, MembersPanel, MemoryPanel, AgentActivityPanel, InboxPanel, SettingsPanel,
       RELAY_VIEWS,

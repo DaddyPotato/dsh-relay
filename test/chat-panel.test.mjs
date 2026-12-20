@@ -169,7 +169,7 @@ console.log('chat panel')
 await t('ready state: project tree from the git remote, team channels from the chat repo, identity shown', async () => {
   const tree = await mount(base)
   const f = flat(tree)
-  assert(rowByText(tree, '#大厅'), 'the channel row is listed')
+  assert(rowByText(tree, '大厅'), 'the channel row is listed')
   assert(rowByText(tree, 'A bug'), 'the issue row is listed')
   assert(/@me/.test(f), 'identity shown')
   assert(!/正在连接/.test(f), 'left the loading state')
@@ -182,16 +182,19 @@ await t('ready state: project tree from the git remote, team channels from the c
 
 
 
-await t('channel visibility follows the repository: a channel in a private repo is marked 私有, in a public repo 公开', async () => {
+await t('channel visibility: the list marks only private channels with a quiet lock — 公开 is the unmarked default', async () => {
   let tree = await mount(base)
-  assert(/私有/.test(buttonText(rowByText(tree, '#大厅'))), 'acme/team is private: its channel is marked 私有')
-  assert(!/公开/.test(flat(tree)), 'no 公开 badge for a private repo channel')
+  let row = rowByText(tree, '大厅')
+  assert(flat(row).includes('rl-privacy-lock'), 'acme/team is private: a quiet lock is shown')
+  assert(flat(row).includes('私有频道：只有这个仓库的成员能看到'), 'the lock explains itself on hover')
+  assert(!/私有/.test(buttonText(row)) && !/公开/.test(buttonText(row)), 'no visibility words in the list row')
 
   teamPrivate = false
   try {
     tree = await mount(base)
-    assert(/公开/.test(buttonText(rowByText(tree, '#大厅'))), 'a public repo channel is marked 公开')
-    assert(!/私有/.test(flat(tree)), 'no 私有 badge for a public repo channel')
+    row = rowByText(tree, '大厅')
+    assert(!flat(row).includes('rl-privacy-lock'), 'a public channel has no mark in the list')
+    assert(!/私有|公开/.test(flat(tree)), 'public is the unmarked default — no 公开 or 私有 in the list')
   } finally { teamPrivate = true }
 })
 

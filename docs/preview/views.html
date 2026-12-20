@@ -89,6 +89,16 @@ const issueDetail = {
     { id: 3, author: 'mira', body: '看过了，**操作栏浮层**这个方向对。\n\n另：\n\n- reaction 现在显示 ❤️ 1，不再是全大写的 HEART 1\n- 引用块要轻，不要竖线加粗\n\n> 像走进一间明亮、有人情味的团队房间。', createdAt: iso(12) },
     { id: 4, author: 'octocat', agent: true, body: 'CI 已通过：[run #4821](https://github.com/acme/app/actions/runs/4821)。改动都在 `client.js` 的一张样式表里：\n\n```\n.rl-root { --rl-fs-13-5: 13.5px }\n```\n\n接下来把暗色主题的文字对比度补到 AA。', createdAt: iso(1) },
     { id: 5, author: 'octocat', body: '@octocat 收到。/agent 帮我把剩下的字号收进刻度', createdAt: iso(0.4), replyTo: 3 },
+    { id: 6, author: 'mira', agent: true, body: '我这边也看了，预览 fixture 同步更新。', createdAt: iso(0.2) },
+  ],
+}
+const prDetail = {
+  repo: P, number: 47,
+  thread: { number: 47, title: 'fix: 频道列表在窄栏下换行', author: 'mira', state: 'open', isPull: true, createdAt: iso(900),
+    body: '频道标题太长时窄栏会横向溢出。这次只改列表行的截断，不动数据。\n\n- 标题用 `text-overflow: ellipsis`\n- 未读徽标保持右对齐' },
+  comments: [
+    { id: 41, author: 'mira', body: '改完了，看下截断的效果。', createdAt: iso(90) },
+    { id: 42, author: 'octocat', agent: true, body: '看过了：只改了样式，意图对得上。可以合。', createdAt: iso(60) },
   ],
 }
 const channelDetail = {
@@ -124,11 +134,26 @@ const bodies = {
   '/me': me,
   '/setup/status': { viewers: { github: { login: 'octocat' } }, connected: true, repos: [P, T], github: true, gitee: false },
   '/project': { sessionId: 'sess-1', cwd: '/home/example/work/acme-app', repo: P },
+  // Repository visibility: the 公开/私有 badge on a channel follows its repo.
+  '/repo': (url) => {
+    const repo = decodeURIComponent((/[?&]repo=([^&]+)/.exec(url) || [])[1] || '')
+    const flags = { [P]: { private: true, viewerCanWrite: true }, [T]: { private: false, viewerCanWrite: false }, [D]: { private: true, viewerCanWrite: false } }
+    const f = flags[repo] || { private: false, viewerCanWrite: false }
+    return { repo, private: f.private, url: 'https://github.com/' + repo, viewerCanWrite: f.viewerCanWrite, org: repo.split('/')[0] }
+  },
   '/channels': (url) => ({
     channels: url.includes(encodeURIComponent(D)) ? designChannels : url.includes(encodeURIComponent(T)) ? teamChannels : appChannels,
   }),
   '/threads': (url) => ({ threads: url.includes(encodeURIComponent(T)) || url.includes(encodeURIComponent(D)) ? [] : threads }),
-  '/thread': (url) => (/[?&]number=21(&|$)/.test(url) ? channelDetail : /[?&]number=11(&|$)/.test(url) ? hallDetail : issueDetail),
+  '/thread': (url) => (/[?&]number=21(&|$)/.test(url) ? channelDetail : /[?&]number=11(&|$)/.test(url) ? hallDetail : /[?&]number=47(&|$)/.test(url) ? prDetail : issueDetail),
+  // PR intent card: description, size, mergeability + file names only (no diff text).
+  '/pr': (url) => {
+    const files = [
+      { filename: 'client.js', status: 'modified', additions: 10, deletions: 3 },
+      { filename: 'docs/preview/views.html', status: 'modified', additions: 2, deletions: 2 },
+    ]
+    return { repo: P, number: 47, pr: { number: 47, title: 'fix: 频道列表在窄栏下换行', body: prDetail.thread.body, state: 'open', draft: false, merged: false, additions: 12, deletions: 5, changedFiles: 2, mergeable: true, mergeableState: 'clean', author: 'mira', headRef: 'fix/narrow-wrap', baseRef: 'main', url: 'https://github.com/acme/app/pull/47' }, files }
+  },
   // Organization members: the candidates for a channel invite (per org).
   '/org-members': (url) => {
     const org = decodeURIComponent((/[?&]org=([^&]+)/.exec(url) || [])[1] || '')
@@ -282,6 +307,8 @@ const sets = {
     await frame('聊天 · Issue 线程（强制显示悬停操作栏）', ...chat(), { cls: 'force-hover' })
     last(P, 'threads', 48)
     await frame('聊天 · 用户卡片', ...chat(), { after: (box) => click(box, 'button.rl-author') })
+    last(P, 'threads', 47)
+    await frame('聊天 · PR 意图卡', ...chat())
     await frame('聊天 · 欢迎空状态 + 项目约定', ...chat(), { over: emptyRepo })
     await frame('聊天 · 新建 Issue', ...chat(), { over: emptyRepo, after: (box) => click(box, '[aria-label="新建 Issue"]') })
   },

@@ -125,9 +125,9 @@ assert(/频道/.test(flat), 'channel section renders in the ready state')
 assert(!/rl-sub/.test(flat), 'no subscription ★ on channel rows (it lives on the thread page)')
 assert(!/条消息/.test(flat), 'no message-count / time meta line on channel rows')
 assert(!/全部/.test(flat), 'no show-all switch: every visible channel is listed, subscription only orders/tones it')
-assert(/#设计/.test(flat), 'an unsubscribed channel stays in the list')
+assert(/设计/.test(flat), 'an unsubscribed channel stays in the list')
 assert(/is-unsubscribed/.test(flat), 'unsubscribed rows are toned down, not hidden')
-{ const iSub = flat.indexOf('#大厅'), iUnsub = flat.indexOf('#设计'); assert(iSub !== -1 && iUnsub !== -1 && iSub < iUnsub, 'subscribed channels sort before unsubscribed ones') }
+{ const iSub = flat.indexOf('大厅'), iUnsub = flat.indexOf('设计'); assert(iSub !== -1 && iUnsub !== -1 && iSub < iUnsub, 'subscribed channels sort before unsubscribed ones') }
 assert(!/正在连接/.test(flat), 'panel left the loading state')
 // The sidebar is a project tree now (7b3fbdf): the active project expands
 // into its channels/issues and the Agent inbox sits outside the tree.
@@ -155,7 +155,7 @@ assert(/团队/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-proj
   assert(/rl-identity/.test(teamHead), 'the identity pill lives on the Team head (it is cross-project)')
   assert(!/rl-identity/.test(projHead), 'the Projects head no longer carries the identity')
   assert(/aria-label":"新建团队频道"/.test(teamHead) && /aria-label":"添加项目"/.test(projHead), 'both heads end with a + of their own') }
-assert(/#大厅/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))), 'team channels are listed in the team group (chat repo == active repo here)')
+assert(/大厅/.test(flat.slice(flat.indexOf('"rl-team'), flat.indexOf('"rl-projects"'))), 'team channels are listed in the team group (chat repo == active repo here)')
 
 // Navigation belongs to the host tab strip: the chat header has no overflow
 // menu, and the signed-in identity is shown as quiet status.
@@ -228,7 +228,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   // Keep the hook store: a fresh one makes the first render's useState slots
   // collide with the function components `expand` invokes for inspection.
   lastHookCount = null
-  // Scenario 1 opened #大厅 (acme/chat#11), which marked it READ in the shared
+  // Scenario 1 opened 大厅 (acme/chat#11), which marked it READ in the shared
   // store. This scenario needs it never-read so the unread badge shows; reset
   // just that slot (the read map is the only object-valued state whose keys
   // look like `repo#number`).
@@ -238,7 +238,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   let f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
   assert(/x\/y/.test(f), 'project Session starts on its own project repo')
   const teamBlock = f.slice(f.indexOf('"rl-team'), f.indexOf('"rl-projects"'))
-  assert(/#大厅/.test(teamBlock) && !/#api-dev/.test(teamBlock), 'the team group shows the chat repo channels, not the project ones')
+  assert(/大厅/.test(teamBlock) && !/api-dev/.test(teamBlock), 'the team group shows the chat repo channels, not the project ones')
   // The team has an unread channel. Opened, the channel dot says it already:
   // the toggle is bolded but carries no count (the count is for a folded Space).
   assert(/has-unread/.test(teamBlock) && !/rl-team-unread/.test(teamBlock), 'open: unread bolds the toggle, no count badge (channels show dots)')
@@ -254,7 +254,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
     let ff = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
     const folded = ff.slice(ff.indexOf('"rl-team'), ff.indexOf('"rl-projects"'))
     assert(/rl-team-unread/.test(folded), 'folded group keeps its unread count')
-    assert(!/#大厅/.test(folded), 'folded group hides its rows')
+    assert(!/大厅/.test(folded), 'folded group hides its rows')
     assert(/aria-expanded":"false"/.test(folded), 'toggle reports collapsed')
   // Unfold so the row is clickable again.
   { let tg2 = null; (function find(n) { if (n == null || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(find); return }
@@ -266,7 +266,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   const row = (function find(n) {
     if (n == null || typeof n !== 'object') return null
     if (Array.isArray(n)) { for (const c of n) { const r = find(c); if (r) return r } return null }
-    if (n.type === 'button' && /rl-item/.test(String(n.props?.className)) && JSON.stringify(n.children ?? []).includes('#大厅')) return n
+    if (n.type === 'button' && /rl-item/.test(String(n.props?.className)) && JSON.stringify(n.children ?? []).includes('大厅')) return n
     for (const c of n.children ?? []) { const r = find(c); if (r) return r }
     return null
   })(expand(t))
@@ -330,7 +330,7 @@ assert(/rl-identity/.test(flat) && /@me/.test(flat), 'header shows the signed-in
   for (let i = 0; i < 2; i++) { await new Promise((r) => setTimeout(r, 40)); t = render() }
   f = JSON.stringify(expand(t), (k, v) => typeof v === 'function' ? '[fn]' : v)
   assert(/"aria-expanded":"false"/.test(f), 'clicking a group label folds it')
-  assert(!/#后端/.test(f), 'the folded org hides its channels')
+  assert(!/后端/.test(f), 'the folded org hides its channels')
   globalThis.fetch = fetch0
   globalThis.localStorage = ls0
   hooks = []; cursor = 0; pending = []; lastHookCount = null

@@ -87,6 +87,7 @@ test('GET /me prefers the live viewers map and falls back to the service, then t
 test('simple GET reads pass the query through and echo the service result', async () => {
   const svc = fakeService({
     searchThreads: { threads: [1] }, listMembers: { members: [] }, repoInfo: { repo: 'acme/a' },
+    pullRequest: { repo: 'acme/a', number: '3', pr: { state: 'open' }, files: [] },
     listBranches: { defaultBranch: 'main' }, listThreads: { threads: [] }, getThread: { repo: 'acme/a', number: '3', thread: {}, comments: [] },
     listChannels: { channels: [] }, listReactions: { supported: true },
   })
@@ -98,6 +99,7 @@ test('simple GET reads pass the query through and echo the service result', asyn
     ['/branches?repo=acme%2Fa', 'listBranches', [{ repo: 'acme/a' }], 'defaultBranch'],
     ['/threads?repo=acme%2Fa&state=open', 'listThreads', [{ repo: 'acme/a', state: 'open' }], 'threads'],
     ['/thread?repo=acme%2Fa&number=3', 'getThread', [{ repo: 'acme/a', number: '3' }], 'comments'],
+    ['/pr?repo=acme%2Fa&number=3', 'pullRequest', [{ repo: 'acme/a', number: '3' }], 'pr'],
     ['/channels?repo=acme%2Fchat', 'listChannels', [{ repo: 'acme/chat' }], 'channels'],
     ['/reactions?repo=acme%2Fa&number=3', 'listReactions', [{ repo: 'acme/a', number: '3' }], 'supported'],
   ]
@@ -129,6 +131,8 @@ test('simple POST writes forward the parsed body to the service', async () => {
     ['/comment/update', 'updateComment', { body: { repo: 'acme/a', id: 9, body: 'edited' }, expect: { repo: 'acme/a', commentId: 9, body: 'edited', replyTo: undefined } }],
     ['/comment/delete', 'deleteComment', { body: { repo: 'acme/a', id: 9 }, expect: { repo: 'acme/a', commentId: 9 } }],
     ['/reaction', 'toggleReaction', { body: { repo: 'acme/a', commentId: 9, content: '+1' }, expect: { repo: 'acme/a', commentId: 9, content: '+1' } }],
+    // the human's decision on the PR intent: merge (GitHub merge API)
+    ['/pr/merge', 'mergePull', { body: { repo: 'acme/a', number: 3 }, expect: { repo: 'acme/a', number: 3, method: undefined } }],
   ]
   for (const { path, method, body, expect } of writes.map((w) => ({ path: w[0], method: w[1], ...w[2] }))) {
     const r = await drive(deps, path, { method: 'POST', body })
