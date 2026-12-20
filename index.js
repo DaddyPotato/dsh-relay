@@ -393,6 +393,24 @@ export function apply(ctx, config) {
     file: String(config.memoryFile ?? '').trim() || memoryDefault('memory.json'),
     mirrorDir: String(config.memoryFilesDir ?? '').trim() || join(homedir(), '.dsh', 'relay', 'memory'),
   })
+  // Pending notifications survive a restart. Kept next to memory.json, not in
+  // GitHub: an ignored/delivered notification must not come back next launch.
+  const inboxFile = join(dirname(memoryStore.file), 'inbox.json')
+  let inboxClosed = false
+  let inboxSaving = Promise.resolve()
+  let persistedWatcherSeen = []
+  const persistInbox = () => {
+    if (inboxClosed) return Promise.resolve()
+    inboxSaving = inboxSaving.then(async () => {
+      await mkdir(dirname(inboxFile), { recursive: true, mode: 0o700 })
+      const tmp = inboxFile + '.' + randomUUID() + '.tmp'
+      const watcherSeen = state.watcher?.seenSnapshot?.() || persistedWatcherSeen
+      await writeFile(tmp, JSON.stringify({ version: 1, ...inbox.snapshot(), watcherSeen }), { mode: 0o600 })
+      await rename(tmp, inboxFile)
+    }).catch((err) => warn('relay: could not save inbox', String(err?.message ?? err)))
+    return inboxSaving
+  }
+  inbox.onChange = () => { if (!inboxClosed) void persistInbox() }
   const state = {
     ready: null,
     error: null,
@@ -2033,6 +2051,14 @@ export function apply(ctx, config) {
   async function start() {
     checkRepos(config.repos ?? [])
     try { await memoryStore.load() } catch (err) { warn('relay: memory store load failed:', String(err?.message ?? err)) }
+    try {
+      const saved = JSON.parse(await readFile(inboxFile, 'utf8'))
+      const restored = inbox.restore(saved)
+      if (Array.isArray(saved?.watcherSeen)) persistedWatcherSeen = saved.watcherSeen.filter((k) => typeof k === 'string' && k)
+      if (restored) log('relay: restored', restored, 'parked notification(s)')
+    } catch (err) {
+      if (err?.code !== 'ENOENT') warn('relay: inbox restore failed', String(err?.message ?? err))
+    }
 
     const existing = typeof ctx.agents?.list === 'function' ? ctx.agents.list() : []
     let adopted = 0
@@ -2118,7 +2144,13 @@ export function apply(ctx, config) {
         github: clients.github,
         // GitHub notifications carry a bare owner/name; qualify so tools route
         // to GitHub even when the default provider is gitee.
-        onEvent: (ev) => onEvent({ ...ev, repo: qualifyRepo('github', ev.repo, provider) }),
+        onEvent: async (ev) => {
+          try { await onEvent({ ...ev, repo: qualifyRepo('github', ev.repo, provider) }) }
+          finally {
+            persistedWatcherSeen = state.watcher?.seenSnapshot?.() || persistedWatcherSeen
+            void persistInbox()
+          }
+        },
         logger: ctx.logger,
         pollSeconds: config.pollSeconds,
         reasons: Array.isArray(config.notifyReasons) && config.notifyReasons.length
@@ -2126,6 +2158,7 @@ export function apply(ctx, config) {
           : NOTIFY_REASONS,
       })
       state.watcher = watcher
+      watcher.restoreSeen(persistedWatcherSeen)
       const stop = watcher.start()
       // Restart-safe: a later reconnect (wizard saved a token) stops this one.
       const prev = state.stopWatcher
@@ -2238,6 +2271,7 @@ export function apply(ctx, config) {
   })
 
   ctx.effect(() => () => {
+    inboxClosed = true
     inbox.clear()
   })
 }
