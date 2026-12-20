@@ -337,6 +337,24 @@ test('POST /tasks/parent forwards repo/number/parent/newParentTitle and maps err
   assert.equal((await drive(base({ taskSetParent: async () => { throw new Error('invalid parent reference: x') } }), '/tasks/parent', { method: 'POST', body: { repo: 'a/b', number: 1, parent: 'x' } })).status, 400)
 })
 
+test('GET /image serves only .relay/attachments bytes through readImage with a content type', async () => {
+  const seen = []
+  const deps = base({ getService: () => ({ readImage: async (args) => { seen.push(args); return { data: Buffer.from([1, 2, 3]), contentType: 'image/png' } } }) })
+  const { req, res } = mockReqRes('/image?repo=' + encodeURIComponent('gitee:o/r') + '&path=' + encodeURIComponent('.relay/attachments/x.png'))
+  res.end = (chunk) => { res.__body = chunk }
+  await createApiHandler(deps)(req, res)
+  assert.equal(res.status, 200)
+  assert.equal(res.headers['content-type'], 'image/png')
+  assert.equal(res.headers['x-content-type-options'], 'nosniff')
+  assert.deepEqual([...res.__body], [1, 2, 3])
+  assert.deepEqual(seen[0], { repo: 'gitee:o/r', path: '.relay/attachments/x.png' })
+  const before = seen.length
+  const bad = await drive(deps, '/image?repo=a&path=' + encodeURIComponent('../secret'))
+  assert.equal(bad.status, 400); assert.equal(seen.length, before, 'invalid paths never reach the service')
+  const failing = base({ getService: () => ({ readImage: async () => { throw new Error('missing') } }) })
+  assert.equal((await drive(failing, '/image?repo=a&path=' + encodeURIComponent('.relay/attachments/x.png'))).status, 404)
+})
+
 test('POST /upload/image decodes base64, passes raw bytes to uploadImage, and guards empty/oversized data', async () => {
   const payload = { repo: 'a/b', name: 'x.png', contentType: 'image/png', data: Buffer.from('hello').toString('base64') }
   assert.equal((await drive(base(), '/upload/image', { method: 'POST', body: payload })).status, 503)

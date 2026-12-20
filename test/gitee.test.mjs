@@ -413,4 +413,12 @@ await t('uploadImage commits the image under .relay/attachments (default branch)
   assert.equal(form.get('branch'), 'main')
   assert.match(form.get('message'), /relay: attach shot\.png/)
 })
+await t('readBinary returns the raw bytes of an uploaded attachment from the contents API', async () => {
+  const png = Buffer.from([1, 2, 3])
+  const { client, calls } = makeGitee(() => json([{ type: 'file', encoding: 'base64', content: png.toString('base64') }]))
+  const out = await client.readBinary('o/r', '.relay/attachments/x.png')
+  assert.deepEqual(out, png)
+  assert.equal(calls[0].path, '/repos/o/r/contents/.relay/attachments/x.png')
+})
+
 console.log(`gitee adapter: ${passed} passed${process.exitCode ? ' (with failures)' : ''}`)

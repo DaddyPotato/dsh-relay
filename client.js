@@ -1102,6 +1102,18 @@ window.__ModuleLoader__.load({
     }
 
     /** Parse inline Markdown to React nodes (safe: no innerHTML). */
+    /**
+     * A Gitee upload lives in the repo under .relay/attachments; private /
+     * enterprise repos refuse anonymous raw URLs, so the panel reads it through
+     * the Host's same-origin proxy (which uses the provider token). GitHub
+     * user-attachments (and all other http URLs) load directly.
+     */
+    function imageSrcFor(url) {
+      const m = /^https?:\/\/gitee\.com\/([^/]+)\/([^/]+)\/raw\/[^/]+\/(\.relay\/attachments\/[^/?#]+)$/.exec(String(url || ''))
+      if (!m) return url
+      return API + '/image?repo=' + encodeURIComponent(m[1] + '/' + m[2]) + '&path=' + encodeURIComponent(m[3])
+    }
+
     function renderInline(text, keyPrefix, mention) {
       const s = String(text ?? '')
       const out = []
@@ -1125,7 +1137,7 @@ window.__ModuleLoader__.load({
           const src = SAFE_URL.test(g.src) ? g.src : null
           if (src) {
             out.push(h('a', { key: keyPrefix + '-img' + i, className: 'rl-md-image-link', href: src, target: '_blank', rel: 'noreferrer noopener', title: g.alt || '图片' },
-              h('img', { className: 'rl-md-image', src, alt: g.alt || '图片', loading: 'lazy', decoding: 'async' })))
+              h('img', { className: 'rl-md-image', src: imageSrcFor(src), alt: g.alt || '图片', loading: 'lazy', decoding: 'async' })))
           } else {
             out.push(g.alt || '')
           }

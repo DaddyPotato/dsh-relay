@@ -387,6 +387,16 @@ await t('uploadImage: validates the image type, forwards raw bytes and returns m
   await assert.rejects(() => svc.uploadImage({ repo: 'acme/a', name: 'x.png', contentType: 'image/png', data: Buffer.alloc(0) }), /image data is required/)
 })
 
+await t('readImage: proxies only .relay/attachments files and derives the content type', async () => {
+  const calls = []
+  const github = { readBinary: async (repo, path) => { calls.push([repo, path]); return Buffer.from([1, 2, 3]) } }
+  const svc = new ChatService({ github, config: { repos: ['acme/a'], chatRepo: 'acme/a', channelLabel: 'channel' } })
+  const out = await svc.readImage({ repo: 'acme/a', path: '.relay/attachments/x.png' })
+  assert.equal(out.contentType, 'image/png'); assert.deepEqual(out.data, Buffer.from([1, 2, 3]))
+  assert.deepEqual(calls[0], ['acme/a', '.relay/attachments/x.png'])
+  await assert.rejects(() => svc.readImage({ repo: 'acme/a', path: '../secrets' }), /invalid image path/)
+})
+
 await t('pullRequest: the intent card gets the PR (description/size/mergeable) + file stats', async () => {
   const { github, calls } = makeStub()
   const svc = new ChatService({ github, config: { repos: ['acme/pair-mesh'] } })
