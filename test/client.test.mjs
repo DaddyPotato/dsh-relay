@@ -475,6 +475,15 @@ await t('project drag order: saved order wins, new refs stay at the end, move la
   assert.deepEqual(mod.moveProjectInOrder(['a', 'b', 'c'], 'a', 'a'), ['a', 'b', 'c'])
 })
 
+await t('workspace project order: changing the active project never moves it to the front', () => {
+  const base = ['github:acme/alpha', 'github:acme/beta', 'github:acme/gamma']
+  const alpha = mod.workspaceProjectRefs(base, 'github:acme/alpha', 'github:acme/alpha')
+  const beta = mod.workspaceProjectRefs(base, 'github:acme/beta', 'github:acme/beta')
+  assert.deepEqual(alpha, base)
+  assert.deepEqual(beta, base)
+  assert.notDeepEqual(beta, ['github:acme/beta', ...base.filter((r) => r !== 'github:acme/beta')])
+})
+
 await t('partitionByArchive: hidden archive count is reported so the list can offer "已归档 · N"', () => {
   const rows = [{ number: 1 }, { number: 2 }, { number: 3 }]
   const isArchived = (n) => n !== 1

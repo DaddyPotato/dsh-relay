@@ -860,6 +860,26 @@ window.__ModuleLoader__.load({
         .map(([r]) => r)
     }
 
+    /**
+     * Build the workspace refs from stable sources. Configured repo order is
+     * canonical; a session/project ref that is not configured is appended,
+     * never promoted to the front merely because it is active.
+     */
+    function workspaceProjectRefs(configured, current, project) {
+      const rows = []
+      const seen = new Set()
+      const key = (r) => String(r || '').replace(/^(?:github|gitee):/i, '').toLowerCase()
+      const add = (r) => {
+        const ref = String(r || '').trim()
+        const k = key(ref)
+        if (!ref || seen.has(k)) return
+        seen.add(k); rows.push(ref)
+      }
+      for (const r of Array.isArray(configured) ? configured : []) add(r)
+      add(current); add(project)
+      return rows
+    }
+
     /** Move `from` so it occupies `to`'s position in the list (the others shift). */
     function moveProjectInOrder(list, from, to) {
       const current = Array.isArray(list) ? list : []
@@ -5168,10 +5188,10 @@ a.rl-btn-mini { text-decoration: none; }
       // Team (chatRepo) is its own workspace, always: it must never reappear
       // in the Projects list, even when the current session falls back to it.
       const notTeamRepo = (r) => !isTeamRef(r)
-      const workspaceList = []
-      if (repo && notTeamRepo(repo)) workspaceList.push(repo)
-      if (projectRepo && notTeamRepo(projectRepo) && !workspaceList.includes(projectRepo)) workspaceList.push(projectRepo)
-      for (const r of repos) if (notTeamRepo(r) && !workspaceList.includes(r)) workspaceList.push(r)
+      // Keep the configured repository order as the canonical order. The
+      // active/project refs are only appended when they are genuinely new;
+      // switching the active project must never reshuffle the sidebar.
+      const workspaceList = workspaceProjectRefs(repos, repo, projectRepo).filter(notTeamRepo)
       const workspaceGroups = { github: [], gitee: [] }
       for (const r of workspaceList) workspaceGroups[repoProvider(r, status.provider)].push(r)
       const repoBase = (r) => {
@@ -6197,6 +6217,7 @@ a.rl-btn-mini { text-decoration: none; }
       repoStore,
       sortForList,
       orderProjects,
+      workspaceProjectRefs,
       moveProjectInOrder,
       toggleArchived,
       togglePinned,
