@@ -62,7 +62,7 @@ await t('factory returns a Cordis client plugin injecting the right-sidebar serv
     if (name === 'react') return makeReact()
     throw new Error('unexpected require: ' + name)
   })
-  assert.deepEqual([...mod.inject].sort(), ['sidebarRight', 'sidebarRightTabs', 'slots'])
+  assert.deepEqual([...mod.inject].sort(), ['layout', 'sidebarRight', 'sidebarRightTabs', 'slots'])
   assert.equal(typeof mod.apply, 'function')
 })
 
@@ -154,6 +154,39 @@ await t('global inbox: a left-nav row below Automation tasks (order 20) opens th
   // client plugin. The rail has no separate dot on this nav row.
   assert.equal(c.regs.some((r) => r.opts.name === 'sidebar.toggle.badge'), false, 'does not occupy the built-in single sidebar.toggle.badge slot')
   assert.equal(c.regs.some((r) => r.opts.name === 'sidebar'), false, 'does not replace the whole left sidebar')
+})
+
+await t('global inbox: opening a thread returns to the current Conversation before opening the Relay tab', async () => {
+  const c = makeClientCtx()
+  const calls = []
+  let screen = 'global' // the global Inbox main panel fills the centre: no Session is on screen
+  c.ctx.sidebarRight = {
+    mounted: { getSnapshot: () => (screen === 'mounted' ? 'sess-1' : undefined) },
+    openTab(kind) {
+      if (screen !== 'mounted') throw new Error('sidebarRight: no session surface is mounted')
+      calls.push(['openTab', kind])
+      c.opened.push(kind)
+      return 'tab-1'
+    },
+  }
+  c.ctx.layout = {
+    selectPanel(id) {
+      calls.push(['selectPanel', id])
+      if (id === null) setTimeout(() => { screen = 'mounted' }, 5)
+    },
+  }
+  mod.apply(c.ctx)
+  const main = c.regs.find((r) => r.opts.name === 'main')
+  const injected = main.opts.inject()
+  const got = []
+  const unsub = mod.viewRequestStore.subscribe((v) => got.push(v))
+  injected.openThread({ repo: 'dsh-relay/community', number: 1, title: '#社区' })
+  assert.deepEqual(calls, [['selectPanel', null]], 'first returns to the current Conversation (the current Session)')
+  assert.equal(c.opened.length, 0, 'does not call openTab while no Session surface is mounted')
+  await new Promise((r) => setTimeout(r, 90))
+  unsub()
+  assert.deepEqual(c.opened, ['relay'], 'opens Relay once the Session surface exists')
+  assert.ok(got.includes('chat'), 'asks the Relay tab for the chat view')
 })
 
 await t('the Session-header action opens the one tab', () => {

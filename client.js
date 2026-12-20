@@ -6749,12 +6749,34 @@ a.rl-btn-mini { text-decoration: none; }
       // body lives in `sidebar.right.pane.tab` keyed by the definition id. The
       // chat then sits BESIDE the conversation instead of replacing it, so the
       // DSH composer stays visible while you read GitHub threads.
-      inject: ['slots', 'sidebarRightTabs', 'sidebarRight'],
+      inject: ['layout', 'slots', 'sidebarRightTabs', 'sidebarRight'],
       apply(ctx) {
         // Before any store reads: bring the former prefix's local state along.
         migrateStoragePrefix()
+        // Open the Relay tab on the Session that is actually on screen. A
+        // global main panel (the Inbox) replaces the Conversation, so there is
+        // no Session surface for sidebarRight to open a tab on yet. Return to
+        // the current Conversation first, then open once its surface commits.
+        const openRelayView = (view) => {
+          track('tab.relay')
+          viewRequestStore.request(view)
+          const tryOpen = () => {
+            try { ctx.sidebarRight.openTab(TAB_KIND); return true } catch { return false }
+          }
+          if (tryOpen()) return
+          try { ctx.layout?.selectPanel?.(null) } catch { /* keep trying on the old surface */ }
+          let tries = 0
+          const schedule = typeof requestAnimationFrame === 'function'
+            ? requestAnimationFrame
+            : (fn) => setTimeout(fn, 16)
+          const retry = () => {
+            if (tryOpen() || ++tries >= 60) return
+            schedule(retry)
+          }
+          schedule(retry)
+        }
         // Alerts open the pane and ask for the inbox view inside it.
-        ctx.effect(() => watchAlerts(() => { try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ } viewRequestStore.request('inbox') }))
+        ctx.effect(() => watchAlerts(() => openRelayView('inbox')))
         // Scoped stylesheet for this plugin's UI (tokens from the host theme).
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}
@@ -6783,11 +6805,6 @@ a.rl-btn-mini { text-decoration: none; }
         // Global 收件箱 row in DSH's left navigation, right below Automation
         // tasks: Plugins is order 0, Automation tasks 10, Inbox 20. The row
         // selects the `relay-inbox` main panel (see RelayInboxPage below).
-        const openRelayView = (view) => {
-          track('tab.relay')
-          try { ctx.sidebarRight.openTab(TAB_KIND) } catch { /* ignore */ }
-          viewRequestStore.request(view)
-        }
         ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
           id: INBOX_PANEL_ID,
