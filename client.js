@@ -2646,7 +2646,7 @@ a.rl-btn-mini { text-decoration: none; }
 /* =====================================================================
    Narrow: one pane at a time (list ↔ conversation), 12px gutter
    ===================================================================== */
-@container rl (max-width: 560px) {
+@container rl (max-width: 719px) {
   .rl-root { --rl-gutter: 12px; }
   .rl-body { flex-direction: column; }
   .rl-body:not(.has-selection) .rl-main-slot { display: none; }
