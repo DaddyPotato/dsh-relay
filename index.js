@@ -322,6 +322,23 @@ export function apply(ctx, config) {
   const requestBook = new RequestBook({ file: join(dirname(memoryStore.file), 'requests.json') })
   const tasksFor = () => new Tasks({ router: state.service.router, projects, repos: [...(config.repos ?? []), config.chatRepo].filter(Boolean) })
   const selfLogin = () => state.viewers?.github?.login || state.viewer?.login || ''
+
+  /**
+   * GitHub only notifies @mentions. A reply (replyTo) whose body does not yet
+   * mention the author of the comment it answers would silently notify nobody
+   * — so prefix "@author " to the body, the same way the panel's replyBody
+   * does. Best effort: a missing parent/author leaves the body untouched.
+   */
+  const withReplyMention = async (repo, number, replyTo, body) => {
+    if (!replyTo || typeof body !== 'string' || !body.trim()) return body
+    try {
+      const { comments } = await state.service.getThread({ repo, number })
+      const parent = (comments || []).find((c) => String(c.id) === String(replyTo))
+      const author = String(parent?.author || '').trim()
+      if (author && !body.startsWith('@' + author)) return '@' + author + ' ' + body
+    } catch { /* lookup is best-effort: post as written */ }
+    return body
+  }
   const taskProposals = new TaskProposals({ file: join(dirname(memoryStore.file), 'task-proposals.json') })
   // Read-only sandbox: a Session that was woken by a request/answer may only
   // call read-only tools until the human types again or the step budget is
@@ -1300,10 +1317,11 @@ export function apply(ctx, config) {
       if (args.body.length > MAX_COMMENT_CHARS) throw new ToolArgsError([`comment is too long (${args.body.length} characters; max ${MAX_COMMENT_CHARS})`])
       const repo = resolveRepoArg(args.repo)
       await personal.checkReply(repo, args.number, args.body)
-      const res = await state.service.postComment({ repo, number: args.number, body: args.body, replyTo: args.replyTo, agent: true })
+      const replyBody = await withReplyMention(repo, args.number, args.replyTo, args.body)
+      const res = await state.service.postComment({ repo, number: args.number, body: replyBody, replyTo: args.replyTo, agent: true })
       activity.record({
         kind: 'reply', repo: res.repo, number: res.number, commentId: res.comment?.id ?? null,
-        replyTo: args.replyTo || null, author: res.comment?.author || '', body: args.body,
+        replyTo: args.replyTo || null, author: res.comment?.author || '', body: replyBody,
         url: res.comment?.url || '', at: Date.now(),
       })
       return { ...res, number: String(res.number) }
@@ -1434,7 +1452,8 @@ export function apply(ctx, config) {
       }
       if (action === 'reply') {
         if (!args.requestCommentId) throw new ToolArgsError(['requestCommentId is required to reply a request'])
-        const out = await state.service.postComment({ repo, number, body: String(args.text ?? ''), replyTo: String(args.requestCommentId), agent: true })
+        const replyBody = await withReplyMention(repo, number, String(args.requestCommentId), String(args.text ?? ''))
+        const out = await state.service.postComment({ repo, number, body: replyBody, replyTo: String(args.requestCommentId), agent: true })
         return { comment: out.comment, replyTo: Number(args.requestCommentId) }
       }
       throw new ToolArgsError(['action must be ask, reply, list or close'])

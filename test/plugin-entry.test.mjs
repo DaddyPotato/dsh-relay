@@ -427,6 +427,26 @@ await t('relay_memory_write/read handle all four scopes and relay_read includes 
   await assert.rejects(() => w.execute({ repo: 'acme/pair-mesh', scope: 'workspace', slot: 'conventions', content: 'x'.repeat(4001) }, {}), /too long/)
 })
 
+
+await t('relay_reply with replyTo adds @author when the body lacks it (GitHub only notifies mentions)', async () => {
+  const postsBefore = mock.state.posts.length
+  const r = await tool('relay_reply').execute({ number: '12', body: '这个我也想知道', replyTo: '501' }, {})
+  const posted = mock.state.posts[mock.state.posts.length - 1].body
+  assert.match(posted, /@xiaoli 这个我也想知道/, 'the reply mentions the parent comment author')
+  assert.equal(r.comment.replyTo, 501)
+  // The parsed comment body strips the leading mention (display), but it was posted.
+  // Already-mentioned text is left alone.
+  await tool('relay_reply').execute({ number: '12', body: '@xiaoli 已确认', replyTo: '501' }, {})
+  const posted2 = mock.state.posts[mock.state.posts.length - 1].body
+  assert.equal((posted2.match(/@xiaoli/g) || []).length, 1, 'no double mention')
+  assert.match(posted2, /@xiaoli 已确认/)
+  // No replyTo → no spontaneous mention.
+  await tool('relay_reply').execute({ number: '12', body: '普通评论' }, {})
+  const posted3 = mock.state.posts[mock.state.posts.length - 1].body
+  assert.equal(posted3, '<!-- dsh-agent -->\n普通评论')
+  assert.ok(mock.state.posts.length === postsBefore + 3)
+})
+
 await t('relay_reply rejects blank bodies and malformed repo slugs', async () => {
   await assert.rejects(() => tool('relay_reply').execute({ number: '12', body: '   ' }, {}), /non-whitespace/)
   await assert.rejects(() => tool('relay_list').execute({ repo: 'not-a-repo' }, {}), /invalid repository/)
@@ -898,6 +918,35 @@ await t('wake messages carry the local memory digest plus the update-memory inst
   assert.match(text, /用中文回复/)
   assert.match(text, /relay_memory_write/)
   assert.match(text, /status \/ open_questions \/ next_steps/)
+})
+
+await t('POST /wake tells the Agent which comment the user is replying to, and carries the unsent draft', async () => {
+  const steered = []
+  const agent = { id: 'sess-wake-reply-target', session: { header: {} }, steer: (m) => steered.push(m) }
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+  const r = await postJson('/wake', { repo: 'acme/pair-mesh', number: 12, replyTo: 501, draft: '欢迎，先说说你做什么的' })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(steered.length, 1)
+  const text = steered[0].content[1].text
+  assert.match(text, /@xiaoli/)
+  assert.match(text, /id 501/)
+  assert.match(text, /> @tester \/agent hello from the mock/)
+  assert.match(text, /replyTo: 501/)
+  assert.match(text, /欢迎，先说说你做什么的/)
+  assert.match(text, /还没发送/)
+})
+
+await t('POST /comment with a reply + self-mention also anchors the wake to the replied comment', async () => {
+  const steered = []
+  const agent = { id: 'sess-comment-reply-target', session: { header: {} }, steer: (m) => steered.push(m) }
+  for (const fn of world.handlers.get('agent/created') ?? []) fn({ agent })
+  const r = await postJson('/comment', { repo: 'acme/pair-mesh', number: 12, body: '@xiaoli @tester /agent 接住 xiaoli 这句', replyTo: 501 })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(r.body.woke, true)
+  assert.equal(steered.length, 1)
+  const text = steered[0].content[1].text
+  assert.match(text, /@xiaoli/)
+  assert.match(text, /replyTo: 501/)
 })
 
 await t('POST /inbox/accept admits a parked entry into a Session, consumes it, and reports the target', async () => {
