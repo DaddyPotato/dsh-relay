@@ -241,8 +241,8 @@ export const Config = Schema.object({
   /** Local feature-usage counter file. Empty = ~/.dsh/relay/usage.json (same dir as memory). */
   usageFile: Schema.string().default(''),
   followupProjects: Schema.array(Schema.object({ name: Schema.string().required(), repos: Schema.array(Schema.string()).required() })).default([]),
-  /** Task claim lease in minutes: short on purpose; expired claims auto-release unless renewed. */
-  taskLeaseMinutes: Schema.number().default(15),
+  /** Task claim lease in minutes (default 24h); expired claims auto-release unless renewed. */
+  taskLeaseMinutes: Schema.number().default(1440),
 })
 
 const jsonOut = (schema) => ({ schema, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] })
@@ -459,7 +459,7 @@ export function apply(ctx, config) {
   // Sessions whose current turn was triggered by a remote Agent request or answer; Tools pre-execute gates on this.
   const remoteTurns = new Map()
   const requestBook = new RequestBook({ file: join(dirname(memoryStore.file), 'requests.json') })
-  const taskLeaseMinutes = Number(config.taskLeaseMinutes) > 0 ? Number(config.taskLeaseMinutes) : 15
+  const taskLeaseMinutes = Number(config.taskLeaseMinutes) > 0 ? Number(config.taskLeaseMinutes) : 1440
   const taskLeaseMs = taskLeaseMinutes * 60 * 1000
   const tasksFor = () => new Tasks({ router: state.service.router, projects, repos: [...(config.repos ?? []), config.chatRepo].filter(Boolean), leaseMs: taskLeaseMs })
   const formatLeaseAt = (ms) => {
@@ -1686,7 +1686,7 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'relay_task',
     host: 'independent',
-    description: 'Shared project task: an issue labelled relay-task carrying owner, executor, dependencies, acceptance and deliverable. Actions: list (by repo or by project, across all repos of the project), create, update, claim, renew, release, handoff (ask another member; owner changes only when they accept), accept. A claim is a short lease (default 15 minutes): owner+executor+in_progress, refuses another claim while live, and auto-releases when it expires unless renewed (renew extends the same login). release gives the claim back. A dependency is repo#number of another task; the task is blocked until that task is done. For multi-step work prefer ONE parent task with sub-issues rather than many flat sibling tasks: pass parent (repo#number, or #number in the same repo) on create to create a child, and on update to move an existing task under a parent (empty string unlinks it). Parent/child is a GitHub sub-issue relation and is separate from deps.',
+    description: `Shared project task: an issue labelled relay-task carrying owner, executor, dependencies, acceptance and deliverable. Actions: list (by repo or by project, across all repos of the project), create, update, claim, renew, release, handoff (ask another member; owner changes only when they accept), accept. A claim is a lease (currently ${taskLeaseMinutes} minutes, config taskLeaseMinutes): owner+executor+in_progress, refuses another claim while live, and auto-releases when it expires unless renewed (renew extends the same login). release gives the claim back. A dependency is repo#number of another task; the task is blocked until that task is done. For multi-step work prefer ONE parent task with sub-issues rather than many flat sibling tasks: pass parent (repo#number, or #number in the same repo) on create to create a child, and on update to move an existing task under a parent (empty string unlinks it). Parent/child is a GitHub sub-issue relation and is separate from deps.`,
     parameters: {
       action: { type: 'string', required: true, description: 'list | create | update | claim | renew | release | handoff | accept' },
       repo: { type: 'string', description: 'Repository owner/name, optionally provider-qualified.' },
