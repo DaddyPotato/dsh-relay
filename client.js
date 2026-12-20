@@ -2864,7 +2864,7 @@ a.rl-btn-mini { text-decoration: none; }
     const REPLY_PAGE = 10
     const PR_FILE_PAGE = 12
 
-    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, wakeOffer, onProjectChoice, projectBusy, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, repoInfo, reactionsEnabled, viewerLogin, onRefresh, members, providerBase, onProposeTask }) {
+    function ThreadView({ detail, loading, error, draft, setDraft, sending, onSend, onWake, wakeNote, wakeOffer, onProjectChoice, projectBusy, onDraftReply, draftNote, channelActions, issueActions, onBack, repo, repoInfo, reactionsEnabled, viewerLogin, onRefresh, onLoadEarlier, members, providerBase, onProposeTask }) {
       const scrollRef = useRef(null)
       const draftRef = useRef(null)
       const menuRef = useRef(null)
@@ -2910,6 +2910,10 @@ a.rl-btn-mini { text-decoration: none; }
       // naturally ignores the old thread's expansion state.
       const [rootWindow, setRootWindow] = useState({ key: '', start: null })
       const [replyStarts, setReplyStarts] = useState({})
+      // Pages older than the latest 100, loaded on demand through the Host.
+      const [earlierPages, setEarlierPages] = useState({ key: '', comments: [], page: 1, hasEarlier: false })
+      const [loadingEarlier, setLoadingEarlier] = useState(false)
+      const [earlierError, setEarlierError] = useState('')
       const [prFilesShown, setPrFilesShown] = useState({ key: '', count: PR_FILE_PAGE })
       const scrollAnchorRef = useRef(null)
       const prNumber = detail && detail.thread && detail.thread.isPull && detail.number != null ? detail.number : null
@@ -3004,9 +3008,33 @@ a.rl-btn-mini { text-decoration: none; }
       }, [channelMenuOpen])
       // Close it when switching to another thread too.
       useEffect(() => { setChannelMenuOpen(false) }, [detail ? detail.number : null])
+      useEffect(() => { setLoadingEarlier(false); setEarlierError('') }, [threadKey])
       // A thread payload may arrive without comments (provider lag, partial mock); normalize once.
-      const comments = detail && Array.isArray(detail.comments) ? detail.comments : []
+      const latestComments = detail && Array.isArray(detail.comments) ? detail.comments : []
+      const earlier = earlierPages.key === threadKey ? earlierPages : null
+      const knownIds = new Set(latestComments.map((c) => String(c.id)))
+      const comments = [...(earlier ? earlier.comments.filter((c) => !knownIds.has(String(c.id))) : []), ...latestComments]
+      const hasEarlier = earlier ? earlier.hasEarlier : Boolean(detail && detail.hasEarlier)
       const messageCount = comments.length
+      const loadEarlier = async () => {
+        if (!onLoadEarlier || loadingEarlier) return
+        const currentPage = earlier ? earlier.page : Number(detail && detail.commentsPage) || 1
+        if (currentPage <= 1) return
+        setLoadingEarlier(true); setEarlierError('')
+        try {
+          const d = await onLoadEarlier(currentPage - 1)
+          const added = d && Array.isArray(d.comments) ? d.comments : []
+          setEarlierPages((prev) => {
+            const existing = prev.key === threadKey ? prev.comments : []
+            const ids = new Set(added.map((c) => String(c.id)))
+            return { key: threadKey, comments: [...added, ...existing.filter((c) => !ids.has(String(c.id)))], page: d.page || currentPage - 1, hasEarlier: Boolean(d.hasEarlier) }
+          })
+        } catch (e) {
+          setEarlierError(String((e && e.message) || e))
+        } finally {
+          setLoadingEarlier(false)
+        }
+      }
       useEffect(() => {
         const el = scrollRef.current
         if (!el) return
@@ -3647,6 +3675,10 @@ a.rl-btn-mini { text-decoration: none; }
           !channelActions && !loading && roots.length === 0
             ? h('div', { className: 'rl-empty rl-thread-empty' }, h('span', { className: 'rl-empty-title' }, '还没有回复。'))
             : null,
+          hasEarlier && onLoadEarlier ? h('button', {
+            key: 'load-earlier-comments', type: 'button', className: 'rl-show-more rl-history-more',
+            disabled: loadingEarlier, title: earlierError || undefined, onClick: loadEarlier,
+          }, loadingEarlier ? '加载中…' : earlierError ? '加载失败，点此重试' : '加载更早的 100 条') : null,
           firstRoot > 0 ? h('button', {
             key: 'earlier-roots', type: 'button', className: 'rl-show-more rl-history-more', onClick: revealEarlierRoots,
           }, '显示更早的 ' + Math.min(MESSAGE_PAGE, firstRoot) + ' 条消息') : null,
@@ -3665,10 +3697,10 @@ a.rl-btn-mini { text-decoration: none; }
           onDragOver: (e) => { const dt = e && e.dataTransfer; if (dt && dt.types && Array.from(dt.types).includes('Files')) { if (typeof e.preventDefault === 'function') e.preventDefault() } },
           onDrop: onPasteOrDropImages,
         },
-          channelActions && /入门/.test(String(t.title || '')) ? h('div', { className: 'rl-tag-analyze' },
+          channelActions && typeof onWake === 'function' && /入门/.test(String(t.title || '')) ? h('div', { className: 'rl-tag-analyze' },
             h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', onClick: () => {
-              try { if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(TAG_ANALYZE_PROMPT) } catch { /* clipboard unavailable */ }
-              setFlash('已复制提示词 —— 在本频道回帖，让 Agent 生成你的标签和 relay-profile 块。')
+              say('已请 Agent 分析你的风格…')
+              Promise.resolve(onWake(null, { note: TAG_ANALYZE_PROMPT, draft: '' })).catch(() => {})
             } }, '✨ 一键分析我的风格'),
           ) : null,
           replyTarget ? h('div', { className: 'rl-reply-banner', title: replyTarget.body },
@@ -4063,7 +4095,7 @@ a.rl-btn-mini { text-decoration: none; }
      * structure; cards lead with the person and their primary role, a filter
      * row answers "who can do X?" at a glance.
      */
-    /** The prompt behind 「一键分析我的风格」: ask an Agent to read one's whole
+    /** The prompt behind style analysis: ask an Agent to read one's whole
      * dialogue and produce tags + a relay-profile block, with no project names. */
     const TAG_ANALYZE_PROMPT = '请基于我们全部的对话上下文，给我打 5–8 个标签（每个 2–6 个字，只留一个主修）；不要提任何具体项目名、仓库名、技术栈或做过的产品。最后输出一行：\n<!-- relay-profile {"roles":["…","…"],"primary":"…"} -->'
 
@@ -4125,7 +4157,7 @@ a.rl-btn-mini { text-decoration: none; }
         h('div', { className: 'rl-inbox-body' },
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
           h('div', { className: 'rl-tag-analyze' },
-            h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-btn-mini', onClick: analyze }, copied ? '已复制提示词 ✓' : '一键分析我的风格'),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-primary rl-btn-mini', onClick: analyze }, copied ? '已复制提示词 ✓' : '复制风格分析提示词'),
           ),
           profiles === null ? h(SkeletonList, { rows: 2 })
             : rows.length === 0
@@ -5243,8 +5275,6 @@ a.rl-btn-mini { text-decoration: none; }
         setVisited((prev) => prev.has(v) ? prev : new Set(prev).add(v))
         setView(v)
       }), [])
-      const [popout, setPopout] = useState(null)
-      useEffect(() => popoutStore.subscribe(setPopout), [])
       const [lang, setLang] = useState(activeLang())
       useEffect(() => subscribeLang(() => setLang(activeLang())), [])
       const go = (v) => {
@@ -5282,17 +5312,6 @@ a.rl-btn-mini { text-decoration: none; }
             }, viewPane(v)),
           ),
         ),
-        popout ? h('div', { className: 'rl-popout-dialog', role: 'dialog', 'aria-label': '独立对话窗' },
-          h('div', { className: 'rl-popout-bar' },
-            h('span', { className: 'rl-popout-title' }, popout.title || ('#' + popout.number)),
-            h('button', { type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn', 'aria-label': '关闭独立对话窗', title: '关闭', onClick: () => popoutStore.close() }, h(XIcon, { size: 14 })),
-          ),
-          h('iframe', {
-            className: 'rl-popout-frame',
-            src: API + '/popout?repo=' + encodeURIComponent(popout.repo) + '&number=' + encodeURIComponent(popout.number),
-            title: popout.title || 'Relay thread',
-          }),
-        ) : null,
         // In the chat view the gear lives at the foot of the sidebar instead
         // (or of the wizard / disconnected panel when the chat is not ready).
         view !== 'chat' ? h(SettingsGear, { onClick: () => go('settings'), active: view === 'settings' }) : null,
@@ -5300,18 +5319,46 @@ a.rl-btn-mini { text-decoration: none; }
     }
 
     /** Other parts ask the shell to show a view; the shell subscribes. */
-    // 独立对话窗：一个浮在 Relay 之上的 iframe 窗口（/api/relay/popout 的
-    // 同源页面，带会话 cookie）。不能用 window.open —— DSH 桌面壳会把它交给
-    // 系统浏览器（没有宿主会话），新窗口会 401。
+    // 独立对话窗：挂在 document.body 上的固定浮窗（iframe = /api/relay/popout
+    // 的同源页面，带会话 cookie）。不用 window.open —— DSH 桌面壳会把它交给
+    // 系统浏览器（没有宿主会话）→ 401。也不放在 RelayShell 里 —— 切到别的
+    // DSH 标签时 Relay 会被卸载，浮窗必须还活着，所以自己建 DOM + 内联样式。
     const popoutStore = (() => {
-      let current = null
-      const listeners = new Set()
-      const emit = () => { for (const fn of [...listeners]) { try { fn(current) } catch { /* one listener must not stop the rest */ } } }
-      return {
-        open(v) { current = v; emit() },
-        close() { current = null; emit() },
-        subscribe(fn) { listeners.add(fn); fn(current); return () => { listeners.delete(fn) } },
+      let el = null
+      const close = () => { if (el) { try { el.remove() } catch { /* already gone */ } el = null } }
+      const open = ({ repo, number, title }) => {
+        close()
+        if (typeof document === 'undefined' || !document.body) return
+        const d = document.createElement('div')
+        d.className = 'rl-popout-dialog'
+        d.setAttribute('role', 'dialog')
+        d.setAttribute('aria-label', '独立对话窗')
+        d.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:9999;display:flex;flex-direction:column;width:min(460px,calc(100vw - 48px));height:min(640px,calc(100vh - 100px));background:#fff;border:1px solid rgba(0,0,0,.12);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.18);overflow:hidden'
+        const bar = document.createElement('div')
+        bar.style.cssText = 'flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid rgba(0,0,0,.1)'
+        const span = document.createElement('span')
+        span.textContent = title || ('#' + number)
+        span.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600;color:#1a1a1a'
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.setAttribute('aria-label', '关闭独立对话窗')
+        btn.title = '关闭'
+        btn.textContent = '×'
+        btn.style.cssText = 'appearance:none;border:0;background:transparent;cursor:pointer;font-size:18px;line-height:1;padding:2px 8px;border-radius:6px;color:#555'
+        btn.addEventListener('click', close)
+        bar.appendChild(span)
+        bar.appendChild(btn)
+        const fr = document.createElement('iframe')
+        fr.className = 'rl-popout-frame'
+        fr.src = API + '/popout?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(number)
+        fr.title = title || 'Relay thread'
+        fr.style.cssText = 'flex:1 1 auto;width:100%;border:0;background:#fff'
+        d.appendChild(bar)
+        d.appendChild(fr)
+        document.body.appendChild(d)
+        el = d
       }
+      return { open, close }
     })()
 
     const viewRequestStore = (() => {
@@ -5965,7 +6012,8 @@ a.rl-btn-mini { text-decoration: none; }
         track('agent.wake')
         setWakeNote('')
         try {
-          const body = wakeBody(repo, detail.number, props && props.sessionId, replyTarget, draft, opts && opts.note)
+          const inputDraft = Object.prototype.hasOwnProperty.call(opts, 'draft') ? opts.draft : draft
+          const body = wakeBody(repo, detail.number, props && props.sessionId, replyTarget, inputDraft, opts && opts.note)
           if (opts && opts.ungrouped) body.ungrouped = true
           const r = await api('/wake', { method: 'POST', body })
           if (r && r.needsProject) {
