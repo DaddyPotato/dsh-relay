@@ -2258,14 +2258,19 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 /* The preview is a nowrap flex child of a column with align-items: flex-start:
    without a width ceiling it sizes to max-content and runs under the row's
    actions. max-width: 100% lets overflow:hidden + ellipsis actually apply. */
-.rl-tag-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-.rl-tag-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--rl-rule); border-radius: var(--rl-r-lg); background: var(--rl-surface); min-width: 0; }
+.rl-tags-lede { margin: 0; color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
+.rl-tag-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.rl-tag-filter-chip { appearance: none; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border: 1px solid var(--rl-rule); border-radius: var(--rl-pill); background: transparent; color: var(--rl-muted); font: inherit; font-size: var(--rl-fs-11-5); font-weight: 500; cursor: pointer; transition: background-color var(--rl-dur) var(--rl-ease), color var(--rl-dur) var(--rl-ease); }
+.rl-tag-filter-chip:hover { background: var(--rl-hover); color: var(--rl-ink); }
+.rl-tag-filter-chip.is-on { background: var(--rl-tint); border-color: transparent; color: var(--rl-accent-ink); font-weight: 600; }
+.rl-tag-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.rl-tag-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--rl-rule); border-radius: var(--rl-r-lg); background: var(--rl-surface); min-width: 0; }
 .rl-tag-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rl-tag-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-tag-primary { margin-left: auto; flex: 0 0 auto; padding: 2px 9px; border-radius: var(--rl-pill); background: var(--rl-accent); color: var(--rl-on-accent); font-size: var(--rl-fs-11-5); font-weight: 600; }
 .rl-tag-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .rl-tag-chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--rl-pill); background: var(--rl-tint); color: var(--rl-accent-ink); font-size: var(--rl-fs-11-5); font-weight: 500; }
-.rl-tag-chip.is-primary { background: var(--rl-accent); color: var(--rl-on-accent); font-weight: 600; }
-.rl-tag-intro { margin: 0; color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
+.rl-tag-intro { margin: 0; color: var(--rl-muted); font-size: var(--rl-fs-12-5); line-height: 1.5; }
 .rl-inbox-preview { display: block; min-width: 0; max-width: 100%; color: var(--rl-ink); font-size: var(--rl-fs-12-5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-inbox-quiet { border-top: 1px solid var(--rl-rule); padding-top: 8px; }
 .rl-quiet-toggle { appearance: none; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; border: 0; background: transparent; color: var(--rl-muted); font: inherit; font-size: var(--rl-fs-12-5); font-weight: 600; cursor: pointer; }
@@ -3817,13 +3822,14 @@ a.rl-btn-mini { text-decoration: none; }
 
     /** Members tab: repo collaborators + per-channel participants (who spoke). */
     /**
-     * 「我的标签」: the people page. Public 标签帖 (title ends with 的标签, body
-     * carries a hidden relay-profile block) are pulled back into structure:
-     * avatar initial, login, role chips (primary first), intro excerpt.
+     * 「我的标签」: the people page. Public 标签帖 are pulled back into
+     * structure; cards lead with the person and their primary role, a filter
+     * row answers "who can do X?" at a glance.
      */
     function TagsPanel({ onBack }) {
       const [profiles, setProfiles] = useState(null)
       const [error, setError] = useState('')
+      const [role, setRole] = useState('')
       useEffect(() => {
         let gone = false
         api('/me').then((me) => {
@@ -3834,22 +3840,38 @@ a.rl-btn-mini { text-decoration: none; }
         return () => { gone = true }
       }, [])
       const rows = profiles || []
+      const roles = []
+      for (const p of rows) for (const r of (p.roles || [])) if (!roles.some((x) => x.name === r)) roles.push({ name: r, n: 0 })
+      for (const r of roles) r.n = rows.filter((p) => (p.roles || []).includes(r.name)).length
+      roles.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))
+      const shown = role ? rows.filter((p) => (p.roles || []).includes(role)) : rows
       return h('div', { className: 'rl-root rl-page rl-inbox-page' },
-        h(PageBar, { title: '我的标签', onBack }),
+        h(PageBar, { title: '我的标签', badge: rows.length || null, onBack }),
         h('div', { className: 'rl-inbox-body' },
           error ? h('div', { className: 'rl-notice rl-error', role: 'alert' }, error) : null,
           profiles === null ? h(SkeletonList, { rows: 2 })
             : rows.length === 0
               ? h('div', { className: 'rl-empty' }, h('span', { className: 'rl-empty-title' }, '还没有人贴标签。发一条「……的标签」的帖，正文末尾附上 relay-profile 块即可出现在这里。'))
-              : h('div', { className: 'rl-tag-list' }, rows.map((p) => h('div', { key: p.login + ':' + p.number, className: 'rl-tag-card' },
-                  h('div', { className: 'rl-tag-head' },
-                    h(InitialAvatar, { name: p.login }),
-                    h('span', { className: 'rl-tag-name' }, p.login),
-                  ),
-                  h('div', { className: 'rl-tag-chips' },
-                    (p.roles || []).map((role) => h('span', { key: role, className: 'rl-tag-chip' + (role === p.primary ? ' is-primary' : '') }, role))),
-                  p.intro ? h('p', { className: 'rl-tag-intro' }, p.intro.replace(/\s+/g, ' ').slice(0, 180)) : null,
-                ))),
+              : [
+                  h('p', { key: 'lede', className: 'rl-tags-lede' }, '谁在这里，会什么。点一个角色，看谁能做这件事。'),
+                  h('div', { key: 'filter', className: 'rl-tag-filter', role: 'group', 'aria-label': '按角色筛选' }, [
+                    h('button', { key: '__all', type: 'button', className: 'rl-tag-filter-chip' + (role === '' ? ' is-on' : ''), 'aria-pressed': role === '' ? 'true' : 'false', onClick: () => setRole('') }, '全部 · ' + rows.length),
+                    ...roles.map((r) => h('button', {
+                      key: r.name, type: 'button', className: 'rl-tag-filter-chip' + (role === r.name ? ' is-on' : ''), 'aria-pressed': role === r.name ? 'true' : 'false',
+                      onClick: () => setRole(role === r.name ? '' : r.name),
+                    }, r.name + ' · ' + r.n)),
+                  ]),
+                  h('div', { key: 'list', className: 'rl-tag-list' }, shown.map((p) => h('article', { key: p.login + ':' + p.number, className: 'rl-tag-card' },
+                    h('div', { className: 'rl-tag-head' },
+                      h(InitialAvatar, { name: p.login }),
+                      h('span', { className: 'rl-tag-name' }, p.login),
+                      p.primary ? h('span', { className: 'rl-tag-primary' }, p.primary) : null,
+                    ),
+                    (p.roles || []).some((r) => r !== p.primary) ? h('div', { className: 'rl-tag-chips' },
+                      (p.roles || []).filter((r) => r !== p.primary).map((r) => h('span', { key: r, className: 'rl-tag-chip' }, r))) : null,
+                    p.intro ? h('p', { className: 'rl-tag-intro' }, p.intro.replace(/\s+/g, ' ').slice(0, 180)) : null,
+                  ))),
+                ],
         ),
       )
     }
@@ -6902,6 +6924,18 @@ a.rl-btn-mini { text-decoration: none; }
       const [tick, setTick] = useState(0)
       // Newer npm release? The Host asks the registry (cached 6h); only a real update shows a notice.
       const [updateInfo, setUpdateInfo] = useState(null)
+      const [updateBusy, setUpdateBusy] = useState(false)
+      const [updateNote, setUpdateNote] = useState('')
+      const applyUpdate = async () => {
+        if (updateBusy) return
+        setUpdateBusy(true); setUpdateNote('')
+        try {
+          const d = await api('/update/apply', { method: 'POST', body: {} })
+          if (d && d.ok) { setUpdateNote('已更新到 v' + (updateInfo && updateInfo.latest) + '，重启 DSH 生效'); setUpdateInfo(null) }
+          else setUpdateNote('更新失败：' + String((d && d.error) || '未知原因'))
+        } catch (e) { setUpdateNote('更新失败：' + String((e && e.message) || e)) }
+        finally { setUpdateBusy(false) }
+      }
       useEffect(() => {
         let cancelled = false
         api('/update').then((d) => { if (!cancelled && d && d.hasUpdate) setUpdateInfo(d) }).catch(() => {})
@@ -7076,9 +7110,11 @@ a.rl-btn-mini { text-decoration: none; }
             ),
           ) : null,
           updateInfo ? h('div', { className: 'rl-notice rl-update-notice', role: 'status' },
-            h('span', { className: 'rl-update-text' }, '接力有新版本 v' + updateInfo.latest + '（当前 v' + updateInfo.current + '）——在 Plugins 里更新，或运行 npm i @dsh-relay/relay@latest'),
-            h('a', { className: 'rl-btn rl-btn-ghost rl-btn-mini', href: updateInfo.url || 'https://www.npmjs.com/package/@dsh-relay/relay', target: '_blank', rel: 'noreferrer noopener' }, '查看版本'),
+            h('span', { className: 'rl-update-text' }, '有新版本 v' + updateInfo.latest + ' · 当前 v' + updateInfo.current),
+            h('button', { type: 'button', className: 'rl-btn rl-btn-soft rl-btn-mini', disabled: updateBusy, onClick: applyUpdate }, updateBusy ? '更新中…' : '更新'),
+            updateNote ? h('span', { className: 'rl-meta', role: 'status' }, updateNote) : null,
           ) : null,
+          updateNote && !updateInfo ? h('div', { className: 'rl-notice', role: 'status' }, updateNote) : null,
           section === 'alerts' ? h('div', { className: 'rl-group' }, h(AlertSettings)) : null,
           section === 'add' ? h('div', { className: 'rl-inbox-section' },
             h(FollowupForm, { busy, onSave: save, onCancel: () => setSection('') })) : null,
