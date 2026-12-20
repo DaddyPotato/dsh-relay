@@ -76,7 +76,7 @@ AI 让协调成本第一次可以不由人承担：翻译、代理出席、记�
 ## 快速开始
 
 1. 在 DSH 的 **Plugins → Add plugin** 里填 npm 包名 **`@dsh-relay/relay`**（或 Git 地址 `github:dsh-relay/dsh-relay`，或本目录作为本地 bundle），启用后刷新页面。
-   npm 包的默认配置指向 `dsh-relay/community`：连上 GitHub 后，Space 里直接有 `#社区` 和 `#入门`。已有的自定义配置不会被覆盖。
+   npm 包默认不导入任何项目或频道仓库；首次打开时由设置向导选择你自己的仓库（想加入公开社区，可在「添加项目」里加 `dsh-relay/community`）。已有的自定义配置不会被覆盖。
 2. 连接账号：
    - GitHub：本机 `gh auth login` 即可，插件读 `gh auth token`，不需要在配置里写 token。
    - Gitee：在凭据存储（`~/.dsh/.credentials.yaml` 的 `refs:`）或环境变量里提供 `GITEE_TOKEN`。

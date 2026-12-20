@@ -2,9 +2,7 @@
     - id: relay
       name: '@dsh-relay/relay'
       config:
-        repos:
-          - dsh-relay/community
-        chatRepo: dsh-relay/community
+        repos: []
         channelLabel: channel
     # DSH's native session-search tools (same rows as the official
     # @deepseek-ai/dsh-experimental-session-search bundle) are merged into this

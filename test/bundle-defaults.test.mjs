@@ -1,6 +1,6 @@
-// What a fresh npm install opens with. The bundle's shipped config is the first
-// thing a newcomer sees; it should lead to the public community channels, not
-// to example repositories that do not exist for them.
+// What a fresh npm install opens with. Do not silently import the dsh-relay
+// community project into every user's projects; the setup wizard asks them
+// to choose their own repositories.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { normalizeSpaces } from '../index.js'
@@ -13,9 +13,9 @@ const repos = [...config.matchAll(/^          - ([^\s#]+)$/gm)].map((m) => m[1])
 const chatRepo = /^        chatRepo: ([^\s#]+)$/m.exec(config)?.[1] || ''
 const channelLabel = /^        channelLabel: ([^\s#]+)$/m.exec(config)?.[1] || ''
 
-assert.deepEqual(repos, ['dsh-relay/community'], 'fresh installs start with the public community repository')
-assert.equal(chatRepo, 'dsh-relay/community', 'its channel issues are the default channel space')
-assert.equal(channelLabel, 'channel', 'the channel label used by #社区 and #入门')
-assert.deepEqual(normalizeSpaces(chatRepo, []), [{ name: '', orgs: ['dsh-relay'] }], 'a Space for the dsh-relay org is present without extra config')
+assert.deepEqual(repos, [], 'fresh installs do not import the dsh-relay project')
+assert.equal(chatRepo, '', 'no default channel repo is imported either')
+assert.equal(channelLabel, 'channel', 'the channel label remains configurable')
+assert.deepEqual(normalizeSpaces(chatRepo, []), [], 'no default Space is created without repositories')
 
 console.log('bundle defaults: ok')
