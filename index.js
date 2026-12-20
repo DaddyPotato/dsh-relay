@@ -241,6 +241,8 @@ export const Config = Schema.object({
   /** Local feature-usage counter file. Empty = ~/.dsh/relay/usage.json (same dir as memory). */
   usageFile: Schema.string().default(''),
   followupProjects: Schema.array(Schema.object({ name: Schema.string().required(), repos: Schema.array(Schema.string()).required() })).default([]),
+  /** Task claim lease in minutes: short on purpose; expired claims auto-release unless renewed. */
+  taskLeaseMinutes: Schema.number().default(15),
 })
 
 const jsonOut = (schema) => ({ schema, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] })
@@ -457,7 +459,39 @@ export function apply(ctx, config) {
   // Sessions whose current turn was triggered by a remote Agent request or answer; Tools pre-execute gates on this.
   const remoteTurns = new Map()
   const requestBook = new RequestBook({ file: join(dirname(memoryStore.file), 'requests.json') })
-  const tasksFor = () => new Tasks({ router: state.service.router, projects, repos: [...(config.repos ?? []), config.chatRepo].filter(Boolean) })
+  const taskLeaseMinutes = Number(config.taskLeaseMinutes) > 0 ? Number(config.taskLeaseMinutes) : 15
+  const taskLeaseMs = taskLeaseMinutes * 60 * 1000
+  const tasksFor = () => new Tasks({ router: state.service.router, projects, repos: [...(config.repos ?? []), config.chatRepo].filter(Boolean), leaseMs: taskLeaseMs })
+  const formatLeaseAt = (ms) => {
+    try { return new Date(ms).toLocaleString('zh-CN', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) } catch { return new Date(ms).toISOString() }
+  }
+  // Best-effort note in the task thread: claim / release must be visible to
+  // people and Agents who read the issue but never open the task view.
+  const postTaskNote = async (repo, number, body) => {
+    try { if (state.service && typeof state.service.postComment === 'function') await state.service.postComment({ repo, number, body }) } catch { /* the lease is in the task block even when a note fails */ }
+  }
+  const claimTask = async (repo, number, login) => {
+    const task = await tasksFor().claim(repo, number, login)
+    await postTaskNote(task.repo, task.number, `开始处理这个任务 · 认领租期至 ${formatLeaseAt(task.leaseUntil)}（到期未续会自动释放）`)
+    return task
+  }
+  const renewTask = (repo, number, login) => tasksFor().renew(repo, number, login)
+  const releaseTask = async (repo, number, login) => {
+    const task = await tasksFor().release(repo, number, login)
+    await postTaskNote(task.repo, task.number, '已释放认领，任务回到待认领。')
+    return task
+  }
+  // A claim that outlives its short lease without renewal goes back to the open
+  // pool; the thread gets a visible note mentioning the previous owner.
+  const releaseExpiredLeases = async () => {
+    if (!state.service) return []
+    let released = []
+    try { released = await tasksFor().releaseExpired() } catch { return [] }
+    for (const task of released) {
+      await postTaskNote(task.repo, task.number, `@${task.previousOwner} 的认领已到期，任务已释放回待认领。`)
+    }
+    return released
+  }
   const selfLogin = () => state.viewers?.github?.login || state.viewer?.login || ''
 
   /**
@@ -1381,6 +1415,7 @@ export function apply(ctx, config) {
     parameters: {
       repo: { type: 'string', description: 'Repository as owner/name, optionally provider-qualified. Optional when exactly one repository is configured.' },
       role: { type: 'string', description: 'Optional role filter, e.g. 前端, 后端, 产品, 设计, 测试, 文档, 运维.' },
+      q: { type: 'string', description: 'Optional keywords matched against roles, interests, availability, intro and login (all terms must match).' },
     },
     output: jsonOut({
       type: 'object', additionalProperties: true,
@@ -1394,7 +1429,7 @@ export function apply(ctx, config) {
       if (state.error) throw new ToolContextUnavailableError(`Chat is not connected: ${state.error}`)
       exec?.signal?.throwIfAborted?.()
       const repo = resolveRepoArg(args.repo)
-      return listProfiles(state.service, { repo, role: args.role || '' })
+      return listProfiles(state.service, { repo, role: args.role || '', q: args.q || '' })
     },
   }))
 
@@ -1651,12 +1686,12 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'relay_task',
     host: 'independent',
-    description: 'Shared project task: an issue labelled relay-task carrying owner, executor, dependencies, acceptance and deliverable. Actions: list (by repo or by project, across all repos of the project), create, update, claim (owner+executor+in_progress), handoff (ask another member; owner changes only when they accept), accept. A dependency is repo#number of another task; the task is blocked until that task is done. For multi-step work prefer ONE parent task with sub-issues rather than many flat sibling tasks: pass parent (repo#number, or #number in the same repo) on create to create a child, and on update to move an existing task under a parent (empty string unlinks it). Parent/child is a GitHub sub-issue relation and is separate from deps.',
+    description: 'Shared project task: an issue labelled relay-task carrying owner, executor, dependencies, acceptance and deliverable. Actions: list (by repo or by project, across all repos of the project), create, update, claim, renew, release, handoff (ask another member; owner changes only when they accept), accept. A claim is a short lease (default 15 minutes): owner+executor+in_progress, refuses another claim while live, and auto-releases when it expires unless renewed (renew extends the same login). release gives the claim back. A dependency is repo#number of another task; the task is blocked until that task is done. For multi-step work prefer ONE parent task with sub-issues rather than many flat sibling tasks: pass parent (repo#number, or #number in the same repo) on create to create a child, and on update to move an existing task under a parent (empty string unlinks it). Parent/child is a GitHub sub-issue relation and is separate from deps.',
     parameters: {
-      action: { type: 'string', required: true, description: 'list | create | update | claim | handoff | accept' },
+      action: { type: 'string', required: true, description: 'list | create | update | claim | renew | release | handoff | accept' },
       repo: { type: 'string', description: 'Repository owner/name, optionally provider-qualified.' },
       project: { type: 'string', description: 'Project name: list covers every repo of the project.' },
-      number: { type: 'string', description: 'Task issue number (update/claim/handoff/accept).' },
+      number: { type: 'string', description: 'Task issue number (update/claim/renew/release/handoff/accept).' },
       title: { type: 'string', description: 'Task title (create).' },
       body: { type: 'string', description: 'Task description (Markdown).' },
       owner: { type: 'string', description: 'Owner login.' },
@@ -1667,7 +1702,7 @@ export function apply(ctx, config) {
       deliverable: { type: 'string', description: 'Deliverable, e.g. PR or issue ref.' },
       status: { type: 'string', description: 'todo | in_progress | waiting | done' },
       to: { type: 'string', description: 'Handoff target login.' },
-      login: { type: 'string', description: 'Who claims or accepts; defaults to the signed-in account.' },
+      login: { type: 'string', description: 'Who claims, renews, releases or accepts; defaults to the signed-in account.' },
     },
     output: jsonOut({ type: 'object', additionalProperties: false, properties: {
       tasks: { type: 'array', items: { type: 'object', additionalProperties: true } },
@@ -1697,7 +1732,9 @@ export function apply(ctx, config) {
         return { task }
       }
       if (!number) throw new ToolArgsError(['number is required for ' + action])
-      if (action === 'claim') return { task: await t.claim(repo, number, args.login || selfLogin()) }
+      if (action === 'claim') return { task: await claimTask(repo, number, args.login || selfLogin()) }
+      if (action === 'renew') return { task: await renewTask(repo, number, args.login || selfLogin()) }
+      if (action === 'release') return { task: await releaseTask(repo, number, args.login || selfLogin()) }
       if (action === 'handoff') {
         const task = await t.requestHandoff(repo, number, args.to)
         // Ask the target the way the product says to: a numbered Agent Request
@@ -1717,7 +1754,7 @@ export function apply(ctx, config) {
         return { task }
       }
       if (action === 'accept') return { task: await t.acceptHandoff(repo, number, args.login || selfLogin()) }
-      throw new ToolArgsError(['action must be list, create, update, claim, handoff or accept'])
+      throw new ToolArgsError(['action must be list, create, update, claim, renew, release, handoff or accept'])
     },
   }))
 
@@ -1996,7 +2033,9 @@ export function apply(ctx, config) {
       conventionsPropose: (p) => conventions.propose(p),
       conventionsApprove: (id) => conventions.approve(id, { by: selfLogin() }),
       conventionsReject: (id) => conventions.reject(id),
-      taskClaim: (repo, number) => tasksFor().claim(repo, number, selfLogin()),
+      taskClaim: (repo, number) => claimTask(repo, number, selfLogin()),
+      taskRenew: (repo, number) => renewTask(repo, number, selfLogin()),
+      taskRelease: (repo, number) => releaseTask(repo, number, selfLogin()),
       taskSetParent: async (repo, number, parent, newParentTitle) => {
         const t = tasksFor()
         const title = String(newParentTitle ?? '').trim()
@@ -2287,6 +2326,15 @@ export function apply(ctx, config) {
     return () => { disposed = true; clearInterval(timer) }
   })
 
+  // Short task leases are reaped every minute; an expired claim becomes open again.
+  ctx.effect(() => {
+    let disposed = false
+    const sweep = () => { if (!disposed) releaseExpiredLeases().catch(err => warn('relay: task lease sweep failed:', String(err?.message ?? err))) }
+    state.ready.then(sweep)
+    const timer = setInterval(sweep, 60000)
+    timer.unref?.()
+    return () => { disposed = true; clearInterval(timer) }
+  })
   ctx.effect(() => ctx.provide('relay', { inbox, followups, activity, memoryStore, state, onEvent, deliverEvent, threadNeedsProject, createProjectForRepo, formatEntry, projects, permissions, requestBook, tasksFor, dependencyWatcher, conventions, requestWindows, READONLY_TOOLS , memoryInitStart, memoryInitGet, memoryInitSubmit, memoryInitApply, memoryInitCancel, workspaceForRepo }))
   ctx.effect(() => {
     let disposed = false

@@ -16,7 +16,7 @@ const threads = [
 ]
 const bodies = {
   1: { title: '入门', comments: [
-    { id: 11, author: 'alice', body: '我写前端和后端。\n<!-- relay-profile {"roles":["前端","后端"],"primary":"前端"} -->', url: 'c11' },
+    { id: 11, author: 'alice', body: '我写前端和后端。\n<!-- relay-profile {"roles":["前端","后端"],"primary":"前端","interests":["设计系统"],"availability":"这周 3 小时"} -->', url: 'c11' },
     { id: 12, author: 'bob', body: '只是聊聊，没有标签' },
     { id: 13, author: 'carol', body: '<!-- relay-profile {"roles":["Backend"],"primary":"Backend"} -->做后端', url: 'c13' },
   ] },
@@ -30,14 +30,20 @@ let out = await listProfiles(svc, { repo: 'dsh-relay/community' })
 assert.equal(out.profiles.length, 3)
 assert.equal(out.profiles[0].login, 'alice')
 assert.equal(out.profiles[0].primary, '前端')
-assert.deepEqual(out.profiles[0].interests, [])
-assert.equal(out.profiles[0].availability, '')
+assert.deepEqual(out.profiles[0].interests, ['设计系统'])
 assert.equal(out.profiles[0].intro, '我写前端和后端。')
+assert.equal(out.profiles[0].availability, '这周 3 小时')
 assert.equal(out.profiles.find((p) => p.login === 'legacy').intro, '老帖自我介绍')
 out = await listProfiles(svc, { repo: 'dsh-relay/community', role: 'backend' })
 assert.deepEqual(out.profiles.map((p) => p.login), ['carol'], 'role filter is case-insensitive')
 out = await listProfiles(svc, { repo: 'dsh-relay/community', role: '后端' })
 assert.deepEqual(out.profiles.map((p) => p.login), ['alice'], 'role filter works in Chinese')
+out = await listProfiles(svc, { repo: 'dsh-relay/community', q: '设计系统 这周' })
+assert.deepEqual(out.profiles.map((p) => p.login), ['alice'], 'keywords match interests and availability')
+out = await listProfiles(svc, { repo: 'dsh-relay/community', role: '后端', q: '设计' })
+assert.deepEqual(out.profiles.map((p) => p.login), ['alice'], 'role and q intersect')
+out = await listProfiles(svc, { repo: 'dsh-relay/community', q: '不存在的关键词' })
+assert.equal(out.profiles.length, 0)
 out = await listProfiles(svc, { repo: 'dsh-relay/community', role: '不存在' })
 assert.equal(out.profiles.length, 0)
 const broken = { listThreads: async () => ({ repo: 'x/y', threads: [{ number: 1, title: '入门', labels: ['channel'] }] }), getThread: async () => { throw new Error('offline') } }
