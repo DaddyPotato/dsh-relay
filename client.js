@@ -2244,8 +2244,6 @@ button.rl-author.is-agent { display: inline-flex; align-items: center; gap: 5px;
 .rl-fmt-menu { min-width: 132px; }
 .rl-fmt-menu .rl-menu-item svg { flex: 0 0 auto; }
 .rl-channel-intro { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 20px 16px; text-align: center; }
-.rl-channel-intro-tag { display: inline-flex; align-items: center; max-width: 100%; padding: 6px 14px; border-radius: var(--rl-pill); font-size: var(--rl-fs-18); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-channel-intro-topic { margin: 0; max-width: 460px; color: var(--rl-ink); font-size: var(--rl-fs-13-5); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rl-channel-intro-hint { margin: 0; color: var(--rl-muted); font-size: var(--rl-fs-12-5); }
 @media (hover: hover) {
   .rl-projects-head .rl-btn { opacity: 0; transition: opacity var(--rl-dur) var(--rl-ease); }
@@ -3535,6 +3533,19 @@ a.rl-btn-mini { text-decoration: none; }
               repo, number: detail.number,
               isChannel: Boolean(channelActions),
             }) : null,
+            // Open this thread in its own browser window (the Host serves a
+            // tiny standalone page at /api/relay/popout).
+            repo && detail ? h('button', {
+              type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn',
+              title: '在新窗口打开', 'aria-label': '在新窗口打开',
+              onClick: () => {
+                try {
+                  const url = API + '/popout?repo=' + encodeURIComponent(repo) + '&number=' + encodeURIComponent(detail.number)
+                  const w = window.open(url, 'relay-thread-' + String(repo).replace(/[^A-Za-z0-9]+/g, '-') + '-' + detail.number, 'width=560,height=760,resizable=yes,scrollbars=yes')
+                  if (w) w.focus()
+                } catch { /* popup blocked */ }
+              },
+            }, h(ExternalIcon)) : null,
             channelActions || issueActions ? h('div', { className: 'rl-menu-wrap', ref: menuRef },
               h('button', {
                 type: 'button', className: 'rl-btn rl-btn-ghost rl-icon-btn',
@@ -3628,12 +3639,10 @@ a.rl-btn-mini { text-decoration: none; }
             : !channelActions && t.body ? h('div', { className: 'rl-topic rl-topic-body' },
                 h('div', { className: 'rl-body-text rl-md' }, renderMarkdown(t.body, 'topic-', { mention: mentionNode })),
               ) : null,
-          // An empty channel used to be one topic line and a void; give it an
-          // opener that says what this place is and invites the first message.
+          // The header already carries the channel name and topic; the empty
+          // state only invites the first message.
           channelActions && !loading && roots.length === 0
             ? h('div', { className: 'rl-channel-intro' },
-                h('span', { className: 'rl-channel-intro-tag', style: { background: channelTone[0], color: channelTone[1] } }, channelName(t.title)),
-                t.body ? h('p', { className: 'rl-channel-intro-topic' }, t.body) : null,
                 h('p', { className: 'rl-channel-intro-hint' }, '还没有帖子，来发第一条。'),
               )
             : null,

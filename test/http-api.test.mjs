@@ -651,3 +651,21 @@ test('unknown endpoints are 404 and thrown errors map GitHubError→502, validat
     assert.equal(r.__body.error, err.message)
   }
 })
+
+test('GET /popout serves a self-contained thread page for the pop-out window', async () => {
+  const deps = base({})
+  const { req, res } = mockReqRes('/popout?repo=' + encodeURIComponent('gitee:o/r') + '&number=7')
+  res.end = (chunk) => { res.__body = chunk }
+  await createApiHandler(deps)(req, res)
+  assert.equal(res.status, 200)
+  assert.ok(/text\/html/.test(res.headers['content-type']), 'html content type')
+  const html = String(res.__body)
+  assert.ok(html.includes('"repo":"gitee:o/r"') && html.includes('"number":"7"'), 'carries the thread coordinates')
+  assert.ok(html.includes('/api/relay') && html.includes('id="draft"') && html.includes('id="thread"'), 'loads and posts through the relay API')
+  assert.ok(!/<script src=/.test(html), 'self-contained: no external scripts')
+  const evil = base({})
+  const { req: ereq, res: eres } = mockReqRes('/popout?repo=' + encodeURIComponent('</script><script>alert(1)</script>') + '&number=1')
+  eres.end = (chunk) => { eres.__body = chunk }
+  await createApiHandler(evil)(ereq, eres)
+  assert.ok(!String(eres.__body).includes('</script><script>alert(1)'), 'repo is escaped inside the inline script')
+})
